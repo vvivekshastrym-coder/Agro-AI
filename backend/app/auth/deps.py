@@ -20,8 +20,16 @@ _configured_session_secret = (
     os.getenv("SERVER_SESSION_SECRET", "").strip()
     or os.getenv("SUPABASE_JWT_SECRET", "").strip()
     or os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
-    or "agro-ai-production-stable-session-secret-32-chars-minimum"
 )
+if len(_configured_session_secret) < 32:
+    # SECURITY: never fall back to a constant that ships in source code — anyone reading the repo
+    # could forge HS256 session/admin tokens for any user id. Use an unguessable per-process key
+    # instead: sessions do not survive restarts, but tokens can never be forged.
+    logger.critical(
+        "SERVER_SESSION_SECRET is missing or shorter than 32 chars; using an ephemeral random "
+        "signing key. Set SERVER_SESSION_SECRET (>=32 random chars) in the deployment environment."
+    )
+    _configured_session_secret = secrets.token_urlsafe(48)
 GUEST_SESSION_SECRET = _configured_session_secret
 ALLOWED_GOOGLE_CLIENT_IDS = {
     client_id.strip()
