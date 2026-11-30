@@ -60,11 +60,11 @@ APP_SEO_ROUTES: Dict[str, dict] = {
         "priority": "0.7",
     },
     "/contact": {
-        "name": "Contact & Support",
-        "title": "Contact Agro AI: Farmer Support & Agronomy Helpdesk",
-        "description": "Get in touch with Agro AI agricultural experts and technical support. Reach us via WhatsApp, phone, or email for quick farming assistance.",
-        "changefreq": "monthly",
-        "priority": "0.6",
+        "name": "Contact & Leadership",
+        "title": "Contact Agro AI | Company Enquiries & Partnerships",
+        "description": "Contact Agro AI for farmer support, agricultural technology enquiries, business partnerships and strategic collaborations.",
+        "changefreq": "weekly",
+        "priority": "0.8",
     },
 }
 
@@ -172,7 +172,13 @@ def _org_and_website_ld() -> List[dict]:
             "name": "Agro AI",
             "url": f"{BASE_URL}/",
             "logo": OG_IMAGE,
-            "email": "vvivekshastrym@gmail.com",
+            "email": "agroai2050@gmail.com",
+            "founder": {
+                "@type": "Person",
+                "name": "Vivek Shastry M",
+                "jobTitle": "Founder & Chief Executive Officer (CEO)",
+                "email": "vvivekshastrym@gmail.com"
+            }
         },
         {
             "@context": "https://schema.org",

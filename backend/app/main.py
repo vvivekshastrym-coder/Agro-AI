@@ -16,7 +16,7 @@ DEFAULT_BASE_URL = "https://www.agroai.live"
 BASE_URL = TUNNEL_URL if USE_TUNNEL and TUNNEL_URL else DEFAULT_BASE_URL
 
 from .database.connection import engine, Base, DATABASE_URL as _ACTIVE_DB_URL
-from .routers import auth, agri, weather, market, satellite, diagnosis, agro_gpt, logistics, marketplace, drone, admin, plans, payments, schemes, mart, privacy
+from .routers import auth, agri, weather, market, satellite, diagnosis, agro_gpt, logistics, marketplace, drone, admin, plans, payments, schemes, mart, privacy, contact
 from .routers.logistics import trip_manager
 from .auth import feature_access
 from .services.markets import markets_router
@@ -262,6 +262,7 @@ app.include_router(schemes.router,     prefix='/api/schemes',     tags=['Governm
 app.include_router(mart.router,        prefix='/api/mart',        tags=['Agro AI Mart'])
 app.include_router(mart.admin_router,  prefix='/api/admin/mart',  tags=['Agro AI Mart Admin'])
 app.include_router(privacy.router,     prefix='/api/privacy',     tags=['Privacy & Consent'])
+app.include_router(contact.router,     prefix='/api/contact',     tags=['Contact & Leadership'])
 
 @app.get('/docs', include_in_schema=False)
 async def redirect_docs():

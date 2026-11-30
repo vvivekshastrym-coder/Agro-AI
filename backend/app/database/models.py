@@ -1647,6 +1647,36 @@ class EvidenceVerificationLog(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now(), index=True)
 
 
+class ContactSubmission(Base):
+    """Stores public contact form enquiries with verified tracking references,
+    lifecycle statuses, spam filtering, and internal administration history."""
+    __tablename__ = 'contact_submissions'
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    submission_reference = Column(String(32), unique=True, nullable=False, index=True)
+    full_name = Column(String(150), nullable=False)
+    email = Column(String(255), nullable=False, index=True)
+    phone = Column(String(30), nullable=True)
+    organization = Column(String(150), nullable=True)
+    enquiry_category = Column(String(50), nullable=False, index=True)
+    subject = Column(String(255), nullable=False)
+    message = Column(Text, nullable=False)
+    privacy_consent = Column(Boolean, default=True, nullable=False)
+    status = Column(String(30), default='new', nullable=False, index=True)  # new | open | in_progress | responded | resolved | spam
+    priority = Column(String(20), default='medium', nullable=False)  # low | medium | high | urgent
+    assigned_admin_id = Column(String, ForeignKey('admin_users.id', ondelete='SET NULL'), nullable=True)
+    internal_notes = Column(JSON, default=list, nullable=False)
+    response_history = Column(JSON, default=list, nullable=False)
+    email_notification_sent = Column(Boolean, default=False, nullable=False)
+    email_delivery_status = Column(String(50), default='pending', nullable=False)
+    source = Column(String(50), default='web_contact_page', nullable=False)
+    client_ip = Column(String(50), nullable=True)
+    user_agent = Column(String(255), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), index=True)
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+
+
+
 
 
 

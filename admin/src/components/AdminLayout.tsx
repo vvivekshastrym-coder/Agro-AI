@@ -20,7 +20,8 @@ import {
   Sliders,
   Building2,
   Database,
-  Plane
+  Plane,
+  Mail
 } from 'lucide-react';
 
 interface NavItem {
@@ -54,6 +55,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'users', moduleKey: 'users_roles', label: 'Users & Roles', icon: <Users size={18} />, roles: ['super_admin', 'admin', 'support_agent', 'analyst'] },
   { id: 'payments', moduleKey: 'payment_orders', label: 'Payment Orders', icon: <CreditCard size={18} />, roles: ['super_admin', 'admin', 'staff', 'payment_manager', 'payment_staff', 'support_agent', 'analyst'] },
   { id: 'data_requests', moduleKey: 'data_requests', label: 'Data Requests', icon: <FileText size={18} />, roles: ['super_admin', 'admin', 'staff', 'support_agent', 'analyst'] },
+  { id: 'contact_submissions', moduleKey: 'overview', label: 'Contact Inquiries', icon: <Mail size={18} />, roles: ['super_admin', 'admin', 'staff', 'support_agent', 'analyst'] },
   { id: 'audit_logs', moduleKey: 'audit_logs', label: 'Security Audit Logs', icon: <ShieldCheck size={18} />, roles: ['super_admin', 'admin', 'analyst'] },
 ];
 

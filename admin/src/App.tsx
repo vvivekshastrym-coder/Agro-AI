@@ -19,6 +19,7 @@ import { DepartmentsTeams } from './pages/DepartmentsTeams';
 import { DataIntegrityCenter } from './pages/DataIntegrityCenter';
 import { DatasetIntelligenceCenter } from './pages/DatasetIntelligenceCenter';
 import { DroneOperations } from './pages/DroneOperations';
+import { ContactSubmissionsCenter } from './pages/ContactSubmissionsCenter';
 
 const AdminAppShell: React.FC = () => {
   const { user, profile, mfaRequired, loading } = useAdminAuth();
@@ -71,6 +72,8 @@ const AdminAppShell: React.FC = () => {
         return <PaymentOrders />;
       case 'data_requests':
         return <DataRequestsQueue />;
+      case 'contact_submissions':
+        return <ContactSubmissionsCenter />;
       case 'audit_logs':
         return <AuditLogs />;
       default:
