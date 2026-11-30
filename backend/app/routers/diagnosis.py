@@ -27,18 +27,6 @@ class ApiKeyConfigRequest(BaseModel):
     provider: str = "gemini"  # gemini | openai
     api_key: str
 
-@router.post("/test-pipeline")
-async def test_pipeline(image: UploadFile = File(...)):
-    import traceback
-    try:
-        contents = await image.read()
-        from ..services.local_specialist_vision import predict_with_local_specialist
-        parsed, model = predict_with_local_specialist(contents, crop_hint="Sugarcane", crop_confirmed=True)
-        return {"status": "ok", "parsed": parsed, "model": model}
-    except Exception as e:
-        return {"status": "error", "error": str(e), "traceback": traceback.format_exc()}
-
-
 @router.get("/health")
 async def get_diagnosis_health():
     """Health check endpoint for Leaf Diagnosis service, cloud providers and local model."""
@@ -202,39 +190,6 @@ async def set_diagnosis_api_key_retired():
         status_code=status.HTTP_410_GONE,
         detail={"error": {"code": "ENDPOINT_RETIRED", "message": "API keys are configured on the server environment only."}},
     )
-
-@router.get("/test-db-deps")
-async def test_db_deps(db: Session = Depends(get_db)):
-    import traceback
-    results = {}
-    try:
-        from ..database.connection import engine
-        from ..database.models import User, DiagnosisReport, UserSubscription, KnowledgeSource
-        KnowledgeSource.__table__.create(bind=engine, checkfirst=True)
-        results["created_knowledge_sources_table"] = True
-    except Exception as ce:
-        results["created_knowledge_sources_table"] = str(ce)
-        try:
-            db.rollback()
-        except Exception:
-            pass
-
-    try:
-        from ..database.models import User, DiagnosisReport, UserSubscription, KnowledgeSource
-        results["user_count"] = db.query(User).count()
-        results["report_count"] = db.query(DiagnosisReport).count()
-        results["sub_count"] = db.query(UserSubscription).count()
-        results["kb_count"] = db.query(KnowledgeSource).count()
-        results["status"] = "ok"
-    except Exception as e:
-        try:
-            db.rollback()
-        except Exception:
-            pass
-        results["status"] = "error"
-        results["error"] = str(e)
-        results["traceback"] = traceback.format_exc()
-    return results
 
 
 @router.post("/analyze")
