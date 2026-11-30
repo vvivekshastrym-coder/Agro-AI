@@ -23,6 +23,7 @@ const filesToCopy = [
   'delete-account.html',
   'drive.html',
   'contact.html',
+  'logistics-driver-registration.html',
   'favicon.ico',
   'favicon.png',
   'manifest.webmanifest',

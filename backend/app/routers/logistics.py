@@ -53,7 +53,10 @@ from ..database.models import (
     User, UserRole, DriverLocation, TripEvent, FareCalculation, DriverDocument
 )
 
+from .logistics_partners import router as partners_router
+
 router = APIRouter()
+router.include_router(partners_router)
 
 def require_registered_farmer(user: User = Depends(get_current_user)) -> User:
     """Enforces that only verified registered farmers (with Google or phone credentials) can access Logistics."""

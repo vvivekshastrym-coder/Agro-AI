@@ -518,6 +518,7 @@ class TransportCompany(Base):
 
     id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
     application_id = Column(String(50), nullable=True, index=True)
+    owner_user_id = Column(String, ForeignKey('users.id', ondelete='SET NULL'), nullable=True, index=True)
     company_name = Column(String(150), nullable=False, index=True)
     business_type = Column(String(50), nullable=False)
     owner_name = Column(String(100), nullable=False)
@@ -529,7 +530,11 @@ class TransportCompany(Base):
     district = Column(String(80), nullable=False, index=True)
     address = Column(Text, nullable=True)
     pincode = Column(String(10), nullable=True)
+    logo_url = Column(String(500), nullable=True)
+    registration_doc_url = Column(String(500), nullable=True)
     verification_status = Column(String(30), default='pending', index=True)
+    rejection_reason = Column(Text, nullable=True)
+    is_active = Column(Boolean, default=True)
     fleet_count = Column(Integer, default=0)
     driver_count = Column(Integer, default=0)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
@@ -537,6 +542,45 @@ class TransportCompany(Base):
 
     fleet_vehicles = relationship('CompanyFleetVehicle', back_populates='company', cascade='all, delete-orphan')
     company_drivers = relationship('CompanyDriver', back_populates='company', cascade='all, delete-orphan')
+    company_users = relationship('CompanyUser', back_populates='company', cascade='all, delete-orphan')
+
+
+class CompanyUser(Base):
+    """Authorized administrators / owners for a transport company (multi-tenant isolation)."""
+    __tablename__ = 'company_users'
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    company_id = Column(String, ForeignKey('transport_companies.id', ondelete='CASCADE'), nullable=False, index=True)
+    user_id = Column(String, ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    role = Column(String(30), default='owner', nullable=False)  # 'owner' | 'admin' | 'manager'
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    company = relationship('TransportCompany', back_populates='company_users')
+
+
+class IndividualDriverVehicle(Base):
+    """Multiple vehicles registered under an individual driver partner."""
+    __tablename__ = 'individual_driver_vehicles'
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    application_id = Column(String(50), nullable=False, index=True)
+    driver_id = Column(String, ForeignKey('drivers.id', ondelete='SET NULL'), nullable=True, index=True)
+    registration_number = Column(String(30), index=True, nullable=False)
+    vehicle_type = Column(String(50), nullable=False)
+    brand = Column(String(50), nullable=True)
+    model = Column(String(50), nullable=True)
+    capacity_tons = Column(Float, nullable=False, default=1.0)
+    fuel_type = Column(String(20), default='Diesel')
+    rc_document_url = Column(String(500), nullable=True)
+    insurance_document_url = Column(String(500), nullable=True)
+    fitness_document_url = Column(String(500), nullable=True)
+    permit_document_url = Column(String(500), nullable=True)
+    photos = Column(JSON, default=list)
+    verification_status = Column(String(30), default='pending', index=True)
+    rejection_reason = Column(Text, nullable=True)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
 
 
 class CompanyFleetVehicle(Base):
@@ -557,6 +601,9 @@ class CompanyFleetVehicle(Base):
     permit_document_url = Column(String(500), nullable=True)
     photos = Column(JSON, default=list)
     verification_status = Column(String(30), default='pending', index=True)
+    rejection_reason = Column(Text, nullable=True)
+    reviewed_by = Column(String, nullable=True)
+    reviewed_at = Column(DateTime(timezone=True), nullable=True)
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
@@ -569,13 +616,19 @@ class CompanyDriver(Base):
 
     id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
     company_id = Column(String, ForeignKey('transport_companies.id', ondelete='CASCADE'), index=True)
+    user_id = Column(String, ForeignKey('users.id', ondelete='SET NULL'), nullable=True, index=True)
     full_name = Column(String(100), nullable=False)
     mobile = Column(String(20), nullable=False, index=True)
     driving_licence_number = Column(String(50), nullable=False)
     licence_expiry = Column(DateTime(timezone=True), nullable=True)
     dl_document_url = Column(String(500), nullable=True)
+    identity_document_url = Column(String(500), nullable=True)
     assigned_vehicle_reg = Column(String(30), nullable=True)
     verification_status = Column(String(30), default='pending', index=True)
+    rejection_reason = Column(Text, nullable=True)
+    reviewed_by = Column(String, nullable=True)
+    reviewed_at = Column(DateTime(timezone=True), nullable=True)
+    is_active = Column(Boolean, default=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     company = relationship('TransportCompany', back_populates='company_drivers')
@@ -588,7 +641,9 @@ class LogisticsAdminAction(Base):
     id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
     admin_id = Column(String, nullable=False, index=True)
     application_id = Column(String(50), nullable=False, index=True)
-    action = Column(String(50), nullable=False)  # approve | reject | request_docs | suspend | restore
+    target_type = Column(String(40), nullable=True, default='application')  # application | company | company_vehicle | company_driver | individual_vehicle
+    target_id = Column(String(80), nullable=True, index=True)
+    action = Column(String(50), nullable=False)  # submitted | approve | reject | request_docs | suspend | restore | company_add_vehicle | company_add_driver
     from_status = Column(String(30), nullable=True)
     to_status = Column(String(30), nullable=False)
     reason = Column(Text, nullable=True)

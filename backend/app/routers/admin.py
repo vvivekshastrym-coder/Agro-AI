@@ -41,6 +41,8 @@ COMPANY_ADMIN_EMAILS = {
 }
 
 router = APIRouter()
+import logging
+logger = logging.getLogger(__name__)
 
 
 # ── 3-TIER ROLE HIERARCHY & GRANULAR PERMISSION MATRIX ─────────────
@@ -266,9 +268,13 @@ _LOCKDOWN_FEATURE_KEY = "admin_emergency_lockdown"
 
 
 def _is_prod_env() -> bool:
+    # Any hosted Vercel deployment (production OR preview) is treated as production: previews can
+    # share the production database, so dev-only fallbacks (default passwords, auto-promotion)
+    # must never be reachable there.
     return (
         os.getenv("ENVIRONMENT", "development").strip().lower() in ("production", "prod")
-        or os.getenv("VERCEL_ENV", "").strip().lower() == "production"
+        or os.getenv("VERCEL_ENV", "").strip().lower() in ("production", "preview")
+        or bool(os.getenv("VERCEL"))
     )
 
 
@@ -1236,11 +1242,26 @@ async def admin_login(req: AdminLoginRequest, request: Request, db: Session = De
 
 
 @router.post("/request-access")
-async def request_admin_access(req: AccessRequestCreate, db: Session = Depends(get_db)):
-    """Allows company workers to register and submit an access request to the Head Super Admin."""
+async def request_admin_access(req: AccessRequestCreate, request: Request, db: Session = Depends(get_db)):
+    """Allows company workers to register and submit an access request to the Head Super Admin.
+
+    SECURITY: this endpoint is unauthenticated, so it must never change credentials or privileges
+    of an existing account. It only sets a password on a brand-new (or password-less, non-admin)
+    account; privilege is granted exclusively by Super Admin approval.
+    """
     email_clean = req.email.strip().lower()
-    if email_clean == SUPER_ADMIN_EMAIL:
-        raise HTTPException(status_code=400, detail={"error": {"code": "SUPER_ADMIN_EXISTS", "message": "This email belongs to Head Super Admin. Please sign in directly."}})
+    client_ip = request.client.host if request and request.client else "unknown"
+    rate_key = f"request-access:{client_ip}"
+    _check_admin_login_rate_limit(rate_key, db, request)
+    _record_admin_login_failure(rate_key)  # counts every submission toward the per-IP cap
+
+    if email_clean == SUPER_ADMIN_EMAIL or email_clean in COMPANY_ADMIN_EMAILS:
+        raise HTTPException(status_code=400, detail={"error": {"code": "SUPER_ADMIN_EXISTS", "message": "This email belongs to a company administrator account. Please sign in directly."}})
+
+    _generic_pending = {
+        "message": "If this email is eligible, your access request has been recorded and is awaiting Super Admin approval.",
+        "status": "pending",
+    }
 
     user = db.query(User).filter(User.email == email_clean).first()
     if not user:
@@ -1248,17 +1269,22 @@ async def request_admin_access(req: AccessRequestCreate, db: Session = Depends(g
             id=str(uuid.uuid4()),
             email=email_clean,
             full_name=req.full_name,
-            role=UserRole.admin,
+            role=UserRole.farmer,  # elevated only on Super Admin approval
             password_hash=hash_password(req.password),
             is_active=True,
-            is_verified=True
+            is_verified=False,
         )
         db.add(user)
         db.commit()
         db.refresh(user)
     else:
+        has_admin_record = db.query(AdminUser).filter(AdminUser.user_id == user.id).first() is not None
+        if user.password_hash or has_admin_record:
+            # Never overwrite credentials of an existing account from an unauthenticated request.
+            logger.warning("Blocked request-access credential overwrite attempt for existing account")
+            return _generic_pending
         user.password_hash = hash_password(req.password)
-        if req.full_name:
+        if req.full_name and not user.full_name:
             user.full_name = req.full_name
         db.commit()
 
@@ -1348,6 +1374,7 @@ async def approve_access_request(
         db.commit()
         db.refresh(user)
 
+    user.role = UserRole.admin  # privilege elevation happens only here, behind Super Admin approval
     target_tier = "SUPER_ADMIN_HEAD" if req.role == AdminUserRole.super_admin else ("ADMIN" if req.role == AdminUserRole.admin else "STAFF")
     admin_rec = db.query(AdminUser).filter(AdminUser.user_id == user.id).first()
     if not admin_rec:

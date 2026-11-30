@@ -30,6 +30,19 @@ FEATURE_ACCESS = {
 # API path prefixes that web clients may not call at all (operational / GPS data).
 APP_ONLY_API_PREFIXES = ("/api/logistics", "/api/drone")
 
+# Logistics paths explicitly permitted on web (registration, status tracking, document upload, company portal, admin review).
+WEB_ALLOWED_LOGISTICS_PREFIXES = (
+    "/api/logistics/driver-registration",
+    "/api/logistics/company-registration",
+    "/api/logistics/registration",
+    "/api/logistics/upload-document",
+    "/api/logistics/company",
+    "/api/logistics/admin",
+    "/api/logistics/available-drivers",
+    "/api/logistics/locations",
+    "/api/logistics/vehicle-categories",
+)
+
 FIREBASE_PROJECT_NUMBER = os.getenv("FIREBASE_PROJECT_NUMBER", "390368260977").strip()
 FIREBASE_ANDROID_APP_ID = os.getenv(
     "FIREBASE_ANDROID_APP_ID", "1:390368260977:android:049c62244936c6291dbcd0"
@@ -133,4 +146,6 @@ def verify_drone_app_attestation(headers) -> tuple[bool, str]:
 
 def is_app_only_path(path: str) -> bool:
     p = (path or "").lower()
+    if any(p == pre or p.startswith(pre + "/") for pre in WEB_ALLOWED_LOGISTICS_PREFIXES):
+        return False
     return any(p == pre or p.startswith(pre + "/") for pre in APP_ONLY_API_PREFIXES)

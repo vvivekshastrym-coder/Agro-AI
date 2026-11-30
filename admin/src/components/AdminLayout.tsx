@@ -21,7 +21,8 @@ import {
   Database,
   Plane,
   Mail,
-  PackageCheck
+  PackageCheck,
+  Truck
 } from 'lucide-react';
 
 interface NavItem {
@@ -48,6 +49,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'knowledge', moduleKey: 'overview', label: 'Knowledge Library', icon: <BookOpen size={18} />, roles: ['super_admin', 'admin', 'content_manager', 'analyst'] },
   { id: 'datasets_intelligence', moduleKey: 'overview', label: 'Datasets & AI Verify', icon: <Database size={18} />, roles: ['super_admin', 'admin', 'content_manager', 'analyst'] },
   { id: 'drone_operations', moduleKey: 'drone_operations', label: 'Drone Operations', icon: <Plane size={18} />, roles: ['super_admin'] },
+  { id: 'logistics_partners', moduleKey: 'overview', label: 'Logistics Partners', icon: <Truck size={18} />, roles: ['super_admin', 'admin', 'staff'] },
   { id: 'driver_applications', moduleKey: 'overview', label: 'Driver Applications', icon: <IdCard size={18} />, roles: ['super_admin', 'admin', 'supervisor', 'support_agent'] },
   { id: 'data_integrity', moduleKey: 'overview', label: 'Data Integrity', icon: <Database size={18} />, roles: ['super_admin', 'admin', 'analyst'] },
   { id: 'system_health', moduleKey: 'overview', label: 'System & Security', icon: <Activity size={18} />, roles: ['super_admin', 'admin', 'analyst'] },

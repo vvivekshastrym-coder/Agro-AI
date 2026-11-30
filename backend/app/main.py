@@ -625,6 +625,22 @@ async def serve_delete_account_page():
     raise HTTPException(status_code=404, detail="Account deletion page not found")
 
 
+@app.get("/logistics/driver-registration", include_in_schema=False)
+@app.get("/logistics/partner-registration", include_in_schema=False)
+async def serve_logistics_registration_page():
+    for candidate in (
+        os.path.join(project_root, "logistics-driver-registration.html"),
+        os.path.join(project_root, "public", "logistics-driver-registration.html"),
+    ):
+        if os.path.isfile(candidate):
+            return FileResponse(candidate)
+    raise HTTPException(status_code=404, detail="Logistics registration page not found")
+
+
+# NOTE: no public /uploads mount. KYC/partner documents live in private storage and are
+# served only through short-lived signed links (services/driver_storage.py).
+
+
 @app.api_route("/api/{unmatched_path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"], include_in_schema=False)
 async def handle_unmatched_api_route(request: Request, unmatched_path: str):
     return JSONResponse(
