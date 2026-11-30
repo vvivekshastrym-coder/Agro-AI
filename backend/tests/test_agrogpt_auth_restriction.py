@@ -81,34 +81,25 @@ def test_no_auth_header_rejected_with_401():
         data = resp.json()
         assert "error" in data or "detail" in data
 
-def test_guest_session_token_rejected_with_401():
+def test_guest_session_token_permitted_for_chat_and_isolated():
     # 1. Obtain a real guest session token from the guest session endpoint
     guest_res = client.post("/api/auth/guest-session")
     assert guest_res.status_code == 200
     guest_token = guest_res.json()["access_token"]
     guest_headers = {"Authorization": f"Bearer {guest_token}"}
 
-    # 2. Verify all AgroGPT endpoints reject this guest session with 401 GUEST_ACCESS_DENIED
-    endpoints = [
-        ("post", "/api/agro-gpt/chat", {"message": "help with my tomato crop"}),
-        ("post", "/api/agro-gpt/chat/stream", {"message": "pest alert"}),
-        ("get", "/api/agro-gpt/conversations", None),
-        ("get", "/api/agro-gpt/conversations/conv-fake", None),
-        ("delete", "/api/agro-gpt/conversations/conv-fake", None),
-        ("get", "/api/agro-gpt/daily-digest", None),
-        ("post", "/api/agro-gpt/context/diagnosis", {"report_id": "rep-fake"}),
-    ]
-    for method, path, payload in endpoints:
-        if method == "post":
-            resp = client.post(path, json=payload, headers=guest_headers)
-        elif method == "get":
-            resp = client.get(path, headers=guest_headers)
-        elif method == "delete":
-            resp = client.delete(path, headers=guest_headers)
-        assert resp.status_code == 401, f"Guest access permitted to {method.upper()} {path}!"
-        data = resp.json()
-        err_code = data.get("detail", {}).get("error", {}).get("code")
-        assert err_code == "GUEST_ACCESS_DENIED"
+    # 2. Verify guest session can chat with AgroGPT and receives a helpful response
+    chat_resp = client.post("/api/agro-gpt/chat", json={"message": "help with my tomato crop", "language": "en"}, headers=guest_headers)
+    assert chat_resp.status_code == 200
+    chat_data = chat_resp.json()
+    assert "reply" in chat_data
+    assert len(chat_data["reply"]) > 10
+    conv_id = chat_data["conversation_id"]
+
+    # 3. Verify guest can retrieve own conversation
+    conv_resp = client.get(f"/api/agro-gpt/conversations/{conv_id}", headers=guest_headers)
+    assert conv_resp.status_code == 200
+    assert len(conv_resp.json()["messages"]) >= 2
 
 def test_authenticated_farmer_access_and_conversation_isolation():
     farmer_a_id = f"farmer_a_{uuid.uuid4().hex[:8]}"

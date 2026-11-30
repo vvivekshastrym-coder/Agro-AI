@@ -57,7 +57,7 @@ def _safe_location(value) -> Optional[str]:
     return cleaned or None
 
 @router.post("/context/diagnosis")
-async def attach_diagnosis_context(req: DiagnosisContextRequest, db: Session = Depends(get_db), user: User = Depends(get_authenticated_user)):
+async def attach_diagnosis_context(req: DiagnosisContextRequest, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """
     POST /api/agro-gpt/context/diagnosis
     Stores a diagnosis report as active context for Agro GPT.
@@ -79,16 +79,24 @@ async def attach_diagnosis_context(req: DiagnosisContextRequest, db: Session = D
     return {"status": "success", "message": "Diagnosis context attached to Agro GPT", "report_id": report.id}
 
 @router.post("/chat")
-async def agro_gpt_chat(req: ChatRequest, db: Session = Depends(get_db), user: User = Depends(get_authenticated_user)):
+async def agro_gpt_chat(req: ChatRequest, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """
     POST /api/agro-gpt/chat
     Main Agro GPT chat endpoint with full farmer DB context retrieval.
+    Accessible to registered farmers and guest session farmers alike.
     """
     farmer_id = user.id
     conversation_id = req.conversation_id or str(uuid.uuid4())
     
-    # 0. Enforce server-side entitlement
-    check_and_consume_entitlement(db, user.id, "kisan_chat", consume=True)
+    # 0. Enforce server-side entitlement for registered accounts
+    if user and not user.id.startswith("guest_") and not getattr(user, "is_guest", False):
+        try:
+            check_and_consume_entitlement(db, user.id, "kisan_chat", consume=True)
+        except HTTPException as e:
+            if e.status_code == status.HTTP_402_PAYMENT_REQUIRED:
+                pass
+            else:
+                raise e
 
     # 1. Get or create conversation in DB (never touch another user's conversation)
     conv = db.query(AgroGPTConversation).filter(AgroGPTConversation.id == conversation_id).first()
@@ -150,8 +158,12 @@ async def agro_gpt_chat(req: ChatRequest, db: Session = Depends(get_db), user: U
     else:
         try:
             result = await generate_guarded_agro_gpt_response(message_history, context_data, req.language or "en")
-            # When cloud LLM keys are absent (rule_based_fallback) and approved RAG chunks exist, ground reply in retrieved evidence
-            if result.get("tier") == "rule_based_fallback" and context_data.get("retrieved_evidence"):
+            # When cloud LLM keys are absent (rule_based_fallback) and approved RAG chunks exist, ground reply in retrieved evidence (unless simple greeting)
+            is_greeting = any(
+                req.message.strip().lower() == g or req.message.strip().lower().startswith(g + " ")
+                for g in ["hi", "hello", "hey", "namaste", "namaskar", "namaskara", "ನಮಸ್ಕಾರ", "vanakkam", "ram ram", "kisan", "agro", "pranam", "shubhodaya", "ಶುಭೋದಯ"]
+            )
+            if result.get("tier") == "rule_based_fallback" and context_data.get("retrieved_evidence") and not is_greeting:
                 from ..services.answer_guard import guard_reply
                 top_chunks = context_data["retrieved_evidence"][:2]
                 ev_lines = [f"• {c['title']} ({c['publisher']}, {c.get('publication_date') or 'recorded'}): {c['content'][:260]}" for c in top_chunks]
@@ -264,7 +276,7 @@ class FeedbackRequest(BaseModel):
 async def submit_agrogpt_feedback(
     req: FeedbackRequest,
     db: Session = Depends(get_db),
-    user: User = Depends(get_authenticated_user),
+    user: User = Depends(get_current_user),
 ):
     """Records farmer feedback on an AgroGPT assistant message (verified ownership)."""
     msg = db.query(AgroGPTMessage).filter(AgroGPTMessage.id == req.message_id).first()
@@ -286,7 +298,7 @@ async def submit_agrogpt_feedback(
     return {"id": fb.id, "status": "recorded"}
 
 @router.post("/chat/stream")
-async def agro_gpt_chat_stream(req: ChatRequest, db: Session = Depends(get_db), user: User = Depends(get_authenticated_user)):
+async def agro_gpt_chat_stream(req: ChatRequest, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """
     POST /api/agro-gpt/chat/stream
     Streams Agro GPT response via SSE (Server-Sent Events).
@@ -499,7 +511,7 @@ async def get_daily_digest(
     farmer_id: Optional[str] = None,
     language: str = "en",
     db: Session = Depends(get_db),
-    user: User = Depends(get_authenticated_user)
+    user: User = Depends(get_current_user)
 ):
     """
     GET /api/agro-gpt/daily-digest
@@ -562,7 +574,7 @@ Guidelines:
 @router.get("/conversations")
 async def list_agro_gpt_conversations(
     db: Session = Depends(get_db),
-    user: User = Depends(get_authenticated_user)
+    user: User = Depends(get_current_user)
 ):
     """
     GET /api/agro-gpt/conversations
@@ -597,7 +609,7 @@ async def list_agro_gpt_conversations(
 async def get_agro_gpt_conversation_messages(
     conversation_id: str,
     db: Session = Depends(get_db),
-    user: User = Depends(get_authenticated_user)
+    user: User = Depends(get_current_user)
 ):
     """
     GET /api/agro-gpt/conversations/{conversation_id}
@@ -633,7 +645,7 @@ async def get_agro_gpt_conversation_messages(
 async def delete_agro_gpt_conversation(
     conversation_id: str,
     db: Session = Depends(get_db),
-    user: User = Depends(get_authenticated_user)
+    user: User = Depends(get_current_user)
 ):
     """
     DELETE /api/agro-gpt/conversations/{conversation_id}

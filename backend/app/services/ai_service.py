@@ -652,7 +652,11 @@ def get_contextual_gpt_reply(messages: list, context_data: dict, language: str =
     diag = context_data.get("latest_diagnosis")
 
     # 1. Greetings (hi, hello, namaste, vanakkam, etc.)
-    greeting_words = ["hi", "hello", "hey", "namaste", "vanakkam", "ram ram", "kisan", "agro", "good morning", "good evening"]
+    greeting_words = [
+        "hi", "hello", "hey", "namaste", "namaskar", "namaskara", "ನಮಸ್ಕಾರ", "vanakkam", "ram ram", "kisan", "agro",
+        "good morning", "good evening", "pranam", "shubhodaya", "ಶುಭೋದಯ", "shubh prabhat", "kem cho", "adaab",
+        "kaise ho", "hegidira", "ಹೇಗಿದ್ದೀರಾ"
+    ]
     if any(user_query == w or user_query.startswith(w + " ") or user_query.endswith(" " + w) for w in greeting_words):
         if language == "hi":
             return (

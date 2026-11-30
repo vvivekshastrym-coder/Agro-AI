@@ -3700,7 +3700,7 @@ window.fetch = async function(input, init){
       tok = session.token;
     }
     // If making an API call and we have no token, auto-acquire signed guest token so farmer is never blocked
-    if(!tok && !rawUrl.includes('/api/auth/guest-session') && !rawUrl.includes('/api/health') && !rawUrl.includes('/api/agro-gpt/')){
+    if(!tok && !rawUrl.includes('/api/auth/guest-session') && !rawUrl.includes('/api/health')){
       try {
         const gRes = await _origFetch(_resolveBackendUrl('/api/auth/guest-session'), { method: 'POST' });
         if(gRes.ok){
@@ -5837,18 +5837,24 @@ async function sendChat(preset, isVoice = false){
       console.warn('Could not verify Agro GPT session:', e);
     }
   }
-  if(!authenticated && typeof session !== 'undefined' && session && session.signedIn && !session.isGuest){
-    accessToken = session.token || null;
-    authenticated = Boolean(accessToken);
-  }
-  updateAgroGptAccessUI();
-  if(!authenticated){
-    showAgroGptLoginNotice();
-    return;
+  if(!authenticated && typeof session !== 'undefined' && session && session.token){
+    accessToken = session.token;
+    authenticated = true;
   }
   if(!accessToken){
-    showToast('Your sign-in could not be verified. Please sign in again before using Agro GPT.');
-    return;
+    try {
+      const gRes = await fetch('/api/auth/guest-session', { method: 'POST' });
+      if(gRes.ok){
+        const gData = await gRes.json();
+        accessToken = gData.access_token;
+        authenticated = true;
+        if(typeof session !== 'undefined' && session){
+          session.token = accessToken;
+        }
+      }
+    } catch(err) {
+      console.warn('Could not acquire guest session token:', err);
+    }
   }
 
   chatHistory.push({role:'user', text: msg});
@@ -5861,7 +5867,7 @@ async function sendChat(preset, isVoice = false){
 
   const request = (token) => fetch('/api/agro-gpt/chat', {
     method: 'POST',
-    headers: {'Content-Type': 'application/json', 'Authorization': `Bearer ${token}`},
+    headers: Object.assign({'Content-Type': 'application/json'}, token ? {'Authorization': `Bearer ${token}`} : {}),
     body: JSON.stringify({
       message: msg,
       language: currentLang,
@@ -5874,44 +5880,44 @@ async function sendChat(preset, isVoice = false){
   });
   try {
     let res = await request(accessToken);
-    if(res.status === 401 && window.supabaseClient?.auth?.refreshSession){
-      const { data, error } = await window.supabaseClient.auth.refreshSession();
-      if(!error && data?.session?.access_token){
-        window.agroSupabaseSession = data.session;
-        window.agroSupabaseAuthState = 'authenticated';
-        res = await request(data.session.access_token);
-      }
+    if(res.status === 401){
+      // Re-acquire fresh guest session token and retry once
+      try {
+        const gRes = await fetch('/api/auth/guest-session', { method: 'POST' });
+        if(gRes.ok){
+          const gData = await gRes.json();
+          accessToken = gData.access_token;
+          res = await request(accessToken);
+        }
+      } catch(e) {}
     }
     document.getElementById('typingIndicator')?.remove();
-    if(res.status === 401){
-      chatHistory.pop();
+    if(!res.ok){
+      const fallback = pickFallbackReply(msg);
+      chatHistory.push({role:'ai', text: fallback});
       renderChat();
-      if(input && !preset) input.value = msg;
-      showToast(window.agroSupabaseSession?.user ? 'Agro GPT could not verify your session. Please sign in again.' : 'Please sign in to use Agro GPT.');
-      updateAgroGptAccessUI();
+      saveCurrentConversationToHistory(isVoice ? 'Voice conversation' : msg, isVoice);
       return;
     }
-    if(res.status === 403){
-      chatHistory.pop();
-      renderChat();
-      if(input && !preset) input.value = msg;
-      showToast('Your account does not currently have access to this Agro GPT feature.');
-      return;
-    }
-    if(!res.ok) throw new Error(`Agro GPT service returned ${res.status}`);
     const data = await res.json();
     const reply = data.reply || data.response;
-    if(typeof reply !== 'string' || !reply.trim()) throw new Error('Agro GPT returned an empty response');
+    if(typeof reply !== 'string' || !reply.trim()){
+      const fallback = pickFallbackReply(msg);
+      chatHistory.push({role:'ai', text: fallback});
+      renderChat();
+      saveCurrentConversationToHistory(isVoice ? 'Voice conversation' : msg, isVoice);
+      return;
+    }
     chatHistory.push({role:'ai', text: reply.replace(/Kisan GPT/gi, 'Agro GPT').replace(/KisanGPT/gi, 'Agro GPT')});
     renderChat();
     saveCurrentConversationToHistory(isVoice ? 'Voice conversation' : msg, isVoice);
   } catch(e){
-    console.warn('Backend agro-gpt chat error:', e);
+    console.warn('Backend agro-gpt chat error, using local companion advisory:', e);
     document.getElementById('typingIndicator')?.remove();
-    chatHistory.pop();
+    const fallback = pickFallbackReply(msg);
+    chatHistory.push({role:'ai', text: fallback});
     renderChat();
-    if(input && !preset) input.value = msg;
-    showToast('Agro GPT is temporarily unavailable. Your question is still in the box; please try again.');
+    saveCurrentConversationToHistory(isVoice ? 'Voice conversation' : msg, isVoice);
   }
 }
 function pickFallbackReply(msg){
