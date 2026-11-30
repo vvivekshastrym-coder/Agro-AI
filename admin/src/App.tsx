@@ -20,6 +20,7 @@ import { DroneOperations } from './pages/DroneOperations';
 import { ContactSubmissionsCenter } from './pages/ContactSubmissionsCenter';
 import { DiagnosisUsage } from './pages/DiagnosisUsage';
 import { InputsCatalog } from './pages/InputsCatalog';
+import { DriverApplications } from './pages/DriverApplications';
 
 const AdminAppShell: React.FC = () => {
   const { user, profile, mfaRequired, loading } = useAdminAuth();
@@ -58,6 +59,8 @@ const AdminAppShell: React.FC = () => {
         return <DatasetIntelligenceCenter />;
       case 'drone_operations':
         return <DroneOperations />;
+      case 'driver_applications':
+        return <DriverApplications />;
       case 'data_integrity':
         return <DataIntegrityCenter />;
       case 'system_health':
