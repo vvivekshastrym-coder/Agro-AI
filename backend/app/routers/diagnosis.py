@@ -266,6 +266,7 @@ async def analyze_diagnosis(
     farmer_id: Optional[str] = Form(None),
     farm_id: Optional[str] = Form(None),
     field_id: Optional[str] = Form(None),
+    request_id: Optional[str] = Form(None),
     idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
@@ -279,7 +280,7 @@ async def analyze_diagnosis(
         record_failed_attempt, request_digest, reserve_request, update_heartbeat,
     )
 
-    req_id = (idempotency_key or f"diag_{uuid.uuid4().hex}").strip()
+    req_id = (idempotency_key or request_id or f"diag_{uuid.uuid4().hex}").strip()
     if not (8 <= len(req_id) <= 128) or any(not (c.isalnum() or c in "-_.:") for c in req_id):
         raise HTTPException(422, detail={"error": {"code": "INVALID_REQUEST_ID", "message": "Provide a valid request ID between 8 and 128 characters."}})
     started = time_module.perf_counter()
@@ -444,10 +445,7 @@ async def analyze_diagnosis(
             except Exception:
                 db.rollback()
         logger.exception("Diagnosis request failed request_id=%s error=%s", req_id, type(exc).__name__)
-        import traceback
-        tb_lines = [l.strip() for l in traceback.format_exc().splitlines() if "diagnosis" in l or "quota" in l]
-        exc_detail = f"{type(exc).__name__}: {str(exc)} | TB: {' -> '.join(tb_lines[-4:])}"[:450]
-        raise HTTPException(500, detail={"error": {"code": "INTERNAL_SERVER_ERROR", "message": f"Diagnosis could not be completed ({exc_detail}). No usage was charged. Please retry.", "retryable": True, "request_id": req_id}})
+        raise HTTPException(500, detail={"error": {"code": "INTERNAL_SERVER_ERROR", "message": "Diagnosis could not be completed at this moment. No daily usage was charged. Please retry.", "retryable": True, "request_id": req_id}})
 @router.get("/reports/{farmer_id}")
 async def get_farmer_diagnoses(farmer_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """Retrieve the caller's own diagnosis history."""

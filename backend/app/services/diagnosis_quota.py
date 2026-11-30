@@ -87,30 +87,21 @@ def reserve_request(db: Session, user_id: str, request_id: str, request_hash: st
     if not inserted:
         if req.request_hash != request_hash:
             db.rollback()
-            raise HTTPException(409, detail={"error": {"code": "IDEMPOTENCY_KEY_REUSED", "message": "This request ID was already used for a different photo."}})
+            raise HTTPException(409, detail={"error": {"code": "IDEMPOTENCY_KEY_REUSED", "message": "This request ID was already used for a different photo.", "request_id": request_id}})
         if req.state in ("succeeded", "completed"):
             if req.result_payload:
+                payload = req.result_payload
                 db.rollback()
-                return "replay", req.result_payload
+                return "replay", payload
             if req.report_id:
-                report = db.query(DiagnosisReport).filter_by(id=req.report_id, farmer_id=user_id).first()
+                rep_id = req.report_id
+                report = db.query(DiagnosisReport).filter_by(id=rep_id, farmer_id=user_id).first()
                 if report:
+                    payload = _report_payload(report, request_id)
                     db.rollback()
-                    return "replay", _report_payload(report, req.request_id)
+                    return "replay", payload
         if req.state in ("processing", "queued"):
-            last_hb = req.heartbeat_at or req.created_at
-            if last_hb and last_hb.tzinfo is None:
-                last_hb = last_hb.replace(tzinfo=timezone.utc)
-            if last_hb and (now - last_hb) < timedelta(seconds=2):
-                db.rollback()
-                raise HTTPException(409, detail={"error": {
-                    "code": "DIAGNOSIS_REQUEST_IN_PROGRESS",
-                    "message": "This diagnosis request is currently being analyzed. Please wait a moment.",
-                    "request_id": req.request_id,
-                    "progress_stage": req.progress_stage or "processing",
-                    "retry_after_seconds": 2,
-                }})
-            # Reclaim a stale or re-tried reservation from the day it was originally acquired.
+            # Reclaim a stale or re-tried reservation cleanly from the day it was originally acquired.
             usage_rec = db.query(DiagnosisQuotaDaily).filter_by(user_id=user_id, ist_date=req.ist_date).populate_existing().first()
             if usage_rec and usage_rec.reserved_count > 0:
                 usage_rec.reserved_count -= 1
