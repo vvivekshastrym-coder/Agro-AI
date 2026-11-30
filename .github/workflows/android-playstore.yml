@@ -37,21 +37,30 @@ jobs:
           fi
           npx cap sync android
 
-      - name: Generate Upload Keystore for Google Play Store Signing
+      # The upload key is created ONCE offline and stored as GitHub Actions secrets
+      # (ANDROID_KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD).
+      # It is never generated in CI, never committed, and never uploaded as an artifact.
+      - name: Restore Upload Keystore from secrets
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
-          keytool -genkeypair -v \
-            -keystore android/app/agroai-upload-key.jks \
-            -keyalg RSA -keysize 2048 -validity 10000 \
-            -alias agroai-key \
-            -storepass AgroAI2026! \
-            -keypass AgroAI2026! \
-            -dname "CN=Agro AI, OU=Mobile, O=AgroAI, L=Bengaluru, S=Karnataka, C=IN"
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 secret is not set; refusing to build an unsigned/ad-hoc release."
+            exit 1
+          fi
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/upload-key.jks"
 
       - name: Build Signed Release AAB & Release APK
         working-directory: android
+        env:
+          KEYSTORE_FILE: ${{ runner.temp }}/upload-key.jks
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           chmod +x gradlew
           ./gradlew bundleRelease assembleRelease
+          rm -f "$KEYSTORE_FILE"
 
       - name: Collect Build Artifacts
         run: |
@@ -60,13 +69,12 @@ jobs:
           APK_PATH=$(find android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
           cp "$APK_PATH" AgroAI-Release.apk
 
-      - name: Upload Google Play Store Bundle (.aab) & Keystore
+      - name: Upload Google Play Store Bundle (.aab)
         uses: actions/upload-artifact@v4
         with:
           name: AgroAI-Google-Play-Store-Bundle-AAB
           path: |
             AgroAI-PlayStore-Release.aab
-            android/app/agroai-upload-key.jks
           retention-days: 90
 
       - name: Upload Android Direct Installer (.apk)

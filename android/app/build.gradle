@@ -18,20 +18,22 @@ android {
     }
     signingConfigs {
         release {
-            def ksFile = file('agroai-upload-key.jks')
-            if (ksFile.exists()) {
+            // Credentials come ONLY from the environment (CI secrets / local shell). Never commit them.
+            def ksFile = file(System.getenv("KEYSTORE_FILE") ?: 'agroai-upload-key.jks')
+            if (ksFile.exists() && System.getenv("KEYSTORE_PASSWORD") && System.getenv("KEY_PASSWORD")) {
                 storeFile ksFile
-                storePassword System.getenv("KEYSTORE_PASSWORD") ?: "AgroAI2026!"
+                storePassword System.getenv("KEYSTORE_PASSWORD")
                 keyAlias System.getenv("KEY_ALIAS") ?: "agroai-key"
-                keyPassword System.getenv("KEY_PASSWORD") ?: "AgroAI2026!"
+                keyPassword System.getenv("KEY_PASSWORD")
             }
         }
     }
     buildTypes {
         release {
-            if (file('agroai-upload-key.jks').exists()) {
+            if (signingConfigs.release.storeFile != null) {
                 signingConfig signingConfigs.release
             }
+            debuggable false
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
