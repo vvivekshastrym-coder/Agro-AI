@@ -3,9 +3,7 @@ import { AdminAuthProvider, useAdminAuth } from './context/AdminAuthContext';
 import { AdminLogin } from './pages/AdminLogin';
 import { AdminLayout } from './components/AdminLayout';
 import { DashboardOverview } from './pages/DashboardOverview';
-import { PlanManager } from './pages/PlanManager';
 import { UserDirectory } from './pages/UserDirectory';
-import { PaymentOrders } from './pages/PaymentOrders';
 import { DataRequestsQueue } from './pages/DataRequestsQueue';
 import { AuditLogs } from './pages/AuditLogs';
 import { BroadcastManager } from './pages/BroadcastManager';
@@ -67,12 +65,8 @@ const AdminAppShell: React.FC = () => {
         return <BroadcastManager />;
       case 'farmer_exports':
         return <FarmerDataExport />;
-      case 'plans':
-        return <PlanManager />;
       case 'users':
         return <UserDirectory />;
-      case 'payments':
-        return <PaymentOrders />;
       case 'data_requests':
         return <DataRequestsQueue />;
       case 'contact_submissions':

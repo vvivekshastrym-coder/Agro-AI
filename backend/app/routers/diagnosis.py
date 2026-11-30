@@ -7,7 +7,7 @@ import uuid
 import logging
 from ..database.connection import get_db
 from ..database.models import DiagnosisReport, DiagnosisImage, User, Farm, KnowledgeSource
-from ..auth.deps import get_current_user, get_optional_current_user
+from ..auth.deps import get_current_user, get_optional_current_user, get_authenticated_user
 from ..services.ai_service import (
     analyze_leaf_image,
     get_gemini_api_key,
@@ -59,7 +59,7 @@ async def get_diagnosis_health():
 
 
 @router.get("/quota")
-async def get_diagnosis_quota(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+async def get_diagnosis_quota(db: Session = Depends(get_db), user: User = Depends(get_authenticated_user)):
     """Return this authenticated user's actual Free-plan usage for the IST calendar day."""
     from ..services.diagnosis_quota import quota_snapshot
     return quota_snapshot(db, user.id)
@@ -211,10 +211,9 @@ async def analyze_diagnosis(
     field_id: Optional[str] = Form(None),
     idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_authenticated_user),
 ):
     """Diagnose a validated image and atomically save report + successful Free usage."""
-    import hashlib
     import time as time_module
     from PIL import Image as PILImage
     from io import BytesIO
@@ -355,6 +354,7 @@ async def analyze_diagnosis(
     except HTTPException:
         if reserved:
             try:
+                db.rollback()
                 mark_failed(db, user.id, req_id, "REQUEST_FAILED", int((time_module.perf_counter() - started) * 1000))
             except Exception:
                 db.rollback()
@@ -368,6 +368,7 @@ async def analyze_diagnosis(
     except Exception as exc:
         if reserved:
             try:
+                db.rollback()
                 mark_failed(db, user.id, req_id, "INTERNAL_SERVER_ERROR", int((time_module.perf_counter() - started) * 1000))
             except Exception:
                 db.rollback()

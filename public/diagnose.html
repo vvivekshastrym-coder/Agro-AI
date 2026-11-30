@@ -62,11 +62,9 @@
 <script src="/js/engine/supabase.js"></script>
 <!-- Firebase Module -->
 <script type="module" src="/js/engine/firebase.js"></script>
-<!-- Razorpay Checkout SDK -->
 <script src="/js/engine/feature-access.js"></script>
 <script src="/js/engine/privacy-consent.js"></script>
 <script src="/js/engine/schemes-land.js"></script>
-<script src="https://checkout.razorpay.com/v1/checkout.js"></script>
 <script>
   // Universal API Router: seamless connectivity for Mobile App (Capacitor), Firebase Hosting, and Web
   (function () {
@@ -697,7 +695,7 @@
       <div class="brand-name" id="topBrandName">Agro AI</div>
     </div>
     <div style="display:flex;gap:6px;align-items:center;">
-      <button class="lang-btn" onclick="go('plans')" style="background:var(--sand);border-color:var(--sand-dark);font-weight:600;" id="topPlansBtn" title="Subscription Plans">💎 <span id="topPlansLabel">Plans</span></button>
+      <button class="lang-btn" onclick="go('diagnose')" style="background:var(--sand);border-color:var(--sand-dark);font-weight:600;" title="Free diagnosis allowance">Free · 10/day</button>
       <button class="lang-btn" onclick="openLangModal()">🌐 <span id="topLangLabel">EN</span></button>
       <button class="lang-btn" onclick="go('account')" style="padding:7px 10px;" id="topAcctBtn" title="Account">👤</button>
     </div>
@@ -806,17 +804,9 @@
 
       <div id="homeBroadcastsContainer" style="margin: 12px 0;"></div>
 
-      <div style="margin: 0 0 12px;">
-        <button class="card" style="width:100%;text-align:left;display:flex;align-items:center;justify-content:space-between;padding:12px 16px;cursor:pointer;border-left:4px solid var(--forest);background:#fff;" onclick="go('plans')">
-          <div style="display:flex;align-items:center;gap:12px;">
-            <span style="font-size:24px;">💎</span>
-            <div>
-              <div style="font-weight:700;font-size:14px;color:var(--forest-dark);" id="homePlansTitle">Agro AI Plans</div>
-              <div class="muted" style="font-size:12px;" id="homePlansSub">Unlimited Agro GPT, Leaf Scans &amp; Mandi Prices</div>
-            </div>
-          </div>
-          <span style="font-size:13px;color:var(--forest);font-weight:600;" id="homePlansCta">Details →</span>
-        </button>
+      <div class="card" style="margin:0 0 12px;padding:12px 16px;border-left:4px solid var(--forest);background:#fff;">
+        <div style="font-weight:700;font-size:14px;color:var(--forest-dark);">Free Plan · Leaf Diagnosis</div>
+        <div class="muted" style="font-size:12px;">10 successful diagnoses each day · resets at midnight IST</div>
       </div>
 
       <div class="grid2">
@@ -1318,59 +1308,14 @@
       <p class="fine-print" id="acctFinePrint">Your farm data is encrypted in transit and at rest, and is never sold to third parties. Location data is only used to power the features you open.</p>
     </section>
 
-    <!-- ============ MEMBERSHIP & PLANS ============ -->
+    <!-- ============ FREE PLAN INFORMATION ============ -->
     <section class="view" data-view="plans" style="display:none;">
       <button class="backlink" onclick="go('home')" id="plansBackBtn">← Back</button>
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
-        <h2 class="display" style="font-size:22px;margin:0;" id="plansHeaderTitle">Plans &amp; Membership</h2>
-        <span class="pill pill-forest" id="plansActiveBadge">Active Tier</span>
-      </div>
-
-      <!-- Current Usage Card -->
-      <div class="card" style="margin-bottom:16px;" id="plansQuotaCard">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
-          <div style="font-weight:700;font-size:15px;" id="plansCurrentPlanName">Loading plan status…</div>
-          <span style="font-size:11px;font-weight:600;padding:2px 8px;border-radius:12px;background:#E8F5E9;color:var(--forest);" id="plansCurrentStatus">ACTIVE</span>
-        </div>
-        <div class="muted" style="font-size:12px;margin-bottom:12px;" id="plansCurrentPeriod">Billing cycle: current month · Transparent pricing (incl. 18% GST where applicable)</div>
-        <div style="margin-bottom:12px;">
-          <button type="button" class="btn btn-outline" style="padding:7px 14px;font-size:12px;border-color:var(--danger);color:var(--danger);" onclick="AgroPrivacy && AgroPrivacy.cancelSubscription()">Cancel / Unsubscribe</button>
-        </div>
-        <div style="display:flex;flex-direction:column;gap:10px;">
-          <div>
-            <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:3px;">
-              <span>💬 Agro GPT</span>
-              <span id="quotaKisanChat" style="font-weight:600;">—</span>
-            </div>
-            <div style="background:#eee;border-radius:4px;height:6px;overflow:hidden;">
-              <div id="barKisanChat" style="background:var(--forest);height:100%;width:0%;transition:width 0.3s ease;"></div>
-            </div>
-          </div>
-          <div>
-            <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:3px;">
-              <span>🩺 Leaf Diagnoses</span>
-              <span id="quotaLeafDiag" style="font-weight:600;">—</span>
-            </div>
-            <div style="background:#eee;border-radius:4px;height:6px;overflow:hidden;">
-              <div id="barLeafDiag" style="background:var(--forest);height:100%;width:0%;transition:width 0.3s ease;"></div>
-            </div>
-          </div>
-          <div>
-            <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:3px;">
-              <span>📈 Mandi Price Lookups</span>
-              <span id="quotaMandiPrice" style="font-weight:600;">—</span>
-            </div>
-            <div style="background:#eee;border-radius:4px;height:6px;overflow:hidden;">
-              <div id="barMandiPrice" style="background:var(--forest);height:100%;width:0%;transition:width 0.3s ease;"></div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Published Plans List -->
-      <div class="section-title" id="plansAvailableTitle">Available Plans</div>
-      <div id="plansListContainer" style="display:flex;flex-direction:column;gap:14px;">
-        <div class="muted" style="text-align:center;padding:20px;">Fetching latest membership plans…</div>
+      <div class="card" style="padding:18px;">
+        <h2 class="display" style="font-size:22px;margin:0 0 8px;">Free Plan</h2>
+        <p class="muted" style="margin:0 0 10px;">Leaf Diagnosis includes 10 successful diagnoses per authenticated user each IST calendar day.</p>
+        <p id="freeDiagnosisUsage" style="font-weight:700;margin:0 0 6px;">Sign in to view today’s diagnosis usage.</p>
+        <p class="muted" style="font-size:12px;margin:0;">Usage resets at midnight IST. Previously completed reports remain available in My Reports.</p>
       </div>
     </section>
 
@@ -1830,7 +1775,7 @@
 
       <!-- Produce Search -->
       <div style="margin-bottom:12px;">
-        <input type="text" id="martSearchInput" placeholder="🔍 Search fresh tomatoes, greens, fruits..." 
+        <input type="text" id="martSearchInput" placeholder="🔍 Search fresh tomatoes, greens, fruits..."
                style="width:100%;padding:10px 14px;border:1.5px solid var(--line);border-radius:14px;font-size:13.5px;background:#fff;outline:none;"
                oninput="filterMartListings()">
       </div>
@@ -1892,7 +1837,7 @@
         </p>
         <div class="card" style="background:#f8fafc;border-color:#e2e8f0;padding:14px;text-align:left;margin-bottom:12px;">
           <div style="font-weight:700;font-size:13px;color:#0f172a;margin-bottom:6px;">🔔 Get notified when farms launch here</div>
-          <input type="tel" id="martWaitlistPhone" placeholder="Enter your mobile number" 
+          <input type="tel" id="martWaitlistPhone" placeholder="Enter your mobile number"
                  style="width:100%;padding:9px 12px;border:1px solid #cbd5e1;border-radius:10px;font-size:13px;margin-bottom:8px;outline:none;">
           <button class="btn btn-primary btn-block" style="padding:10px;font-size:13px;" onclick="submitMartWaitlist()">Notify Me on WhatsApp / SMS</button>
         </div>
@@ -1971,7 +1916,7 @@
 
       <!-- MAIN TWO-COLUMN CONTENT GRID -->
       <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(320px, 1fr));gap:24px;align-items:start;">
-        
+
         <!-- LEFT COLUMN: INTERACTIVE CONTACT FORM -->
         <div class="card" style="box-shadow:0 4px 20px rgba(0,0,0,0.06);border:1px solid var(--line);">
           <div style="border-bottom:1px solid var(--line);padding-bottom:12px;margin-bottom:18px;">
@@ -2070,7 +2015,7 @@
 
         <!-- RIGHT COLUMN: LEADERSHIP & CONTACT CHANNELS -->
         <div style="display:flex;flex-direction:column;gap:18px;">
-          
+
           <!-- LEADERSHIP PROFILE CARD: CEO -->
           <div class="card" style="border:1.5px solid #2D6A4F;background:linear-gradient(180deg, #FFFFFF 0%, #F5FBF6 100%);box-shadow:0 4px 18px rgba(45,106,79,0.08);">
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
@@ -2281,7 +2226,7 @@
       <!-- Delivery Address Input -->
       <div id="martAddressSection" style="margin-bottom:14px;">
         <label style="font-size:12px;font-weight:700;color:var(--ink);display:block;margin-bottom:4px;">Delivery Address:</label>
-        <input type="text" id="martAddressInput" placeholder="House/Flat, Street name, Landmark" 
+        <input type="text" id="martAddressInput" placeholder="House/Flat, Street name, Landmark"
                style="width:100%;padding:9px 12px;border:1.5px solid var(--line);border-radius:10px;font-size:13px;margin-bottom:6px;outline:none;">
         <div style="display:flex;gap:8px;">
           <input type="text" id="martCityInput" placeholder="City / Village" style="flex:1;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font-size:12px;outline:none;">
@@ -3234,7 +3179,7 @@ const MORE_ITEMS_I18N = {
 ]
 };
 
-let MORE_ITEMS = MORE_ITEMS_I18N[currentLang] || MORE_ITEMS_I18N.en;
+let MORE_ITEMS = (MORE_ITEMS_I18N[currentLang] || MORE_ITEMS_I18N.en).filter(item => item.id !== 'plans');
 let SUGGESTIONS = SUGGESTIONS_I18N[currentLang] || SUGGESTIONS_I18N.en;
 
 function setAgroAiLogo(urlOrDataUrl){
@@ -3300,7 +3245,7 @@ function go(view){
     weather:  { path: '/weather',  title: 'Farm Weather Intelligence — Agro AI',         label: 'Weather' },
     market:   { path: '/mandi',    title: 'Mandi Market Prices — Agro AI',               label: 'Mandi Prices' },
     schemes:  { path: '/schemes',  title: 'Government Schemes & Land — Agro AI',         label: 'Government Schemes' },
-    plans:    { path: '/plans',    title: 'Subscription Plans & Pricing — Agro AI',      label: 'Plans' },
+    plans:    { path: '/plans',    title: 'Agro AI Free Plan — Daily Leaf Diagnosis',      label: 'Free Plan' },
     about:    { path: '/about',    title: 'About Agro AI — Smart Farming Platform',      label: 'About' },
     contact:  { path: '/contact',  title: 'Contact & Farmer Support — Agro AI',          label: 'Contact' },
   };
@@ -3335,11 +3280,11 @@ function go(view){
   if(view === 'weather') loadRealWeather();
   if(view === 'diagnose') { if(typeof refreshDiagnosisQuotaUI === 'function') refreshDiagnosisQuotaUI(); }
   if(view === 'market') initMandiMarketView();
-  if(view === 'home') { loadRealWeather(); loadDailyFarmReport(); renderReportsList(); loadHomeBroadcasts(); loadHomePlansCard(); }
+  if(view === 'home') { loadRealWeather(); loadDailyFarmReport(); renderReportsList(); loadHomeBroadcasts(); }
   if(view === 'pest') loadPestRadarView();
   if(view === 'drone') loadDroneOperators();
   if(view === 'inputs') loadInputsProducts();
-  if(view === 'plans') loadMembershipPlansView();
+  if(view === 'plans') loadFreeDiagnosisUsage();
   if(view === 'schemes') loadGovernmentSchemesView();
   if(view === 'mart') loadCustomerMart();
   if(view === 'mart-seller') loadFarmerSellerPortal();
@@ -3359,393 +3304,15 @@ function go(view){
   window.scrollTo(0,0);
 }
 
-/* ================= MEMBERSHIP PLANS & CHECKOUT ================= */
-async function loadMembershipPlansView() {
-  const container = document.getElementById('plansListContainer');
-  const planNameEl = document.getElementById('plansCurrentPlanName');
-  const periodEl = document.getElementById('plansCurrentPeriod');
-  const badgeEl = document.getElementById('plansActiveBadge');
-  const statusEl = document.getElementById('plansCurrentStatus');
-  
-  const qKisanEl = document.getElementById('quotaKisanChat');
-  const qLeafEl = document.getElementById('quotaLeafDiag');
-  const qMandiEl = document.getElementById('quotaMandiPrice');
-  const barKisan = document.getElementById('barKisanChat');
-  const barLeaf = document.getElementById('barLeafDiag');
-  const barMandi = document.getElementById('barMandiPrice');
-
+/* ================= FREE DIAGNOSIS PLAN ================= */
+async function loadFreeDiagnosisUsage() {
+  const target = document.getElementById('freeDiagnosisUsage');
+  if (!target || !window.KisanAPI || !window.KisanAPI.getDiagnosisQuota) return;
   try {
-    let authHeader = {};
-    if (typeof session !== 'undefined' && session && session.token) {
-      authHeader = { 'Authorization': 'Bearer ' + session.token };
-    }
-    const myRes = await fetch('/api/plans/me', { headers: authHeader, credentials: 'include' });
-    if (myRes.ok) {
-      const myData = await myRes.json();
-      const plan = myData.plan || {};
-      if (planNameEl) planNameEl.textContent = plan.plan_name || 'Free Tier';
-      if (statusEl) statusEl.textContent = (plan.status || 'ACTIVE').toUpperCase();
-      if (badgeEl) badgeEl.textContent = plan.plan_name && plan.plan_name !== 'Free Tier' ? '💎 ' + plan.plan_name : '🌱 Free Tier';
-      if (periodEl) {
-        if (plan.current_period_end) {
-          periodEl.textContent = 'Active until ' + new Date(plan.current_period_end).toLocaleDateString();
-        } else {
-          periodEl.textContent = 'Billing cycle: ' + new Date(myData.period_start).toLocaleDateString(undefined, {month:'short', year:'numeric'});
-        }
-      }
-
-      const usages = myData.usages || {};
-      const formatQuota = (item, barEl) => {
-        if (!item) return '—';
-        if (!item.enabled) return 'Disabled';
-        if (item.unlimited || item.limit === null) {
-          if (barEl) barEl.style.width = '100%';
-          return item.used + ' used (Unlimited)';
-        }
-        const pct = Math.min(100, Math.round((item.used / item.limit) * 100));
-        if (barEl) barEl.style.width = pct + '%';
-        return item.used + ' / ' + item.limit + ' used';
-      };
-
-      if (qKisanEl) qKisanEl.textContent = formatQuota(usages.kisan_chat, barKisan);
-      if (qLeafEl) qLeafEl.textContent = formatQuota(usages.diagnose_leaf, barLeaf);
-      if (qMandiEl) qMandiEl.textContent = formatQuota(usages.mandi_price, barMandi);
-    }
-  } catch(e) {
-    console.error('Error fetching quota:', e);
-  }
-
-  try {
-    const res = await fetch('/api/plans');
-    let plans = [];
-    if (res.ok) {
-      plans = await res.json();
-    } else {
-      console.warn('Backend /api/plans returned non-200 status:', res.status);
-    }
-
-    if (!plans || plans.length === 0) {
-      container.innerHTML = `
-        <div class="card" style="border:1.5px solid #2D6A4F;background:#F9FAF9;padding:18px;border-radius:12px;text-align:center;">
-          <div style="font-size:28px;margin-bottom:6px;">🌱</div>
-          <h3 style="font-size:16px;font-weight:700;color:#1B4332;margin:0 0 6px;">All Features Free for Farmers</h3>
-          <p class="muted" style="font-size:13px;margin:0 0 10px;line-height:1.5;">
-            Online payment options are not active yet. All Agro AI features — <strong>Agro GPT AI Chat</strong>, <strong>Gemini Leaf Disease Scans</strong>, and <strong>Mandi Price Lookups</strong> — are 100% Free with unlimited access for all registered farmers.
-          </p>
-          <div style="display:inline-flex;align-items:center;gap:6px;padding:4px 12px;background:#E8F5E9;color:#2D6A4F;border-radius:20px;font-size:12px;font-weight:600;">
-            ✓ Active Free Access
-          </div>
-        </div>
-      `;
-      return;
-    }
-
-    let html = '';
-    plans.forEach(p => {
-      (p.versions || []).forEach(v => {
-        const benefitsList = (v.benefits || []).map(b => `<li style="margin-bottom:4px;">✓ ${b}</li>`).join('');
-        const ent = v.entitlements || {};
-        const kisanLimit = ent.kisan_chat ? (ent.kisan_chat.usage_limit ? ent.kisan_chat.usage_limit + '/mo' : 'Unlimited') : 'Not included';
-        const leafLimit = ent.diagnose_leaf ? (ent.diagnose_leaf.usage_limit ? ent.diagnose_leaf.usage_limit + '/mo' : 'Unlimited') : 'Not included';
-        const mandiLimit = ent.mandi_price ? (ent.mandi_price.usage_limit ? ent.mandi_price.usage_limit + '/mo' : 'Unlimited') : 'Not included';
-
-        html += `
-          <div class="card" style="border:1.5px solid var(--forest);box-shadow:0 2px 8px rgba(0,0,0,0.06);">
-            <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:8px;">
-              <div>
-                <h3 style="font-size:17px;font-weight:700;color:var(--forest-dark);margin:0;">${v.name}</h3>
-                <div class="muted" style="font-size:12px;">${v.description || ''}</div>
-              </div>
-              <div style="text-align:right;">
-                <div style="font-size:20px;font-weight:800;color:var(--forest);">${v.price_formatted}</div>
-                <div class="muted" style="font-size:11px;text-transform:uppercase;">/${v.billing_interval}</div>
-              </div>
-            </div>
-
-            <div style="background:#F4F1EA;border-radius:8px;padding:8px 12px;margin:8px 0;font-size:12px;display:flex;flex-wrap:wrap;gap:8px;">
-              <span>💬 Agro GPT: <strong>${kisanLimit}</strong></span>
-              <span>🩺 Leaf Scans: <strong>${leafLimit}</strong></span>
-              <span>📈 Mandi Prices: <strong>${mandiLimit}</strong></span>
-            </div>
-
-            ${benefitsList ? `<ul style="list-style:none;padding:0;margin:10px 0;font-size:13px;color:#444;">${benefitsList}</ul>` : ''}
-
-            <div style="margin: 10px 0 6px; display: flex; gap: 6px;">
-              <input type="text" id="coupon_input_${v.id}" placeholder="Promo code (e.g. KHARIF25)" style="flex:1;padding:8px 10px;border:1px solid #ccc;border-radius:6px;font-size:12px;text-transform:uppercase;">
-              <button class="btn btn-outline" type="button" style="padding:6px 12px;font-size:12px;" onclick="applyPlanCoupon('${v.id}')">Apply</button>
-            </div>
-
-            <button class="btn btn-primary btn-block" style="margin-top:6px;" onclick="initiatePlanCheckout('${v.id}', '${v.name}')">
-              Subscribe to ${v.name}
-            </button>
-          </div>
-        `;
-      });
-    });
-
-    container.innerHTML = html;
-  } catch(e) {
-    console.warn('Could not load plans from backend, showing free tier fallback:', e);
-    container.innerHTML = `
-      <div class="card" style="border:1.5px solid #2D6A4F;background:#F9FAF9;padding:18px;border-radius:12px;text-align:center;">
-        <div style="font-size:28px;margin-bottom:6px;">🌱</div>
-        <h3 style="font-size:16px;font-weight:700;color:#1B4332;margin:0 0 6px;">All Features Free for Farmers</h3>
-        <p class="muted" style="font-size:13px;margin:0 0 10px;line-height:1.5;">
-          All Agro AI features — <strong>Agro GPT AI Chat</strong>, <strong>Gemini Leaf Disease Scans</strong>, and <strong>Mandi Price Lookups</strong> — are 100% Free with unlimited access for all registered farmers.
-        </p>
-        <div style="display:inline-flex;align-items:center;gap:6px;padding:4px 12px;background:#E8F5E9;color:#2D6A4F;border-radius:20px;font-size:12px;font-weight:600;">
-          ✓ Active Free Access
-        </div>
-      </div>
-    `;
-  }
-}
-
-function applyPlanCoupon(versionId) {
-  const input = document.getElementById('coupon_input_' + versionId);
-  const code = input ? input.value.trim().toUpperCase() : '';
-  if (!code) {
-    showToast('Please enter a coupon code first.');
-    return;
-  }
-  showToast('Promo code ' + code + ' entered. It will be validated at checkout.');
-}
-
-async function initiatePlanCheckout(versionId, planName) {
-  try {
-    let authHeader = {};
-    if (typeof session !== 'undefined' && session && session.token) {
-      authHeader = { 'Authorization': 'Bearer ' + session.token };
-    }
-    showToast('Preparing checkout for ' + planName + '…');
-
-    const couponInput = document.getElementById('coupon_input_' + versionId);
-    const couponCode = couponInput ? couponInput.value.trim().toUpperCase() : null;
-    const bodyPayload = { plan_version_id: versionId };
-    if (couponCode) bodyPayload.coupon_code = couponCode;
-
-    const res = await fetch('/api/payments/create-order', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...authHeader },
-      credentials: 'include',
-      body: JSON.stringify(bodyPayload)
-    });
-
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err?.error?.message || 'Failed to initialize payment');
-    }
-
-    const orderData = await res.json();
-    if (orderData.coupon_applied) {
-      showToast('🎉 Coupon ' + orderData.coupon_applied + ' applied! Saved ' + orderData.discount_formatted);
-    }
-
-    if (!orderData.provider_configured) {
-      const confirmActivation = confirm(
-        `Agro AI Secure Payment\n\nPlan: ${orderData.plan_name}\nAmount: ${orderData.amount_formatted}\n\nRazorpay Gateway status: Sandbox / Test Mode.\n\nClick OK to simulate verified payment and activate this subscription instantly.`
-      );
-      if (confirmActivation) {
-        const verifyRes = await fetch('/api/payments/verify-payment', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', ...authHeader },
-          credentials: 'include',
-          body: JSON.stringify({
-            order_id: orderData.order_id,
-            provider_payment_id: 'pay_sandbox_' + orderData.order_id,
-            provider_signature: 'test_verified_sig'
-          })
-        });
-
-        if (verifyRes.ok) {
-          showToast(`🎉 Subscription Activated: ${orderData.plan_name}!`);
-          await loadMembershipPlansView();
-        } else {
-          showToast('Payment verification failed.');
-          await promptFarmerPaymentAssistance(orderData.order_id, orderData.plan_name);
-        }
-      }
-      return;
-    }
-
-    if (window.Razorpay) {
-      const options = {
-        key: orderData.key_id,
-        amount: orderData.amount_minor,
-        currency: orderData.currency,
-        name: 'Agro AI',
-        description: orderData.plan_name + ' Subscription',
-        order_id: orderData.provider_order_id,
-        handler: async function (response) {
-          const verifyRes = await fetch('/api/payments/verify-payment', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', ...authHeader },
-            credentials: 'include',
-            body: JSON.stringify({
-              order_id: orderData.order_id,
-              provider_payment_id: response.razorpay_payment_id,
-              provider_signature: response.razorpay_signature
-            })
-          });
-          if (verifyRes.ok) {
-            showToast(`🎉 Subscription Activated: ${orderData.plan_name}!`);
-            await loadMembershipPlansView();
-          } else {
-            showToast('Verification failed. Opening staff assistance...');
-            await promptFarmerPaymentAssistance(orderData.order_id, orderData.plan_name);
-          }
-        },
-        modal: {
-          ondismiss: function() {
-            fetch(`/api/payments/orders/${orderData.order_id}/fail`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', ...authHeader },
-              credentials: 'include',
-              body: JSON.stringify({ error_code: 'MODAL_DISMISSED', error_description: 'Checkout window closed by farmer' })
-            }).catch(() => {});
-          }
-        }
-      };
-      const rzp = new window.Razorpay(options);
-      rzp.on('payment.failed', function (resp) {
-        fetch(`/api/payments/orders/${orderData.order_id}/fail`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', ...authHeader },
-          credentials: 'include',
-          body: JSON.stringify({
-            error_code: resp?.error?.code || 'PAYMENT_FAILED',
-            error_description: resp?.error?.description || 'Payment failed'
-          })
-        }).catch(() => {});
-        promptFarmerPaymentAssistance(orderData.order_id, orderData.plan_name);
-      });
-      rzp.open();
-    } else {
-      showToast('Payment gateway script loading. Please retry in a moment.');
-    }
-  } catch(e) {
-    showToast('Payment error: ' + e.message);
-  }
-}
-
-async function promptFarmerPaymentAssistance(orderId, planName) {
-  const farmerNotes = prompt(
-    `Agro AI Farmer Payment Support\n\nDid your UPI / bank account get debited for ${planName} without membership activating?\n\nEnter your UPI UTR reference number or bank detail below so our support staff can verify and activate your account:`
-  );
-  if (farmerNotes && farmerNotes.trim()) {
-    try {
-      let authHeader = {};
-      if (typeof session !== 'undefined' && session && session.token) {
-        authHeader = { 'Authorization': 'Bearer ' + session.token };
-      }
-      const reportRes = await fetch(`/api/payments/orders/${orderId}/report-issue`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...authHeader },
-        credentials: 'include',
-        body: JSON.stringify({
-          issue_type: 'payment_deducted_not_activated',
-          description: farmerNotes.trim(),
-          upi_ref_or_utr: farmerNotes.trim()
-        })
-      });
-      if (reportRes.ok) {
-        alert('Thank you! Your payment issue has been reported directly to Agro AI support staff. Our team will verify your transaction and assist you promptly.');
-      } else {
-        alert('Issue recorded. Our team is available to assist you.');
-      }
-    } catch (e) {
-      alert('Issue recorded.');
-    }
-  }
-}
-
-function safeEscapeText(str) {
-  if (!str) return '';
-  const d = document.createElement('div');
-  d.textContent = str;
-  return d.innerHTML;
-}
-
-async function loadHomeBroadcasts() {
-  const container = document.getElementById('homeBroadcastsContainer');
-  if (!container) return;
-  try {
-    const res = await fetch('/api/broadcasts');
-    if (!res.ok) return;
-    const items = await res.json();
-    if (!items || items.length === 0) {
-      container.innerHTML = '';
-      return;
-    }
-    container.innerHTML = items.map(item => {
-      const isOffer = item.item_type === 'offer';
-      const badge = isOffer ? '🏷️ Special Offer' : '📢 Notice';
-      const codeHtml = item.discount_code ? `
-        <div style="margin-top:6px;display:flex;align-items:center;gap:8px;">
-          <span style="display:inline-block;padding:3px 8px;background:#E8F5E9;color:#2D6A4F;border:1px dashed #2D6A4F;border-radius:6px;font-weight:700;font-family:monospace;font-size:12px;">CODE: ${safeEscapeText(item.discount_code)}</span>
-          <button class="btn btn-outline" type="button" style="padding:2px 8px;font-size:11px;" onclick="copyCouponCode('${safeEscapeText(item.discount_code)}')">Copy Code</button>
-        </div>` : '';
-      return `
-        <div class="card" style="margin-bottom:10px;border-left:4px solid ${isOffer ? 'var(--forest)' : '#D4A373'};background:#FFFFFF;padding:12px 14px;box-shadow:0 1px 4px rgba(0,0,0,0.04);">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
-            <span style="font-size:11px;font-weight:700;text-transform:uppercase;color:${isOffer ? 'var(--forest)' : '#B07A3B'};letter-spacing:0.5px;">${badge}</span>
-            ${item.discount_percent ? `<span class="pill pill-forest" style="font-size:11px;padding:2px 8px;">${item.discount_percent}% OFF</span>` : ''}
-          </div>
-          <div style="font-weight:700;font-size:14px;color:var(--forest-dark);margin-bottom:2px;">${safeEscapeText(item.title)}</div>
-          <div class="muted" style="font-size:12px;line-height:1.4;">${safeEscapeText(item.content)}</div>
-          ${codeHtml}
-        </div>
-      `;
-    }).join('');
-  } catch (e) {
-    console.warn('Could not load broadcasts', e);
-  }
-}
-
-function copyCouponCode(code) {
-  if (navigator.clipboard) {
-    navigator.clipboard.writeText(code);
-  }
-  showToast('Coupon ' + code + ' copied! Go to Plans to apply.');
-}
-
-async function loadHomePlansCard() {
-  const titleEl = document.getElementById('homePlansTitle');
-  const subEl = document.getElementById('homePlansSub');
-  if (!titleEl || !subEl) return;
-  const isKn = currentLang === 'kn';
-  const isHi = currentLang === 'hi';
-  try {
-    const res = await fetch('/api/plans');
-    if (!res.ok) return;
-    const plans = await res.json();
-    if (plans && plans.length > 0) {
-      const p = plans[0];
-      const v = p.versions?.[0];
-      if (isKn) {
-        titleEl.textContent = v ? `${v.name} — ${v.price_formatted}` : 'ಆಗ್ರೋ AI ಸದಸ್ಯತ್ವ ಯೋಜನೆಗಳು';
-        subEl.textContent = 'ಪ್ರೀಮಿಯಂ AI ರೋಗ ತಪಾಸಣೆ, ಆಗ್ರೋ GPT ಮತ್ತು ನೇರ ಮಂಡಿ ಮಾಹಿತಿ';
-      } else if (isHi) {
-        titleEl.textContent = v ? `${v.name} — ${v.price_formatted}` : 'एग्रो AI सदस्यता योजनाएं';
-        subEl.textContent = 'प्रीमियम AI रोग निदान, एग्रो GPT और लाइव मंडी सलाह देखें';
-      } else {
-        titleEl.textContent = v ? `${v.name} — ${v.price_formatted}` : 'Agro AI Membership Plans';
-        subEl.textContent = 'View premium AI diagnosis, Agro GPT & live Mandi advisory';
-      }
-    } else {
-      if (isKn) {
-        titleEl.textContent = 'ಆಗ್ರೋ AI ಯೋಜನೆಗಳು — 100% ಉಚಿತ';
-        subEl.textContent = 'ಅನಿಯಮಿತ ಆಗ್ರೋ GPT, ಎಲೆ ಸ್ಕ್ಯಾನ್ ಮತ್ತು ಮಂಡಿ ದರಗಳು';
-      } else if (isHi) {
-        titleEl.textContent = 'एग्रो AI सुविधाएं — 100% मुफ्त';
-        subEl.textContent = 'असीमित एग्रो GPT, पत्ती स्कैन और मंडी भाव';
-      } else {
-        titleEl.textContent = 'Agro AI Features — 100% Free';
-        subEl.textContent = 'Unlimited Agro GPT, Leaf Scans & Mandi Prices';
-      }
-    }
-  } catch (e) {
-    // Keep default text
+    const quota = await window.KisanAPI.getDiagnosisQuota();
+    target.textContent = `Today's diagnosis usage: ${quota.successful_diagnoses_used} / ${quota.daily_limit} · ${quota.remaining_diagnoses} remaining · resets at midnight IST`;
+  } catch (_) {
+    target.textContent = 'Sign in to view today’s diagnosis usage.';
   }
 }
 
@@ -4280,8 +3847,8 @@ function showGoogleAuthErrorModal(err = null){
 
   const isKn = (typeof currentLang !== 'undefined' && currentLang === 'kn');
   const title = isKn ? 'ಗೂಗಲ್ ಸೈನ್-ಇನ್ ಸೂಚನೆ' : 'Google Sign-In Notice';
-  
-  let desc = isKn 
+
+  let desc = isKn
     ? 'ಗೂಗಲ್ ಮೂಲಕ ಸೈನ್-ಇನ್ ಪೂರ್ಣಗೊಳಿಸಲು ಸಾಧ್ಯವಾಗುತ್ತಿಲ್ಲ. ನಿಮ್ಮ ಇಂಟರ್ನೆಟ್ ಸಂಪರ್ಕವನ್ನು ಪರಿಶೀಲಿಸಿ ಅಥವಾ ಫೋನ್ OTP ಬಳಸಿ ತಕ್ಷಣ ಲಾಗಿನ್ ಆಗಿ.'
     : 'Unable to complete sign-in with Google. Please check your internet connection or log in instantly using Phone OTP.';
 
@@ -4316,7 +3883,7 @@ function showGoogleAuthErrorModal(err = null){
       <p style="font-size:13px;color:var(--ink-soft);line-height:1.55;margin-bottom:20px;">
         ${desc}
       </p>
-      
+
       <div style="display:flex;flex-direction:column;gap:10px;margin-bottom:14px;">
         <button class="btn btn-primary btn-block" style="font-weight:700;padding:12px;display:flex;align-items:center;justify-content:center;gap:8px;" onclick="closeGoogleAuthErrorModal(); triggerGoogleSignIn();">
           <span>🔄</span> <span>${isKn ? 'ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ' : 'Retry Google Sign-In'}</span>
@@ -5112,7 +4679,7 @@ function openLegalDocModal(type, e) {
   if (isTerms) {
     content.innerHTML = `
       <div style="margin-bottom:14px;">
-        <h4 style="margin:0 0 4px;font-size:14px;color:var(--forest);">Agro AI — Terms &amp; Conditions and Subscription Policy</h4>
+        <h4 style="margin:0 0 4px;font-size:14px;color:var(--forest);">Agro AI — Terms &amp; Conditions</h4>
         <p class="muted" style="font-size:11.5px;margin:0;">Effective Date: November 17, 2026 · <a href="/terms" target="_blank" style="color:var(--forest);">https://agroai.live/terms</a></p>
       </div>
       <div style="margin-bottom:12px;">
@@ -5120,12 +4687,12 @@ function openLegalDocModal(type, e) {
         <p style="margin:0;">Agro AI provides agricultural advisory tools, crop disease diagnosis, weather, and APMC mandi price intelligence. Users under the applicable legal age of digital consent require verifiable parental or guardian consent before activating an account.</p>
       </div>
       <div style="margin-bottom:12px;">
-        <strong style="display:block;margin-bottom:2px;">2. Subscription Pricing, Taxes &amp; Renewal</strong>
-        <p style="margin:0;">All plan prices, billing intervals (monthly/annual), and applicable taxes (including 18% GST where applicable) are displayed clearly prior to checkout. Agro AI does not charge users without explicit informed confirmation. Paid subscriptions can be upgraded, downgraded, or cancelled directly inside the Plans &amp; Billing section with one click.</p>
+        <strong style="display:block;margin-bottom:2px;">2. Free Plan</strong>
+        <p style="margin:0;">Agro AI currently offers one Free Plan with up to 10 successful leaf diagnoses per authenticated user per IST calendar day. The allowance resets at midnight IST. No paid subscription plans or subscription checkout are currently offered.</p>
       </div>
       <div style="margin-bottom:12px;">
-        <strong style="display:block;margin-bottom:2px;">3. Cancellation &amp; Refund Policy</strong>
-        <p style="margin:0;">You may cancel your subscription at any time from the Plans screen. Cancellation stops future billing immediately. Duplicate charges or verified technical billing failures are eligible for full refund review within 7 business days via support.</p>
+        <strong style="display:block;margin-bottom:2px;">3. Marketplace Orders</strong>
+        <p style="margin:0;">Marketplace purchases are separate from the Free Plan. Agro AI does not collect a subscription fee for diagnosis.</p>
       </div>
       <div style="margin-bottom:8px;">
         <strong style="display:block;margin-bottom:2px;">4. Grievance &amp; Support</strong>
@@ -5144,7 +4711,7 @@ function openLegalDocModal(type, e) {
       </div>
       <div style="margin-bottom:12px;">
         <strong style="display:block;margin-bottom:2px;">1. Information We Collect</strong>
-        <p style="margin:0;">Account &amp; Profile Data (name, phone, email), Camera &amp; Crop Images uploaded for leaf diagnosis, Location Data for weather alerts and APMC mandi prices, and Order/Subscription records. We never share your raw farm data without your consent.</p>
+        <p style="margin:0;">Account &amp; Profile Data (name, phone, email), Camera &amp; Crop Images uploaded for leaf diagnosis, Location Data for weather alerts and APMC mandi prices, and marketplace order records. We never share your raw farm data without your consent.</p>
       </div>
       <div style="margin-bottom:12px;">
         <strong style="display:block;margin-bottom:2px;">2. How We Use Your Information</strong>
@@ -5152,7 +4719,7 @@ function openLegalDocModal(type, e) {
       </div>
       <div style="margin-bottom:12px;">
         <strong style="display:block;margin-bottom:2px;">3. Data Sharing &amp; Infrastructure</strong>
-        <p style="margin:0;">Data is processed only by essential infrastructure providers (Supabase Auth/DB, Razorpay Payments, and Gemini/OpenAI vision models for pathology).</p>
+        <p style="margin:0;">Data is processed only by essential infrastructure providers, including Supabase Auth/DB and configured AI vision models for pathology.</p>
       </div>
       <div style="margin-bottom:8px;">
         <strong style="display:block;margin-bottom:2px;">4. Data Deletion &amp; Rights</strong>
@@ -5437,7 +5004,7 @@ function applyTranslations(lang){
   setTxt('stubBackBtn', dict.acct_back_btn || (lang === 'kn' ? '← ಹಿಂದಕ್ಕೆ' : '← Back'));
 
   // Update dynamic lists
-  MORE_ITEMS = MORE_ITEMS_I18N[lang] || MORE_ITEMS_I18N.en;
+  MORE_ITEMS = (MORE_ITEMS_I18N[lang] || MORE_ITEMS_I18N.en).filter(item => item.id !== 'plans');
   renderMoreList();
 
   SUGGESTIONS = SUGGESTIONS_I18N[lang] || SUGGESTIONS_I18N.en;
@@ -9493,7 +9060,7 @@ async function loadCustomerMart() {
     if(martState.category && martState.category !== 'all') {
       url += `&category_id=${encodeURIComponent(martState.category)}`;
     }
-    
+
     // Fetch listings, surplus rescue offers, and harvest circle offers concurrently
     const [resListings, resSurplus, resOffers] = await Promise.all([
       fetch(url),
@@ -9611,7 +9178,7 @@ function renderMartListings() {
 
   let filtered = martState.listings || [];
   if(martState.search) {
-    filtered = filtered.filter(l => 
+    filtered = filtered.filter(l =>
       (l.title && l.title.toLowerCase().includes(martState.search)) ||
       (l.farm_name && l.farm_name.toLowerCase().includes(martState.search)) ||
       (l.item_name && l.item_name.toLowerCase().includes(martState.search))
@@ -9666,7 +9233,7 @@ function renderMartItemCard(item, isRail = false) {
   return `
     <div class="mart-item-card" style="${styleCard}" id="card_mart_${item.id}">
       ${isOrganic ? `<span class="mart-item-badge">🌿 ORGANIC</span>` : ''}
-      
+
       <div onclick="openMartProductDetailModal('${item.id}')" style="cursor:pointer;">
         ${photo ? `<img src="${photo}" class="mart-item-img" alt="${escHtml(item.title)}">` : `<div class="mart-item-img">${emoji}</div>`}
         <div>
@@ -9691,7 +9258,7 @@ function renderMartItemCard(item, isRail = false) {
           🛡️ Trust Passport
         </button>
       </div>
-      
+
       <div id="mart_btn_area_${item.id}">
         ${inCartQty > 0 ? `
           <div class="mart-stepper">
@@ -9736,7 +9303,7 @@ function changeMartQty(listingId, delta) {
   // Enforce 1-Farm-Per-Order Rule
   if(currentCart.sellerId && currentCart.sellerId !== listing.seller_id && Object.keys(currentCart.items).length > 0) {
     const changeFarm = confirm(
-      isKn 
+      isKn
         ? `ನಿಮ್ಮ ಕಾರ್ಟ್‌ನಲ್ಲಿ ಈಗಾಗಲೇ '${currentCart.farmName}' ತೋಟದ ಉತ್ಪನ್ನಗಳಿವೆ. ಆಗ್ರೋ AI ಮಾರ್ಟ್ ನೇರ ಕಟಾವಿನ ತಾಜಾತನಕ್ಕಾಗಿ 1 ಆರ್ಡರ್‌ನಲ್ಲಿ 1 ತೋಟವನ್ನು ಮಾತ್ರ ಅನುಮತಿಸುತ್ತದೆ.\n\nಕಾರ್ಟ್ ಖಾಲಿ ಮಾಡಿ '${listing.farm_name}' ತೋಟದಿಂದ ಹೊಸ ಆರ್ಡರ್ ಪ್ರಾರಂಭಿಸುವುದೇ?`
         : `Your cart already contains produce from '${currentCart.farmName}'. Agro AI Mart guarantees fresh farm produce by fulfilling 1 farm per order.\n\nClear current cart and start an order from '${listing.farm_name}'?`
     );
@@ -10173,7 +9740,7 @@ async function placeMartOrder() {
     updateMartCartUI();
     closeMartCartModal();
     showToast(isKn ? `🎉 ಆರ್ಡರ್ ಯಶಸ್ವಿಯಾಗಿದೆ! ಆರ್ಡರ್ #${data.order_number}` : `🎉 Order placed! Order #${data.order_number}`);
-    
+
     loadCustomerMart();
     openMartOrdersModal();
   } catch(e) {
@@ -10667,7 +10234,7 @@ async function renderSellerTabContent() {
               ✨ AI Draft Assistant
             </button>
           </div>
-          
+
           <div style="margin-bottom:8px;">
             <label style="font-size:11.5px;font-weight:700;display:block;margin-bottom:2px;">Select Crop / Produce Type:</label>
             <select id="newListingCatalogItem" style="width:100%;padding:8px 10px;border:1px solid #bbf7d0;border-radius:8px;font-size:12.5px;background:#fff;outline:none;box-sizing:border-box;">

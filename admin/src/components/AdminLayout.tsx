@@ -2,9 +2,7 @@ import React, { useState } from 'react';
 import { useAdminAuth, AdminRole } from '../context/AdminAuthContext';
 import {
   LayoutDashboard,
-  Layers,
   Users,
-  CreditCard,
   ShieldCheck,
   FileText,
   LogOut,
@@ -52,9 +50,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'mart', moduleKey: 'mart', label: 'Agro AI Mart', icon: <ShoppingBag size={18} />, roles: ['super_admin', 'admin', 'staff', 'plan_manager', 'payment_manager', 'support_agent', 'content_manager', 'listing_reviewer', 'seller_reviewer', 'analyst'] },
   { id: 'broadcasts', moduleKey: 'posts_offers', label: 'Posts & Offers', icon: <Megaphone size={18} />, roles: ['super_admin', 'admin', 'staff', 'content_manager', 'plan_manager', 'support_agent', 'analyst'] },
   { id: 'farmer_exports', moduleKey: 'excel_registry', label: 'Excel Data Registry', icon: <FileSpreadsheet size={18} />, roles: ['super_admin', 'admin', 'staff', 'support_agent', 'content_manager', 'analyst', 'plan_manager'] },
-  { id: 'plans', moduleKey: 'subscription_plans', label: 'Subscription Plans', icon: <Layers size={18} />, roles: ['super_admin', 'admin', 'plan_manager', 'analyst'] },
   { id: 'users', moduleKey: 'users_roles', label: 'Users & Roles', icon: <Users size={18} />, roles: ['super_admin', 'admin', 'support_agent', 'analyst'] },
-  { id: 'payments', moduleKey: 'payment_orders', label: 'Payment Orders', icon: <CreditCard size={18} />, roles: ['super_admin', 'admin', 'staff', 'payment_manager', 'payment_staff', 'support_agent', 'analyst'] },
   { id: 'data_requests', moduleKey: 'data_requests', label: 'Data Requests', icon: <FileText size={18} />, roles: ['super_admin', 'admin', 'staff', 'support_agent', 'analyst'] },
   { id: 'contact_submissions', moduleKey: 'overview', label: 'Contact Inquiries', icon: <Mail size={18} />, roles: ['super_admin', 'admin', 'staff', 'support_agent', 'analyst'] },
   { id: 'audit_logs', moduleKey: 'audit_logs', label: 'Security Audit Logs', icon: <ShieldCheck size={18} />, roles: ['super_admin', 'admin', 'analyst'] },

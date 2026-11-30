@@ -617,24 +617,25 @@ async def get_diagnosis_usage_admin(
     from ..services.diagnosis_quota import current_ist_day, configured_daily_limit
     day = current_ist_day().isoformat()
     daily_limit = configured_daily_limit(db)
-    logs = db.query(DiagnosisRequestLog).filter(DiagnosisRequestLog.ist_date == day).all()
-    users_used = {row.user_id for row in logs if row.state == "succeeded"}
+    logs = db.query(DiagnosisRequestLog).join(User, User.id == DiagnosisRequestLog.user_id).filter(
+        DiagnosisRequestLog.ist_date == day, User.is_test == False
+    ).all()
     active_users = len({row.user_id for row in logs})
-    user_count = db.query(User).filter(User.is_active == True).count()
+    user_count = db.query(User).filter(User.is_active == True, User.is_test == False).count()
     success_count = sum(row.state == "succeeded" for row in logs)
     failed_count = sum(row.state == "failed" for row in logs)
-    provider_failures = sum(bool(row.error_category and any(key in row.error_category.upper() for key in ("PROVIDER", "VISION", "AI_SERVICE"))) for row in logs)
+    provider_failures = sum(bool(row.error_category and any(key in row.error_category.upper() for key in ("PROVIDER", "VISION", "AI_SERVICE", "DIAGNOSIS_SERVICE"))) for row in logs)
     durations = [row.processing_ms for row in logs if row.processing_ms is not None]
     reached = db.query(DiagnosisQuotaDaily, User).join(User, User.id == DiagnosisQuotaDaily.user_id).filter(
-        DiagnosisQuotaDaily.ist_date == day, DiagnosisQuotaDaily.successful_count >= daily_limit
+        DiagnosisQuotaDaily.ist_date == day, DiagnosisQuotaDaily.successful_count >= daily_limit, User.is_test == False
     ).all()
-    total_requests = db.query(DiagnosisRequestLog).count()
-    total_success = db.query(DiagnosisRequestLog).filter(DiagnosisRequestLog.state == "succeeded").count()
-    total_failed = db.query(DiagnosisRequestLog).filter(DiagnosisRequestLog.state == "failed").count()
+    total_requests = db.query(DiagnosisRequestLog).join(User, User.id == DiagnosisRequestLog.user_id).filter(User.is_test == False).count()
+    total_success = db.query(DiagnosisRequestLog).join(User, User.id == DiagnosisRequestLog.user_id).filter(DiagnosisRequestLog.state == "succeeded", User.is_test == False).count()
+    total_failed = db.query(DiagnosisRequestLog).join(User, User.id == DiagnosisRequestLog.user_id).filter(DiagnosisRequestLog.state == "failed", User.is_test == False).count()
     config = db.query(DiagnosisQuotaConfig).filter_by(plan_key="free").first()
     recent = db.query(DiagnosisRequestLog, User).join(User, User.id == DiagnosisRequestLog.user_id).order_by(
         DiagnosisRequestLog.created_at.desc()
-    ).limit(100).all()
+    ).filter(User.is_test == False).limit(100).all()
     return {
         "plan": "Free", "timezone": "Asia/Kolkata", "current_date_ist": day,
         "daily_limit": daily_limit,
@@ -643,7 +644,9 @@ async def get_diagnosis_usage_admin(
             "requests": len(logs), "successful": success_count, "failed": failed_count,
             "daily_active_users": active_users,
             "remaining_daily_usage": max(0, user_count * daily_limit - sum(
-                row.successful_count for row in db.query(DiagnosisQuotaDaily).filter_by(ist_date=day).all()
+                row[0] for row in db.query(DiagnosisQuotaDaily.successful_count).join(
+                    User, User.id == DiagnosisQuotaDaily.user_id
+                ).filter(DiagnosisQuotaDaily.ist_date == day, User.is_test == False).all()
             )),
             "provider_failures": provider_failures,
             "average_processing_ms": round(sum(durations) / len(durations)) if durations else None,

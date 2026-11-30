@@ -46,9 +46,9 @@ APP_SEO_ROUTES: Dict[str, dict] = {
         "priority": "0.9",
     },
     "/plans": {
-        "name": "Plans & Pricing",
-        "title": "Agro AI Pricing: Free & Pro Plans for Farmers | Agro AI",
-        "description": "Affordable AI farming plans for smallholders and commercial growers. Access unlimited crop diagnoses, live mandi alerts, and agronomist support.",
+        "name": "Free Plan",
+        "title": "Agro AI Free Plan: 10 Daily Leaf Diagnoses",
+        "description": "Agro AI Free Plan includes 10 successful leaf diagnoses per authenticated user each day, resetting at midnight IST.",
         "changefreq": "weekly",
         "priority": "0.8",
     },
@@ -144,7 +144,7 @@ GUIDE_ARTICLES: Dict[str, dict] = {
         "sections": [
             ("Using Digital Advisories Responsibly", "Combine digital diagnosis and weather insights with local Krishi Vigyan Kendra (KVK) or agronomist guidance for major crop interventions."),
             ("Understanding Your Data & Privacy", "Agro AI minimizes personal data collection, disables session replay, and gives farmers direct control over consent and account deletion."),
-            ("Transparent Membership & Billing", "Review plan quotas, GST disclosure, and one-click cancellation terms anytime in the Plans section."),
+            ("Free Daily Diagnosis Allowance", "Authenticated Agro AI users can complete up to 10 successful leaf diagnoses each IST calendar day. The allowance resets at midnight IST."),
         ],
     },
     "/guides/government-schemes": {

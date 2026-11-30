@@ -40,7 +40,29 @@
   }
 
   // ── LEAF DIAGNOSIS API ────────────────────────────────────
-  async function diagnoseCrop(file, cropHint = '', language = 'en', farmerId = 'default_farmer') {
+  async function getDiagnosisAuthToken() {
+    let token = localStorage.getItem('agro_access_token') || localStorage.getItem('kisanToken') || localStorage.getItem('sb-access-token') || '';
+    try {
+      const client = window.supabaseClient;
+      if (client?.auth?.getSession) {
+        const { data } = await client.auth.getSession();
+        token = data?.session?.access_token || token;
+      }
+    } catch (_) {}
+    if (!token) throw { message: 'Sign in to use Leaf Diagnosis.', code: 'MISSING_TOKEN', retryable: false };
+    return token;
+  }
+
+  async function getDiagnosisQuota() {
+    const token = await getDiagnosisAuthToken();
+    const res = await fetch(`${BACKEND_BASE}/diagnosis/quota`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw data.detail?.error || { message: 'Could not load diagnosis usage.', code: 'QUOTA_UNAVAILABLE' };
+    return data;
+  }
+
+  async function diagnoseCrop(file, cropHint = '', language = 'en', farmerId = 'default_farmer', requestId = crypto.randomUUID()) {
+    const token = await getDiagnosisAuthToken();
     const formData = new FormData();
     formData.append('image', file);
     if (cropHint) formData.append('crop', cropHint);
@@ -50,6 +72,7 @@
     const url = `${BACKEND_BASE}/diagnosis/analyze`;
     const res = await fetch(url, {
       method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Idempotency-Key': requestId },
       body: formData
     });
 
@@ -463,6 +486,7 @@
   window.KisanAPI = {
     // Diagnosis
     diagnoseCrop,
+    getDiagnosisQuota,
     attachDiagnosisContext,
     // Agro GPT
     agroGptChat,

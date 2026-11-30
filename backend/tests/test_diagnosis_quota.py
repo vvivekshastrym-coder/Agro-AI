@@ -1,13 +1,18 @@
 """Tests for atomic Free diagnosis quota accounting and IST reset semantics."""
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+import time
 import uuid
 
+import jwt
 import pytest
 from fastapi import HTTPException
+from fastapi.testclient import TestClient
 
 from app.database.connection import SessionLocal
-from app.database.models import DiagnosisReport, User, UserRole
+from app.database.models import AdminUser, AdminUserRole, DiagnosisQuotaConfig, DiagnosisReport, User, UserRole
+from app.auth import deps
+from app.main import app
 from app.services.diagnosis_quota import (
     complete_request, current_ist_day, mark_failed, quota_snapshot,
     reserve_request, request_digest,
@@ -137,3 +142,35 @@ def test_same_account_usage_is_independent_of_login_session_and_device_state():
         usage_b = quota_snapshot(another_session, uid)
     assert usage_a["successful_diagnoses_used"] == usage_b["successful_diagnoses_used"] == 1
     assert usage_b["current_date_ist"] == current_ist_day().isoformat()
+
+
+def test_super_admin_can_configure_limit_and_audit_the_change():
+    uid = _user_id()
+    email = f"{uid}@example.com"
+    with SessionLocal() as db:
+        db.add(AdminUser(
+            id=str(uuid.uuid4()), user_id=uid, role=AdminUserRole.super_admin,
+            hierarchy_level="SUPER_ADMIN_HEAD", is_active=True, mfa_enforced=True, session_version=1,
+        ))
+        db.commit()
+    now = int(time.time())
+    token = jwt.encode({
+        "sub": uid, "email": email, "iss": "agro-ai-local", "aud": "authenticated",
+        "role": "super_admin", "sv": 1, "aal": "aal2", "mfa_verified": True,
+        "iat": now, "exp": now + 3600,
+    }, deps.GUEST_SESSION_SECRET, algorithm="HS256")
+    headers = {"Authorization": f"Bearer {token}"}
+    client = TestClient(app)
+    before = client.get("/api/admin/diagnosis-usage", headers=headers)
+    assert before.status_code == 200 and before.json()["daily_limit"] == 10
+    try:
+        changed = client.put("/api/admin/diagnosis-usage/daily-limit", json={"daily_limit": 7}, headers=headers)
+        assert changed.status_code == 200 and changed.json()["daily_limit"] == 7
+        after = client.get("/api/admin/diagnosis-usage", headers=headers)
+        assert after.status_code == 200 and after.json()["daily_limit"] == 7
+        assert any(entry["details"].get("new_limit") == 7 for entry in after.json()["quota_history"])
+    finally:
+        client.put("/api/admin/diagnosis-usage/daily-limit", json={"daily_limit": 10}, headers=headers)
+    with SessionLocal() as db:
+        config = db.query(DiagnosisQuotaConfig).filter_by(plan_key="free").one()
+        assert config.daily_limit == 10
