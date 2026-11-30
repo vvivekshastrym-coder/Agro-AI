@@ -19,10 +19,13 @@ ENV/
 exports/
 
 
-# Environment secrets
+# Environment secrets (only *.env.example templates with key NAMES may be committed)
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
 
 # Node
 node_modules/
@@ -43,6 +46,12 @@ android/.gradle/
 android/build/
 android/app/build/
 *.jks
+*.keystore
+keystore/
+keystore.properties
+google-services.json.bak
+*.p12
+*.pem
 *.aab
 *.apk
 
