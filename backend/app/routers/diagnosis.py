@@ -208,6 +208,9 @@ async def analyze_diagnosis(
     Two-stage analysis: (A) plant identification, (B) problem identification, followed by a deterministic
     safety gate. Returns an honest non-diagnostic status instead of guessing.
     """
+    # Generate traceability request ID
+    req_id = f"diag_{uuid.uuid4().hex[:12]}"
+
     # 0. Check server-side entitlement WITHOUT consuming yet (quota is consumed only on a completed diagnosis)
     check_and_consume_entitlement(db, user.id, "diagnose_leaf", consume=False)
 
@@ -215,13 +218,13 @@ async def analyze_diagnosis(
         owned = db.query(Farm).filter(Farm.id == farm_id, Farm.user_id == user.id).first()
         if not owned:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
-                                detail={"error": {"code": "FORBIDDEN", "message": "Farm not found for this account."}})
+                                detail={"error": {"code": "FORBIDDEN", "message": "Farm not found for this account.", "request_id": req_id, "retryable": False}})
 
     # 1. Validate File MIME Type
     if image.content_type.lower() not in ALLOWED_MIME_TYPES:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail={"error": {"code": "INVALID_IMAGE_TYPE", "message": "Only JPG, PNG, and WebP images are allowed.", "retryable": True}}
+            detail={"error": {"code": "INVALID_IMAGE", "category": "INVALID_IMAGE", "message": "Only JPG, PNG, and WebP images are allowed.", "retryable": False, "request_id": req_id}}
         )
 
     # 2. Read and Validate File Size
@@ -229,7 +232,7 @@ async def analyze_diagnosis(
     if len(contents) > MAX_FILE_SIZE:
         raise HTTPException(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail={"error": {"code": "IMAGE_TOO_LARGE", "message": "Image size exceeds 10MB limit.", "retryable": True}}
+            detail={"error": {"code": "IMAGE_TOO_LARGE", "category": "IMAGE_TOO_LARGE", "message": "Image size exceeds 10MB limit.", "retryable": False, "request_id": req_id}}
         )
 
     # Validate Magic Bytes (defense-in-depth against MIME spoofing)
@@ -239,7 +242,7 @@ async def analyze_diagnosis(
     if not (is_jpeg or is_png or is_webp):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail={"error": {"code": "INVALID_IMAGE_PAYLOAD", "message": "File signature is not a recognized image format (JPG, PNG, WebP).", "retryable": True}}
+            detail={"error": {"code": "INVALID_IMAGE", "category": "INVALID_IMAGE", "message": "File signature is not a recognized image format (JPG, PNG, WebP).", "retryable": False, "request_id": req_id}}
         )
 
     # 3. Call Vision AI Model Service on Backend
@@ -260,14 +263,14 @@ async def analyze_diagnosis(
         err_info = classify_service_exception(e, context="diagnosis_analyze")
         raise HTTPException(
             status_code=err_info["status_code"],
-            detail={"error": {"code": err_info["code"], "category": err_info["error_category"], "message": err_info["message"], "retryable": err_info["retryable"]}}
+            detail={"error": {"code": err_info["code"], "category": err_info["error_category"], "message": err_info["message"], "retryable": err_info["retryable"], "request_id": req_id}}
         )
 
     if res.get("status") == "unavailable":
-        err_cat = res.get("error_category", "MODEL_PROVIDER_UNAVAILABLE")
+        err_cat = res.get("error_category", "DIAGNOSIS_SERVICE_UNAVAILABLE")
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail={"error": {"code": "DIAGNOSIS_UNAVAILABLE", "category": err_cat, "message": res.get("message"), "next_action": res.get("next_action"), "retryable": True}}
+            detail={"error": {"code": "DIAGNOSIS_UNAVAILABLE", "category": err_cat, "message": res.get("message"), "next_action": res.get("next_action"), "retryable": True, "request_id": req_id}}
         )
 
     # Non-diagnostic outcomes are returned as-is and NEVER stored as a diagnosis report:
@@ -275,6 +278,7 @@ async def analyze_diagnosis(
     res_status = res.get("status")
     if res_status in ("not_a_plant", "needs_crop_confirmation", "low_confidence"):
         res.setdefault("disclaimer", DISCLAIMER)
+        res["request_id"] = req_id
         return res
 
     # Support legacy/direct mock dicts that omit 'status' only when crop, disease and numeric confidence are all valid
@@ -381,6 +385,7 @@ async def analyze_diagnosis(
     # 5. Response: everything the engine produced + persistence identifiers
     return {
         **res,
+        "request_id": req_id,
         "report_id": report.id,
         "id": report.id,
         "farmer_id": report.farmer_id or "guest",

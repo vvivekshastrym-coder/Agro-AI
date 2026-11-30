@@ -5608,139 +5608,214 @@ function renderGptLangBar(){
 /* ================= DIAGNOSE (WIRED TO API) ================= */
 let uploadedImg = null;
 let lastDiagnosedResult = null;
+let lastSelectedLeafFile = null;
+let isDiagnosisRunning = false;
 
-function triggerUpload(){ document.getElementById('fileInput').click(); }
+function triggerUpload(){
+  const input = document.getElementById('fileInput');
+  if (input) input.click();
+}
 
 function handleUpload(e){
-  const file = e.target.files[0];
+  const file = e.target.files && e.target.files[0];
   if(!file) return;
+  lastSelectedLeafFile = file;
   const reader = new FileReader();
   reader.onload = function(ev){
     uploadedImg = ev.target.result;
-    document.getElementById('uploadInner').innerHTML = `<img src="${uploadedImg}" alt="uploaded leaf">`;
-    document.getElementById('analyzeBtn').disabled = false;
+    const inner = document.getElementById('uploadInner');
+    if (inner) inner.innerHTML = `<img src="${uploadedImg}" alt="uploaded leaf" style="max-height:220px;border-radius:12px;object-fit:cover;">`;
+    const btn = document.getElementById('analyzeBtn');
+    if (btn) btn.disabled = false;
   };
   reader.readAsDataURL(file);
 }
 
-async function runDiagnosis(cropConfirmed = false){
+async function runDiagnosis(cropConfirmed = false, isRetry = false){
+  if (isDiagnosisRunning) return;
   const fileInput = document.getElementById('fileInput');
-  const cropHint = document.getElementById('cropHint').value || (farmerProfile ? farmerProfile.crop : '');
+  const file = (fileInput && fileInput.files && fileInput.files[0]) || lastSelectedLeafFile;
+  const cropHint = (document.getElementById('cropHint') && document.getElementById('cropHint').value) || (farmerProfile ? farmerProfile.crop : '');
   const area = document.getElementById('diagnoseResultArea');
-  
-  area.innerHTML = `
-    <div class="card" style="margin-top:16px;">
-      <div class="skeleton" style="width:60%;height:18px;margin-bottom:12px;"></div>
-      <div class="skeleton" style="width:100%;margin-bottom:8px;"></div>
-      <div class="skeleton" style="width:90%;margin-bottom:8px;"></div>
-      <div class="skeleton" style="width:70%;"></div>
-    </div>`;
-  document.getElementById('analyzeBtn').disabled = true;
+  const analyzeBtn = document.getElementById('analyzeBtn');
 
-  const file = fileInput.files && fileInput.files[0];
-  let apiSuccess = false;
-
-  if (file) {
-    try {
-      const formData = new FormData();
-      formData.append('image', file);
-      formData.append('crop', cropHint);
-      if (cropConfirmed) formData.append('crop_confirmed', 'true');
-      formData.append('language', currentLang);
-      formData.append('farmer_id', (session.google && session.google.email) ? session.google.email : (session.phone || 'farmer_1'));
-
-      const diagHeaders = {};
-      if (typeof session !== 'undefined' && session && session.token) {
-        diagHeaders['Authorization'] = 'Bearer ' + session.token;
-      }
-
-      const response = await fetch('/api/diagnosis/analyze', {
-        method: 'POST',
-        headers: diagHeaders,
-        body: formData
-      });
-
-      if (response.ok) {
-        const data = await response.json();
-        if (['not_a_plant', 'needs_crop_confirmation', 'low_confidence'].includes(data.status)) {
-          renderDiagnosisNonDiagnostic(area, data);
-          document.getElementById('analyzeBtn').disabled = false;
-          return;
-        }
-
-        const confLabel = diagConfidenceLabel(data.confidence_category);
-        const orgList = Array.isArray(data.organic_treatment) && data.organic_treatment.length ? data.organic_treatment : [];
-        const prevList = Array.isArray(data.prevention) && data.prevention.length ? data.prevention.join(' · ') : '';
-
-        lastDiagnosedResult = {
-          crop: data.crop || '',
-          disease: data.disease || '',
-          pathogen: data.scientific_name || '',
-          severity: data.severity || 'uncertain',
-          confidence: confLabel,
-          confidence_category: data.confidence_category || 'LOW',
-          status: data.status,
-          plant_identification: data.plant_identification || null,
-          evidence: data.evidence || [],
-          alternatives: data.alternatives || [],
-          missing_information: data.missing_information || [],
-          follow_up_questions: data.follow_up_questions || [],
-          affected_parts: data.affected_parts || [],
-          sources: Array.isArray(data.sources) ? data.sources : [],
-          chemical_guidance: data.chemical_guidance || '',
-          withheld_quantity_items: data.withheld_quantity_items || 0,
-          model: data.model || 'Unknown model',
-          is_ai_vision: Boolean(data.is_ai_vision),
-          date: new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }),
-          organic_treatment: orgList,
-          chemical_treatment: [],
-          prevention: prevList,
-          spray_window: '',
-          expected_recovery_days: null
-        };
-
-        renderDiagnosisCard(area, lastDiagnosedResult);
-        apiSuccess = true;
-
-        // Auto-save to farm reports history so it appears on home screen
-        savedReports.unshift(lastDiagnosedResult);
-        localStorage.setItem('agroAiReports', JSON.stringify(savedReports));
-        renderReportsList();
-
-        // Attach diagnosis context to Agro GPT backend
-        const repId = data.report_id || data.id;
-        if (repId) {
-          fetch('/api/agro-gpt/context/diagnosis', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ report_id: repId, farmer_id: (session.google && session.google.email) ? session.google.email : (session.phone || 'farmer_1') })
-          }).catch(()=>{});
-        }
-      } else {
-        const errData = await response.json().catch(()=>({}));
-        area.innerHTML = `
-          <div class="card" style="margin-top:16px;border-color:var(--danger);">
-            <div style="font-weight:700;color:var(--danger);margin-bottom:6px;">⚠️ Analysis Error</div>
-            <div class="muted">${errData.detail?.error?.message || errData.detail || 'Could not analyze leaf photo.'}</div>
-            <button class="btn btn-outline" style="margin-top:10px;" onclick="runDiagnosis()">🔄 Retry</button>
-          </div>`;
-        apiSuccess = true;
-      }
-    } catch(err) {
-      console.warn('Backend diagnosis API error:', err);
+  if (!file) {
+    if (area) {
+      area.innerHTML = `
+        <div class="card" style="margin-top:16px;border-color:var(--saffron);">
+          <div style="font-weight:700;color:var(--ink);margin-bottom:6px;">📸 Please select a crop leaf photo</div>
+          <div class="muted" style="margin-bottom:12px;">Choose or capture a clear photo of the leaf showing symptoms before analyzing.</div>
+          <button class="btn btn-primary" onclick="triggerUpload()">📁 Choose photo</button>
+        </div>`;
     }
+    if (analyzeBtn) analyzeBtn.disabled = true;
+    return;
   }
 
-  if (!apiSuccess) {
+  lastSelectedLeafFile = file;
+  isDiagnosisRunning = true;
+  if (analyzeBtn) analyzeBtn.disabled = true;
+
+  if (area) {
     area.innerHTML = `
-      <div class="card" style="margin-top:16px;border-color:var(--danger);">
-        <div style="font-weight:700;color:var(--danger);margin-bottom:6px;">⚠️ Diagnosis Engine Offline</div>
-        <div class="muted" style="margin-bottom:12px;">The Agro AI backend is currently unreachable. Please make sure the server is running and try again.</div>
-        <button class="btn btn-outline" onclick="runDiagnosis()">🔄 Retry Analysis</button>
+      <div class="card" style="margin-top:16px;text-align:center;padding:24px 16px;">
+        <div style="font-size:32px;margin-bottom:10px;">🔍🌱</div>
+        <div style="font-weight:700;font-size:15px;margin-bottom:6px;color:var(--forest);">Analyzing crop leaf with AI Vision…</div>
+        <div class="muted" style="font-size:13px;max-width:380px;margin:0 auto 14px;line-height:1.45;">Inspecting plant morphology, identifying disease patterns, and retrieving verified ICAR advisory guidelines.</div>
+        <div class="skeleton" style="width:75%;height:14px;margin:0 auto 8px;"></div>
+        <div class="skeleton" style="width:55%;height:12px;margin:0 auto;"></div>
       </div>`;
   }
 
-  document.getElementById('analyzeBtn').disabled = false;
+  let apiSuccess = false;
+
+  try {
+    // Ensure signed session token exists (auto-fetch guest session if needed)
+    let bearerToken = (typeof session !== 'undefined' && session && session.token) ? session.token : null;
+    if (!bearerToken) {
+      try {
+        const guestRes = await fetch('/api/auth/guest-session', { method: 'POST' });
+        if (guestRes.ok) {
+          const gData = await guestRes.json();
+          bearerToken = gData.access_token;
+          if (typeof session !== 'undefined' && session) {
+            session.token = bearerToken;
+            session.userId = session.userId || gData.user?.farmer_id;
+            localStorage.setItem('agroAiSession', JSON.stringify(session));
+          }
+        }
+      } catch (authErr) {
+        console.warn('Guest session preparation notice:', authErr);
+      }
+    }
+
+    const formData = new FormData();
+    formData.append('image', file);
+    formData.append('crop', cropHint);
+    if (cropConfirmed) formData.append('crop_confirmed', 'true');
+    formData.append('language', currentLang);
+    formData.append('farmer_id', (session && session.google && session.google.email) ? session.google.email : ((session && session.phone) ? session.phone : 'farmer_1'));
+
+    const diagHeaders = {};
+    if (bearerToken) {
+      diagHeaders['Authorization'] = 'Bearer ' + bearerToken;
+    }
+
+    const response = await fetch('/api/diagnosis/analyze', {
+      method: 'POST',
+      headers: diagHeaders,
+      body: formData
+    });
+
+    if (response.ok) {
+      const data = await response.json();
+      if (['not_a_plant', 'needs_crop_confirmation', 'low_confidence'].includes(data.status)) {
+        renderDiagnosisNonDiagnostic(area, data);
+        apiSuccess = true;
+        return;
+      }
+
+      const confLabel = diagConfidenceLabel(data.confidence_category);
+      const orgList = Array.isArray(data.organic_treatment) && data.organic_treatment.length ? data.organic_treatment : [];
+      const prevList = Array.isArray(data.prevention) && data.prevention.length ? data.prevention.join(' · ') : '';
+
+      lastDiagnosedResult = {
+        crop: data.crop || '',
+        disease: data.disease || '',
+        pathogen: data.scientific_name || '',
+        severity: data.severity || 'uncertain',
+        confidence: confLabel,
+        confidence_category: data.confidence_category || 'LOW',
+        status: data.status,
+        plant_identification: data.plant_identification || null,
+        evidence: data.evidence || [],
+        alternatives: data.alternatives || [],
+        missing_information: data.missing_information || [],
+        follow_up_questions: data.follow_up_questions || [],
+        affected_parts: data.affected_parts || [],
+        sources: Array.isArray(data.sources) ? data.sources : [],
+        chemical_guidance: data.chemical_guidance || '',
+        withheld_quantity_items: data.withheld_quantity_items || 0,
+        model: data.model || 'Unknown model',
+        is_ai_vision: Boolean(data.is_ai_vision),
+        date: new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }),
+        organic_treatment: orgList,
+        chemical_treatment: [],
+        prevention: prevList,
+        spray_window: '',
+        expected_recovery_days: null
+      };
+
+      renderDiagnosisCard(area, lastDiagnosedResult);
+      apiSuccess = true;
+
+      // Auto-save to farm reports history so it appears on home screen
+      savedReports.unshift(lastDiagnosedResult);
+      localStorage.setItem('agroAiReports', JSON.stringify(savedReports));
+      renderReportsList();
+
+      // Attach diagnosis context to Agro GPT backend
+      const repId = data.report_id || data.id;
+      if (repId) {
+        fetch('/api/agro-gpt/context/diagnosis', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ report_id: repId, farmer_id: (session && session.google && session.google.email) ? session.google.email : ((session && session.phone) ? session.phone : 'farmer_1') })
+        }).catch(()=>{});
+      }
+    } else {
+      const errData = await response.json().catch(()=>({}));
+      const errObj = (errData.detail && errData.detail.error) || (typeof errData.detail === 'object' ? errData.detail : { message: errData.detail });
+      const category = errObj.category || (response.status === 401 ? 'AUTHENTICATION_REQUIRED' : (response.status === 503 ? 'DIAGNOSIS_SERVICE_UNAVAILABLE' : (response.status === 413 ? 'IMAGE_TOO_LARGE' : (response.status === 422 ? 'INVALID_IMAGE' : 'INTERNAL_SERVER_ERROR'))));
+      const message = errObj.message || (typeof errData.detail === 'string' ? errData.detail : 'Could not analyze leaf photo.');
+      const reqId = errObj.request_id || errData.request_id || '';
+      const isRetryable = typeof errObj.retryable === 'boolean' ? errObj.retryable : (response.status >= 500 || response.status === 429);
+
+      let actionHtml = '';
+      if (!isRetryable) {
+        if (category === 'IMAGE_TOO_LARGE' || category === 'INVALID_IMAGE') {
+          actionHtml = `<button class="btn btn-primary" style="margin-top:12px;width:100%;" onclick="triggerUpload()">📁 Choose another photo</button>`;
+        } else if (category === 'AUTHENTICATION_REQUIRED') {
+          actionHtml = `<button class="btn btn-primary" style="margin-top:12px;width:100%;" onclick="typeof showAuthModal === 'function' ? showAuthModal('login') : continueAsGuest()">🔑 Sign In or Continue as Guest</button>`;
+        } else {
+          actionHtml = `<button class="btn btn-outline" style="margin-top:12px;width:100%;" onclick="triggerUpload()">📁 Upload different photo</button>`;
+        }
+      } else {
+        actionHtml = `
+          <div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap;">
+            <button class="btn btn-primary" style="flex:1;min-height:44px;" id="diagRetryBtn" onclick="runDiagnosis(${cropConfirmed ? 'true' : 'false'}, true)">🔄 Retry Analysis</button>
+            <button class="btn btn-outline" style="flex:1;min-height:44px;" onclick="triggerUpload()">📁 Choose photo</button>
+          </div>`;
+      }
+
+      area.innerHTML = `
+        <div class="card" style="margin-top:16px;border-color:var(--danger);background:#FFF9F9;padding:18px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;gap:8px;">
+            <div style="font-weight:700;color:var(--danger);font-size:15px;">⚠️ Analysis Error</div>
+            ${reqId ? `<span style="font-size:11px;color:var(--ink-soft);font-family:monospace;background:#F1F3F5;padding:2px 6px;border-radius:4px;">ID: ${diagEsc(reqId)}</span>` : ''}
+          </div>
+          <div style="font-weight:600;font-size:13px;color:var(--ink);margin-bottom:4px;">${diagEsc(category.replace(/_/g, ' '))}</div>
+          <div class="muted" style="color:var(--ink-soft);line-height:1.5;font-size:13px;">${diagEsc(message)}</div>
+          ${actionHtml}
+        </div>`;
+      apiSuccess = true;
+    }
+  } catch(err) {
+    console.warn('Backend diagnosis network error:', err);
+    area.innerHTML = `
+      <div class="card" style="margin-top:16px;border-color:var(--danger);background:#FFF9F9;padding:18px;">
+        <div style="font-weight:700;color:var(--danger);font-size:15px;margin-bottom:8px;">⚠️ Connection Error</div>
+        <div class="muted" style="line-height:1.5;font-size:13px;margin-bottom:12px;">Could not connect to the Agro AI diagnosis server. Please check your network connection and try again.</div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+          <button class="btn btn-primary" style="flex:1;min-height:44px;" onclick="runDiagnosis(${cropConfirmed ? 'true' : 'false'}, true)">🔄 Retry Connection</button>
+          <button class="btn btn-outline" style="flex:1;min-height:44px;" onclick="triggerUpload()">📁 Choose photo</button>
+        </div>
+      </div>`;
+    apiSuccess = true;
+  } finally {
+    isDiagnosisRunning = false;
+    if (analyzeBtn) analyzeBtn.disabled = false;
+  }
 }
 
 const DIAG_TXT = {

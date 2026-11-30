@@ -82,6 +82,62 @@ ERROR_CATEGORIES = {
         "message_hi": "डेटा संसाधित करते समय एक अप्रत्याशित त्रुटಿ उत्पन्न हुई।",
         "retryable": True,
     },
+    "IMAGE_UPLOAD_FAILED": {
+        "status_code": status.HTTP_400_BAD_REQUEST,
+        "message": "Image upload could not be completed. Please reselect the photo and retry.",
+        "message_kn": "ಚಿತ್ರ ಅಪ್‌ಲೋಡ್ ಪೂರ್ಣಗೊಳ್ಳಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಫೋಟೋವನ್ನು ಮತ್ತೆ ಆಯ್ಕೆಮಾಡಿ ಪ್ರಯತ್ನಿಸಿ.",
+        "message_hi": "छवि अपलोड पूरा नहीं हो सका। कृपया फ़ोटो को पुनः चुनें और प्रयास करें।",
+        "retryable": True,
+    },
+    "INVALID_IMAGE": {
+        "status_code": status.HTTP_422_UNPROCESSABLE_ENTITY,
+        "message": "Unsupported or unreadable image file. Please upload a clear JPG, PNG, or WebP photo.",
+        "message_kn": "ಅಮಾನ್ಯ ಅಥವಾ ಓದಲಾಗದ ಚಿತ್ರ ಕಡತ. ದಯವಿಟ್ಟು ಸ್ಪಷ್ಟವಾದ JPG, PNG ಅಥವಾ WebP ಫೋಟೋ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ.",
+        "message_hi": "अमान्य या अपठनीय छवि फ़ाइल। कृपया एक स्पष्ट JPG, PNG या WebP फ़ोटो अपलोड करें।",
+        "retryable": False,
+    },
+    "IMAGE_TOO_LARGE": {
+        "status_code": status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+        "message": "Photo size exceeds the 10MB limit. Please choose a smaller or compressed photo.",
+        "message_kn": "ಫೋಟೋ ಗಾತ್ರವು 10MB ಮಿತಿಯನ್ನು ಮೀರಿದೆ. ದಯವಿಟ್ಟು ಸಣ್ಣ ಅಥವಾ ಸಂಕುಚಿತ ಫೋಟೋ ಆಯ್ಕೆಮಾಡಿ.",
+        "message_hi": "फ़ोटो का आकार 10MB की सीमा से अधिक है। कृपया एक छोटा फ़ोटो चुनें।",
+        "retryable": False,
+    },
+    "AUTHENTICATION_REQUIRED": {
+        "status_code": status.HTTP_401_UNAUTHORIZED,
+        "message": "Authentication is required to perform leaf diagnosis. Please sign in to continue.",
+        "message_kn": "ಎಲೆ ರೋಗನಿರ್ಣಯಕ್ಕಾಗಿ ದೃಢೀಕರಣ ಅಗತ್ಯವಿದೆ. ದಯವಿಟ್ಟು ಮುಂದುವರಿಯಲು ಸೈನ್ ಇನ್ ಮಾಡಿ.",
+        "message_hi": "पत्ती रोग निदान के लिए प्रमाणीकरण आवश्यक है। कृपया जारी रखने के लिए साइन इन करें।",
+        "retryable": False,
+    },
+    "DIAGNOSIS_SERVICE_UNAVAILABLE": {
+        "status_code": status.HTTP_503_SERVICE_UNAVAILABLE,
+        "message": "The plant diagnosis service is temporarily unavailable. No diagnosis was generated.",
+        "message_kn": "ಸಸ್ಯ ರೋಗನಿರ್ಣಯ ಸೇವೆ ಸದ್ಯಕ್ಕೆ ಲಭ್ಯವಿಲ್ಲ. ಯಾವುದೇ ರೋಗನಿರ್ಣಯ ರಚಿಸಲಾಗಿಲ್ಲ.",
+        "message_hi": "पादप निदान सेवा अस्थायी रूप से अनुपलब्ध है। कोई निदान उत्पन्न नहीं हुआ।",
+        "retryable": True,
+    },
+    "VISION_PROVIDER_ERROR": {
+        "status_code": status.HTTP_502_BAD_GATEWAY,
+        "message": "The vision AI model provider encountered an upstream error. Please retry shortly.",
+        "message_kn": "ದೃಷ್ಟಿ AI ಮಾದರಿ ಪೂರೈಕೆದಾರರು ದೋಷ ಎದುರಿಸಿದ್ದಾರೆ. ದಯವಿಟ್ಟು ಸ್ವಲ್ಪ ಸಮಯದ ನಂತರ ಪ್ರಯತ್ನಿಸಿ.",
+        "message_hi": "विज़न एआई मॉडल प्रदाता ने एक त्रुटि का सामना किया। कृपया थोड़ी देर बाद पुनः प्रयास करें।",
+        "retryable": True,
+    },
+    "MODEL_NOT_READY": {
+        "status_code": status.HTTP_503_SERVICE_UNAVAILABLE,
+        "message": "The specialized crop disease model is initializing. Please retry in a few moments.",
+        "message_kn": "ವಿಶೇಷ ಬೆಳೆ ರೋಗ ಮಾದರಿ ಆರಂಭಗೊಳ್ಳುತ್ತಿದೆ. ದಯವಿಟ್ಟು ಕೆಲವು ಕ್ಷಣಗಳ ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+        "message_hi": "विशेष फसल रोग मॉडल प्रारंभ हो रहा है। कृपया कुछ क्षणों में पुनः प्रयास करें।",
+        "retryable": True,
+    },
+    "REQUEST_TIMEOUT": {
+        "status_code": status.HTTP_504_GATEWAY_TIMEOUT,
+        "message": "The diagnosis request timed out. Please retry with a clear, single-leaf photo.",
+        "message_kn": "ರೋಗನಿರ್ಣಯದ ವಿನಂತಿಯ ಸಮಯ ಮೀರಿದೆ. ದಯವಿಟ್ಟು ಸ್ಪಷ್ಟವಾದ ಎಲೆಯ ಫೋಟೋದೊಂದಿಗೆ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+        "message_hi": "निदान अनुरोध का समय समाप्त हो गया। कृपया एक स्पष्ट पत्ती के फोटो के साथ पुनः प्रयास करें।",
+        "retryable": True,
+    },
 }
 
 

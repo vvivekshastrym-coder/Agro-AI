@@ -186,7 +186,7 @@ async def _call_providers(image_bytes: bytes, mime: str, prompt: str, user_text:
 
     gk = get_gemini_api_key()
     if gk and len(gk) > 10 and not gk.startswith("your-"):
-        for model in ("gemini-2.5-flash", "gemini-2.0-flash"):
+        for model in ("gemini-2.0-flash", "gemini-1.5-flash", "gemini-2.5-flash"):
             try:
                 payload = {
                     "contents": [{"parts": [{"text": prompt + "\n" + user_text},
