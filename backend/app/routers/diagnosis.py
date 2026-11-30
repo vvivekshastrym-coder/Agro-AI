@@ -27,6 +27,18 @@ class ApiKeyConfigRequest(BaseModel):
     provider: str = "gemini"  # gemini | openai
     api_key: str
 
+@router.post("/test-pipeline")
+async def test_pipeline(image: UploadFile = File(...)):
+    import traceback
+    try:
+        contents = await image.read()
+        from ..services.local_specialist_vision import predict_with_local_specialist
+        parsed, model = predict_with_local_specialist(contents, crop_hint="Sugarcane", crop_confirmed=True)
+        return {"status": "ok", "parsed": parsed, "model": model}
+    except Exception as e:
+        return {"status": "error", "error": str(e), "traceback": traceback.format_exc()}
+
+
 @router.get("/health")
 async def get_diagnosis_health():
     """Health check endpoint for Leaf Diagnosis service, cloud providers and local model."""
