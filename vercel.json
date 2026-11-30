@@ -122,5 +122,11 @@
       "source": "/auth/callback",
       "destination": "/index.html"
     }
+  ],
+  "crons": [
+    {
+      "path": "/api/internal/drivers/expiry-sweep",
+      "schedule": "30 0 * * *"
+    }
   ]
 }
