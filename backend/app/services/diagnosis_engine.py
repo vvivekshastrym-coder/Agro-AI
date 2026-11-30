@@ -314,6 +314,7 @@ def finalize_diagnosis(
     language: str = "en",
     crop_confirmed: bool = False,
     confidence_basis: str = "categorical_uncalibrated",
+    crop_evidence_verified: bool = False,
 ) -> Dict[str, Any]:
     """Turns the raw two-stage model output into a safe, honest result. Pure function (unit-testable)."""
     plant = parsed.get("plant_identification") or {}
@@ -321,6 +322,40 @@ def finalize_diagnosis(
     hint = (crop_hint or "").strip()
     crop = str(plant.get("crop") or "").strip()
     issues = quality.get("issues", [])
+    plant_level = _level(plant.get("identification_confidence"))
+    crop_conflict = bool(not crop_confirmed and hint and crop and not crops_match(hint, crop))
+    strong_mismatch = crop_conflict and plant_level >= 2 and crop_evidence_verified
+    uncertain_crop_conflict = crop_conflict and not strong_mismatch
+    language_key = (language or "en").lower().split("-")[0]
+    localized = {
+        "not_plant": {
+            "kn": ("ಈ ಫೋಟೋದಲ್ಲಿ ಸಸ್ಯ ಅಥವಾ ಎಲೆ ಸ್ಪಷ್ಟವಾಗಿ ಕಾಣುತ್ತಿಲ್ಲ.", "ಬಾಧಿತ ಎಲೆಯನ್ನು ಸಂಪೂರ್ಣವಾಗಿ ಕಾಣುವಂತೆ ಹಗಲು ಬೆಳಕಿನಲ್ಲಿ ಹತ್ತಿರದಿಂದ ಸ್ಪಷ್ಟ ಫೋಟೋ ತೆಗೆದುಕೊಳ್ಳಿ."),
+            "en": ("This photo does not clearly show a plant or leaf.", "Take a clear, close photo of one affected leaf with the whole leaf in frame."),
+        },
+        "uncertain_photo": {
+            "kn": ("ಈ ಫೋಟೋ ಸಸ್ಯವೇ ಎಂದು ಖಚಿತಪಡಿಸಲು ಸಾಕಷ್ಟು ಸ್ಪಷ್ಟತೆ ಇಲ್ಲ.", "ಹಗಲು ಬೆಳಕಿನಲ್ಲಿ ನಿಜವಾದ ಸಸ್ಯ ಅಥವಾ ಎಲೆಯ ಸ್ಪಷ್ಟ ಫೋಟೋ ತೆಗೆದುಕೊಳ್ಳಿ."),
+            "en": ("The photo is not clear enough to confirm that it shows a plant.", "Take a clear daylight photo of the actual plant or leaf."),
+        },
+        "mismatch": {
+            "kn": (f"ನೀವು ಆಯ್ಕೆ ಮಾಡಿದ ಬೆಳೆ {hint}; ಚಿತ್ರ ವಿಶ್ಲೇಷಣೆ ಬೇರೆ ಬೆಳೆಯನ್ನು ಸೂಚಿಸುತ್ತದೆ. ಚಿಕಿತ್ಸೆಗೆ ಮೊದಲು ಸರಿಯಾದ ಬೆಳೆಯನ್ನು ದೃಢಪಡಿಸಿ.", "ಸರಿಯಾದ ಬೆಳೆಯನ್ನು ದೃಢಪಡಿಸಿ ಅಥವಾ ಸ್ಪಷ್ಟವಾದ ಸಸ್ಯದ ಫೋಟೋ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ."),
+            "en": (f"You selected {hint}, but the image analysis strongly suggests {crop}. Confirm the crop before treatment.", "Confirm the crop or upload a clearer plant photo."),
+        },
+        "uncertain_crop": {
+            "kn": (f"ನೀವು ಆಯ್ಕೆ ಮಾಡಿದ ಬೆಳೆ {hint}. ಈ ಫೋಟೋದಿಂದ ಬೆಳೆಯನ್ನು ವಿಶ್ವಾಸಾರ್ಹವಾಗಿ ಗುರುತಿಸಲಾಗುತ್ತಿಲ್ಲ; ಬೇರೆ ಬೆಳೆಯೆಂದು ನಾವು ಊಹಿಸುವುದಿಲ್ಲ.", "ಬೆಳೆಯನ್ನು ಸ್ಪಷ್ಟವಾಗಿ ತೋರಿಸುವ ಹಗಲು ಬೆಳಕಿನ ಫೋಟೋವನ್ನು ಅಪ್‌ಲೋಡ್ ಮಾಡಿ."),
+            "en": (f"Your selected crop is {hint}. Crop identification is uncertain from this photo, so no different crop is assumed.", "Upload a clear daylight photo that shows the plant or affected leaf."),
+        },
+        "unknown_crop": {
+            "kn": ("ಈ ಬೆಳೆ ಗುರುತಿಸಲು ಪ್ರಸ್ತುತ ರೋಗ ಗುರುತಿಸುವ ಮಾದರಿಗೆ ಸಾಕಷ್ಟು ತರಬೇತಿ ಇಲ್ಲ. ಆದ್ದರಿಂದ ರೋಗದ ಊಹೆ ನೀಡಲಾಗುವುದಿಲ್ಲ.", "ಈ ಬೆಳೆಗಾಗಿ ಮಾನ್ಯಗೊಳಿಸಿದ ದೃಷ್ಟಿ ಸೇವೆ ಲಭ್ಯವಾದಾಗ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ ಅಥವಾ ಸ್ಥಳೀಯ ಕೃಷಿ ಅಧಿಕಾರಿಯನ್ನು ಸಂಪರ್ಕಿಸಿ."),
+            "en": (f"The available diagnosis model is not validated for {hint or 'this crop'}, so it did not generate a disease guess.", "Retry when a validated vision service is available for this crop, or consult a local agriculture officer."),
+        },
+        "unknown_problem": {
+            "kn": ("ಈ ಫೋಟೋದಿಂದ ಸಮಸ್ಯೆಯನ್ನು ವಿಶ್ವಾಸಾರ್ಹವಾಗಿ ಗುರುತಿಸಲಾಗಲಿಲ್ಲ.", "ಬಾಧಿತ ಎಲೆಯ ಹತ್ತಿರದ ಸ್ಪಷ್ಟ ಫೋಟೋ ಮತ್ತು ಸಂಪೂರ್ಣ ಗಿಡದ ಫೋಟೋವನ್ನು ಅಪ್‌ಲೋಡ್ ಮಾಡಿ; ಅಥವಾ ಸ್ಥಳೀಯ KVK / ಕೃಷಿ ಅಧಿಕಾರಿಯನ್ನು ಸಂಪರ್ಕಿಸಿ."),
+            "en": ("Unable to identify the problem confidently from this photo.", "Upload a close-up of the affected leaf and a photo of the whole plant, or consult your local KVK / agriculture officer."),
+        },
+    }
+
+    def message_pair(key: str) -> Tuple[str, str]:
+        return localized.get(key, {}).get(language_key, localized[key]["en"])
 
     base: Dict[str, Any] = {
         "engine_version": ENGINE_VERSION,
@@ -328,13 +363,13 @@ def finalize_diagnosis(
         "is_ai_vision": True,
         "image_quality": {"issues": issues, "width": quality.get("width"), "height": quality.get("height")},
         "plant_identification": {
-            "is_plant": plant.get("is_plant") is not False,
-            "crop": (hint if (crop_confirmed and hint) else crop) or None,
+            "is_plant": plant.get("is_plant") if plant.get("is_plant") in (True, False) else None,
+            "crop": (hint if (crop_confirmed and hint) else (crop if plant_level >= 2 and not uncertain_crop_conflict else "")) or None,
             "scientific_name": str(plant.get("scientific_name") or "") or None,
             "variety": str(plant.get("variety") or "") or None,
             "identification_confidence": "FARMER_CONFIRMED" if (crop_confirmed and hint) else _CATEGORY[_level(plant.get("identification_confidence"))],
             "visible_features": _clean_list(plant.get("visible_features"))[0],
-            "candidate_crops": [str(c)[:60] for c in (plant.get("candidate_crops") or [])[:5] if str(c).strip()],
+            "candidate_crops": ([] if uncertain_crop_conflict else [str(c)[:60] for c in (plant.get("candidate_crops") or [])[:5] if str(c).strip()]),
             "uncertain_reason": str(plant.get("uncertain_reason") or "") or None,
             "farmer_hint": hint or None,
         },
@@ -348,34 +383,41 @@ def finalize_diagnosis(
     }
 
     # Gate 1: not a plant at all
-    if plant.get("is_plant") is False:
-        return {**base, "status": "not_a_plant", "confidence_category": "LOW",
+    if plant.get("is_plant") is not True:
+        is_not_plant = plant.get("is_plant") is False
+        message, next_action = message_pair("not_plant" if is_not_plant else "uncertain_photo")
+        return {**base, "status": "not_a_plant" if is_not_plant else "low_confidence", "confidence_category": "LOW",
                 "evidence_decision_case": "CASE_D_INSUFFICIENT_EVIDENCE",
-                "message": "This photo does not appear to show a plant or leaf.",
-                "next_action": "Take a clear, close photo of one affected leaf with the whole leaf in frame."}
+                "message": message,
+                "next_action": next_action}
 
     # Gate 2: crop unknown, uncertain, or contradicting the farmer's selection -> ask, never guess
     # (Unless the farmer explicitly confirmed the crop after a prompt, in which case we proceed capped at MODERATE.)
-    plant_level = _level(plant.get("identification_confidence"))
-    mismatch = bool(hint and crop and not crops_match(hint, crop))
     if crop_confirmed and hint:
         crop = hint
         plant_level = min(max(plant_level, 1), 1)
-    elif not crop or plant_level == 0 or mismatch:
-        if mismatch:
-            msg = (f"You selected '{hint}', but the photo looks more like '{crop}'. "
-                   "Treatment depends on the exact crop, so please confirm which crop this is.")
+    elif not crop or (plant_level < 2 and not crop_confirmed) or crop_conflict:
+        if strong_mismatch:
+            msg, next_action = message_pair("mismatch")
+            cands = [crop]
+        elif crop_conflict:
+            msg, next_action = message_pair("uncertain_crop")
+            cands = []
         else:
-            msg = "I could not identify the crop from this photo with enough confidence. Please confirm the crop."
-        cands = [c for c in ([crop] if crop else []) + base["plant_identification"]["candidate_crops"] if c]
+            msg = ("Crop identification is uncertain. Please provide a clearer photograph." if language_key != "kn" else "ಬೆಳೆ ಗುರುತಿಸುವಿಕೆ ಖಚಿತವಾಗಿಲ್ಲ. ದಯವಿಟ್ಟು ಸ್ಪಷ್ಟವಾದ ಫೋಟೋ ನೀಡಿ.")
+            next_action = ("Select the correct crop and analyse again, or upload a photo of the whole plant." if language_key != "kn" else "ಸರಿಯಾದ ಬೆಳೆಯನ್ನು ಆಯ್ಕೆಮಾಡಿ ಅಥವಾ ಸಂಪೂರ್ಣ ಗಿಡದ ಫೋಟೋ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ.")
+            cands = ([c for c in base["plant_identification"]["candidate_crops"] if c]
+                     if plant_level >= 1 or plant.get("uncertain_reason") else [])
         return {**base, "status": "needs_crop_confirmation", "confidence_category": "LOW",
                 "evidence_decision_case": "CASE_D_INSUFFICIENT_EVIDENCE",
                 "message": msg, "crop_candidates": list(dict.fromkeys(cands))[:5],
-                "next_action": "Select the correct crop and analyse again, or upload a photo of the whole plant.",
+                "next_action": next_action,
                 "follow_up_questions": ["Which crop is this?"]}
 
     # Stage B confidence is capped by plant-ID confidence and photo quality
     level = min(_level(diag.get("confidence")), plant_level)
+    if confidence_basis == "categorical_uncalibrated":
+        level = min(level, 1)
     if any(i in issues for i in ("possibly_blurry", "too_dark", "overexposed", "low_resolution")):
         level = min(level, 1)
     category = _CATEGORY[level]
@@ -406,12 +448,12 @@ def finalize_diagnosis(
 
     # Gate 3: low confidence or unidentified -> no diagnosis-specific treatment at all
     if level == 0 or unidentified:
+        message, next_action = message_pair("unknown_problem")
         return {**base, **detail, "status": "low_confidence", "confidence_category": "LOW",
                 "evidence_decision_case": "CASE_D_INSUFFICIENT_EVIDENCE",
                 "organic_treatment": [], "prevention": [],
-                "message": "Unable to identify the problem confidently from this photo.",
-                "next_action": "Upload a close-up of the affected leaf, the underside of the leaf, and the whole plant; "
-                               "or consult your local KVK / agriculture officer."}
+                "message": message,
+                "next_action": next_action}
 
     organic, w1 = _clean_list(parsed.get("organic_and_cultural_measures"))
     prevention, w2 = _clean_list(parsed.get("prevention"))
@@ -485,10 +527,16 @@ async def analyze_leaf_image_v3(
 ) -> Dict[str, Any]:
     quality = assess_image_quality(image_bytes)
     if quality["reject"]:
-        reason = "The image could not be read." if "unreadable_image" in quality["issues"] else "The photo resolution is too low."
+        lang_key = (language or "en").lower().split("-")[0]
+        if lang_key == "kn":
+            reason = "ಚಿತ್ರವನ್ನು ಓದಲು ಆಗಲಿಲ್ಲ." if "unreadable_image" in quality["issues"] else "ಫೋಟೋದ ರೆಸಲ್ಯೂಶನ್ ತುಂಬಾ ಕಡಿಮೆ ಇದೆ."
+            next_action = "ಸಸ್ಯದ ಎಲೆಯನ್ನು ಹಗಲು ಬೆಳಕಿನಲ್ಲಿ ಹತ್ತಿರದಿಂದ ಸ್ಪಷ್ಟವಾಗಿ ಫೋಟೋ ತೆಗೆದುಕೊಳ್ಳಿ."
+        else:
+            reason = "The image could not be read." if "unreadable_image" in quality["issues"] else "The photo resolution is too low."
+            next_action = "Take a sharp close-up photo of the leaf in daylight."
         return {"status": "low_confidence", "confidence_category": "LOW", "engine_version": ENGINE_VERSION,
                 "image_quality": {"issues": quality["issues"]}, "message": reason,
-                "next_action": "Take a sharp close-up photo (hold the camera 10-15 cm from the leaf in daylight)."}
+                "next_action": next_action}
 
     prepared, mime = prepare_image_for_vision(image_bytes)
     lang_note = {"kn": "Write all free-text strings in Kannada (ಕನ್ನಡ) script.",
@@ -497,6 +545,7 @@ async def analyze_leaf_image_v3(
     user_text = f"{hint_label}.\n{lang_note}\nReturn the JSON object only."
     parsed, model_used = await _call_providers(prepared, mime, TWO_STAGE_PROMPT, user_text)
     confidence_basis = "categorical_uncalibrated"
+    crop_evidence_verified = False
 
     from .local_specialist_vision import is_local_specialist_enabled, predict_with_local_specialist, get_local_specialist_metadata
 
@@ -508,6 +557,7 @@ async def analyze_leaf_image_v3(
 
         meta = get_local_specialist_metadata()
         supported = set(meta.get("supported_crops", [])) if meta else set()
+        hint_in_local_scope = (not crop_hint) or any(crops_match(crop_hint, item) for item in supported)
         cloud_in_domain = any(crops_match(cloud_crop, sc) for sc in supported)
         farmer_matches_cloud = bool(crop_hint and cloud_crop and crops_match(crop_hint, cloud_crop))
 
@@ -540,12 +590,43 @@ async def analyze_leaf_image_v3(
                             ),
                         },
                     }
+                elif (
+                    hint_in_local_scope
+                    and lp.get("is_plant") is True
+                    and lp.get("identification_confidence") == "high"
+                    and local_crop
+                    and cloud_crop
+                    and crops_match(cloud_crop, local_crop)
+                    and cloud_conf == "high"
+                ):
+                    crop_evidence_verified = True
 
     if not parsed and is_local_specialist_enabled():
+        meta = get_local_specialist_metadata()
+        local_supported = set(meta.get("supported_crops", [])) if meta else set()
+        hint_in_local_scope = (not crop_hint) or any(crops_match(crop_hint, item) for item in local_supported)
+        if crop_hint and not hint_in_local_scope:
+            lang_key = (language or "en").lower().split("-")[0]
+            messages = {
+                "kn": (f"ಪ್ರಸ್ತುತ ಚಿತ್ರ ಗುರುತಿಸುವ ಮಾದರಿ {crop_hint} ಬೆಳೆಗೆ ಮಾನ್ಯಗೊಂಡಿಲ್ಲ. ಬೇರೆ ಬೆಳೆಯನ್ನು ಊಹಿಸಿ ರೋಗ ನಿರ್ಣಯ ನೀಡುವುದಿಲ್ಲ.", "ಈ ಬೆಳೆಗೆ ಮಾನ್ಯಗೊಂಡ ಚಿತ್ರ ಸೇವೆ ಲಭ್ಯವಾದಾಗ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ ಅಥವಾ ಸ್ಥಳೀಯ ಕೃಷಿ ಅಧಿಕಾರಿಯನ್ನು ಸಂಪರ್ಕಿಸಿ."),
+                "en": (f"The available image model is not validated for {crop_hint}. It will not guess another crop or disease.", "Retry when a validated vision service is available for this crop, or consult a local agriculture officer."),
+            }
+            message, next_action = messages.get(lang_key, messages["en"])
+            return {
+                "status": "low_confidence",
+                "engine_version": ENGINE_VERSION,
+                "plant_identification": {"is_plant": None, "crop": None, "identification_confidence": "LOW", "farmer_hint": crop_hint},
+                "confidence_category": "LOW",
+                "confidence_basis": "unsupported_crop_model",
+                "message": message,
+                "next_action": next_action,
+                "organic_treatment": [], "chemical_treatment": [], "dosage": [], "prevention": [],
+            }
         parsed, model_used = predict_with_local_specialist(
             prepared, crop_hint=crop_hint, crop_confirmed=crop_confirmed
         )
         confidence_basis = "calibrated_temperature_scaled_val"
+        crop_evidence_verified = bool(parsed)
 
     if not parsed:
         return {"status": "unavailable", "engine_version": ENGINE_VERSION,
@@ -559,4 +640,5 @@ async def analyze_leaf_image_v3(
         language,
         crop_confirmed=crop_confirmed,
         confidence_basis=confidence_basis,
+        crop_evidence_verified=crop_evidence_verified,
     )

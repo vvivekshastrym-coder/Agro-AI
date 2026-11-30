@@ -71,7 +71,7 @@ def test_non_plant_photo_returns_not_a_plant_and_saves_nothing(monkeypatch):
     db.close()
 
 
-def test_crop_hint_mismatch_requests_crop_confirmation(monkeypatch):
+def test_unverified_crop_mismatch_requests_confirmation_without_repeating_prediction(monkeypatch):
     uid, hdr = _farmer_headers()
 
     async def fake_provider(*_a, **_kw):
@@ -88,7 +88,7 @@ def test_crop_hint_mismatch_requests_crop_confirmation(monkeypatch):
         }, "mock-vision")
 
     monkeypatch.setattr(de, "_call_providers", fake_provider)
-    # Farmer wrongly selected Tomato, photo shows Paddy -> gate MUST stop and ask to confirm crop
+    # A single uncalibrated vision output must not override the farmer's crop or repeat its weak alternative.
     r = client.post(
         "/api/diagnosis/analyze",
         data={"crop": "Tomato"},
@@ -98,7 +98,9 @@ def test_crop_hint_mismatch_requests_crop_confirmation(monkeypatch):
     assert r.status_code == 200
     body = r.json()
     assert body["status"] == "needs_crop_confirmation"
-    assert "Paddy" in body["crop_candidates"]
+    assert body["crop_candidates"] == []
+    assert body["plant_identification"]["crop"] is None
+    assert "uncertain" in body["message"].lower()
 
     # Matching alias ('Rice / Paddy' vs 'Paddy') succeeds
     r_ok = client.post(
@@ -108,8 +110,30 @@ def test_crop_hint_mismatch_requests_crop_confirmation(monkeypatch):
         headers=hdr,
     )
     assert r_ok.status_code == 200
-    assert r_ok.json()["status"] == "ok"
+    assert r_ok.json()["status"] == "moderate_confidence"
     assert r_ok.json()["crop"] == "Paddy"
+
+
+def test_strong_mismatch_requires_independent_crop_evidence():
+    from app.services.diagnosis_engine import finalize_diagnosis
+
+    parsed = {
+        "plant_identification": {
+            "is_plant": True, "crop": "Wheat", "identification_confidence": "high",
+            "candidate_crops": ["Wheat", "Rice"],
+        },
+        "diagnosis": {},
+    }
+    quality = {"issues": [], "width": 640, "height": 640}
+    unverified = finalize_diagnosis(parsed, "Tomato", quality, "mock-vision")
+    assert unverified["status"] == "needs_crop_confirmation"
+    assert unverified["crop_candidates"] == []
+    assert unverified["plant_identification"]["crop"] is None
+
+    verified = finalize_diagnosis(parsed, "Tomato", quality, "mock-vision", crop_evidence_verified=True)
+    assert verified["status"] == "needs_crop_confirmation"
+    assert "Wheat" in verified["crop_candidates"]
+    assert verified["plant_identification"]["crop"] == "Wheat"
 
 
 def test_low_confidence_and_tiny_image_refuse_to_guess(monkeypatch):
@@ -169,7 +193,10 @@ def test_high_confidence_strips_doses_never_invents_chemicals_and_blurry_caps_at
     assert res_mod["scientific_name"] is None  # withheld below HIGH
 
     sharp_quality = {"issues": [], "width": 800, "height": 800}
-    res_hi = de.finalize_diagnosis(raw, "Tomato", sharp_quality, "test-model", "en")
+    res_hi = de.finalize_diagnosis(
+        raw, "Tomato", sharp_quality, "test-model", "en",
+        confidence_basis="calibrated_temperature_scaled_val",
+    )
     assert res_hi["status"] == "ok"
     assert res_hi["confidence_category"] == "HIGH"
     assert res_hi["confidence"] is None  # no uncalibrated percentage

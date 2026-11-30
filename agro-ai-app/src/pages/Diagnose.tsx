@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { diagnoseLeaf } from "../lib/ai";
+import { diagnoseLeaf, type LeafDiagnosisResult } from "../lib/ai";
 import { useApp } from "../lib/AppContext";
 import { supabase } from "../lib/supabaseClient";
 
@@ -10,15 +10,39 @@ export default function Diagnose() {
   const fileRef = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [base64, setBase64] = useState<string | null>(null);
-  const [mediaType, setMediaType] = useState<string>("image/jpeg");
+  const [mediaType, setMediaType] = useState("image/jpeg");
   const [cropHint, setCropHint] = useState("");
   const [loading, setLoading] = useState(false);
-  const [result, setResult] = useState<{ severity: string; report: string } | null>(null);
+  const [result, setResult] = useState<LeafDiagnosisResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const lang = language?.toLowerCase().split("-")[0] || "en";
+  const isKannada = lang === "kn";
+  const isHindi = lang === "hi";
+  const copy = isKannada ? {
+    title: "ಸಸ್ಯ ಆರೋಗ್ಯ ಪರಿಶೀಲನೆ", upload: "ನಿಜವಾದ ಸಸ್ಯ ಅಥವಾ ಎಲೆಯ ಸ್ಪಷ್ಟ ಫೋಟೋ ತೆಗೆದುಕೊಳ್ಳಿ / ಅಪ್‌ಲೋಡ್ ಮಾಡಿ",
+    ready: "ಫೋಟೋ ಸಿದ್ಧವಾಗಿದೆ — ಬೆಳೆ ಆಯ್ಕೆಮಾಡಿ ಪರಿಶೀಲಿಸಿ", crop: "ಬೆಳೆ (ಐಚ್ಛಿಕ)", analyze: "ಪರಿಶೀಲಿಸಿ", loading: "ಪರಿಶೀಲಿಸಲಾಗುತ್ತಿದೆ…",
+    newPhoto: "ದಯವಿಟ್ಟು ನಿಜವಾದ ಸಸ್ಯ ಅಥವಾ ಬಾಧಿತ ಎಲೆಯ ಸ್ಪಷ್ಟ ಫೋಟೋ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ.", disease: "ಸಂಭಾವ್ಯ ಸಮಸ್ಯೆ", evidence: "ಚಿತ್ರದಲ್ಲಿ ಕಂಡ ಲಕ್ಷಣಗಳು",
+    disclaimer: "ಒಂದು ಫೋಟೋ ಆಧಾರಿತ AI ಅಂದಾಜು; ತಜ್ಞರ ದೃಢೀಕರಣವಲ್ಲ."
+  } : isHindi ? {
+    title: "पौधे की सेहत जाँचें", upload: "असली पौधे या पत्ती की साफ़ फोटो लें / अपलोड करें",
+    ready: "फोटो तैयार — फसल चुनें और जाँचें", crop: "फसल (वैकल्पिक)", analyze: "जाँचें", loading: "जाँच हो रही है…",
+    newPhoto: "कृपया असली पौधे या प्रभावित पत्ती की साफ़ फोटो अपलोड करें.", disease: "संभावित समस्या", evidence: "फोटो में दिखे लक्षण",
+    disclaimer: "एक फोटो पर आधारित AI अनुमान; विशेषज्ञ से पुष्टि नहीं।"
+  } : {
+    title: "Plant Health Check", upload: "Take or upload a clear photo of the actual plant or leaf",
+    ready: "Photo ready — select the crop and analyze", crop: "Crop (optional)", analyze: "Analyze", loading: "Analyzing…",
+    newPhoto: "Please upload a clear photograph of the actual plant or affected leaf.", disease: "Possible problem", evidence: "Visible symptoms",
+    disclaimer: "AI estimate from one photo; not an expert-confirmed diagnosis."
+  };
 
   function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 10 * 1024 * 1024) {
+      setError(isKannada ? "10 MB ಒಳಗಿನ JPG, PNG ಅಥವಾ WebP ಫೋಟೋ ಆಯ್ಕೆಮಾಡಿ." : isHindi ? "10 MB से छोटी JPG, PNG या WebP फोटो चुनें." : "Choose a JPG, PNG, or WebP photo under 10 MB.");
+      e.target.value = "";
+      return;
+    }
     setMediaType(file.type);
     const reader = new FileReader();
     reader.onload = () => {
@@ -28,6 +52,7 @@ export default function Diagnose() {
       setResult(null);
       setError(null);
     };
+    reader.onerror = () => setError(copy.newPhoto);
     reader.readAsDataURL(file);
   }
 
@@ -36,94 +61,76 @@ export default function Diagnose() {
     setLoading(true);
     setError(null);
     try {
-      const res = await diagnoseLeaf(base64, mediaType, cropHint, language);
+      const res = await diagnoseLeaf(base64, mediaType, cropHint, lang);
       setResult(res);
-      // Save to farmer's history (requires the diagnoses table + RLS, see migrations)
-      const { data: userData } = await supabase.auth.getUser();
-      if (userData?.user) {
-        await supabase.from("diagnoses").insert({
-          user_id: userData.user.id,
-          crop_hint: cropHint || null,
-          severity: res.severity,
-          report: res.report
-        });
+      // Save only completed diagnoses. Abstentions and crop confirmations are not diagnoses.
+      const completed = res.status === "ok" || res.status === "moderate_confidence";
+      const report = [res.disease, ...(res.evidence || []), ...(res.organic_treatment || [])].filter(Boolean).join("\n");
+      if (completed && report) {
+        const { data: userData } = await supabase.auth.getUser();
+        if (userData?.user) {
+          await supabase.from("diagnoses").insert({
+            user_id: userData.user.id,
+            crop_hint: cropHint || null,
+            severity: res.severity || "uncertain",
+            report,
+          });
+        }
       }
     } catch (err: any) {
-      setError("AI service temporarily unavailable. Please try again.");
+      setError(err?.message || (isKannada ? "ಸೇವೆಯನ್ನು ಸಂಪರ್ಕಿಸಲು ಆಗಲಿಲ್ಲ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ." : isHindi ? "सेवा उपलब्ध नहीं है। फिर कोशिश करें." : "Could not reach the diagnosis service. Please retry."));
     } finally {
       setLoading(false);
     }
   }
 
   const severityColor: Record<string, string> = {
-    healthy: "bg-leaf-pale text-forest",
-    mild: "bg-saffron-pale text-[#8A4E0F]",
-    moderate: "bg-saffron-pale text-[#8A4E0F]",
-    critical: "bg-red-100 text-red-700"
+    healthy: "bg-leaf-pale text-forest", mild: "bg-saffron-pale text-[#8A4E0F]",
+    moderate: "bg-saffron-pale text-[#8A4E0F]", critical: "bg-red-100 text-red-700",
   };
+  const diagnosisReady = result?.status === "ok" || result?.status === "moderate_confidence";
 
   return (
     <div className="p-4 flex flex-col gap-4 lg:grid lg:grid-cols-2 lg:items-start lg:gap-6 lg:p-8">
       <div className="lg:col-span-2">
         <div className="text-xs text-ink-soft">/diagnose</div>
-        <h2 className="text-xl font-semibold text-forest">Leaf Diagnose</h2>
+        <h2 className="text-xl font-semibold text-forest">{copy.title}</h2>
       </div>
 
       <div className="bg-white rounded-3xl p-4 shadow-soft border border-line lg:grid lg:grid-cols-2 lg:gap-4 lg:p-6">
-        <div
-          onClick={() => fileRef.current?.click()}
-          className="border-2 border-dashed border-line rounded-3xl p-7 text-center text-sm text-ink-soft cursor-pointer bg-cream/50 lg:row-start-1"
-        >
-          {preview ? (
-            <img src={preview} alt="leaf" className="max-h-40 mx-auto rounded-2xl mb-2" />
-          ) : (
-            "📷 Tap to upload or capture a leaf photo"
-          )}
-          {preview && <div>Photo ready — choose crop and analyze</div>}
+        <div onClick={() => fileRef.current?.click()} className="border-2 border-dashed border-line rounded-3xl p-7 text-center text-sm text-ink-soft cursor-pointer bg-cream/50 lg:row-start-1">
+          {preview ? <img src={preview} alt="Selected plant photo" className="max-h-40 mx-auto rounded-2xl mb-2" /> : copy.upload}
+          {preview && <div>{copy.ready}</div>}
         </div>
-        <input ref={fileRef} type="file" accept="image/*" onChange={handleFile} className="hidden" />
+        <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={handleFile} className="hidden" />
 
         <div className="mt-3 flex gap-2 lg:col-span-2">
-          <select
-            value={cropHint}
-            onChange={(e) => setCropHint(e.target.value)}
-            className="flex-1 border border-line rounded-full px-4 py-2.5 text-sm bg-cream"
-          >
-            {CROPS.map((c) => (
-              <option key={c} value={c}>
-                {c || "Crop (optional)"}
-              </option>
-            ))}
+          <select value={cropHint} onChange={(e) => setCropHint(e.target.value)} className="flex-1 border border-line rounded-full px-4 py-2.5 text-sm bg-cream">
+            {CROPS.map((c) => <option key={c} value={c}>{c || copy.crop}</option>)}
           </select>
-          <button
-            onClick={analyze}
-            disabled={!base64 || loading}
-            className="bg-forest text-white rounded-full px-5 py-2.5 text-sm font-semibold disabled:opacity-40"
-          >
-            {loading
-              ? (language?.startsWith("kn") ? "ವಿಶ್ಲೇಷಿಸಲಾಗುತ್ತಿದೆ…" : language?.startsWith("hi") ? "विश्लेषण हो रहा है…" : "Analyzing…")
-              : (language?.startsWith("kn") ? "ವಿಶ್ಲೇಷಿಸಿ" : language?.startsWith("hi") ? "विश्लेषण करें" : "Analyze")}
+          <button onClick={analyze} disabled={!base64 || loading} className="bg-forest text-white rounded-full px-5 py-2.5 text-sm font-semibold disabled:opacity-40">
+            {loading ? copy.loading : copy.analyze}
           </button>
         </div>
 
         {error && <div className="mt-4 text-sm text-red-700 lg:col-span-2">{error}</div>}
 
-        {result && (
-          <div className="mt-4 lg:col-start-2 lg:row-start-1 lg:mt-0">
-            <span
-              className={`inline-block rounded-full px-3 py-1 text-xs font-bold mb-2 ${
-                severityColor[result.severity.toLowerCase()] || "bg-leaf-pale text-forest"
-              }`}
-            >
-              {result.severity}
-            </span>
-            <p className="text-sm leading-relaxed whitespace-pre-wrap">{result.report}</p>
-            <p className="text-[11px] text-ink-soft italic mt-2">
-              AI estimate from a single photo — not a lab-confirmed diagnosis. Confirm with a local
-              agronomist before treating high-value crops.
-            </p>
-          </div>
-        )}
+        {result && <div className="mt-4 lg:col-start-2 lg:row-start-1 lg:mt-0">
+          {diagnosisReady ? <>
+            {result.severity && <span className={`inline-block rounded-full px-3 py-1 text-xs font-bold mb-2 ${severityColor[result.severity.toLowerCase()] || "bg-leaf-pale text-forest"}`}>{result.severity}</span>}
+            {result.crop && <p className="font-semibold text-forest">{result.crop}</p>}
+            <p className="text-sm font-semibold">{copy.disease}: {result.disease || (isKannada ? "ಗುರುತಿಸಲಾಗಿಲ್ಲ" : isHindi ? "पहचान नहीं हुई" : "not identified")}</p>
+            {result.scientific_name && <p className="text-xs italic">{result.scientific_name}</p>}
+            {!!result.evidence?.length && <div className="mt-2"><p className="text-xs font-semibold">{copy.evidence}</p><ul className="list-disc pl-5 text-sm">{result.evidence.map((item, i) => <li key={i}>{item}</li>)}</ul></div>}
+            {!!result.organic_treatment?.length && <ul className="mt-2 list-disc pl-5 text-sm">{result.organic_treatment.map((item, i) => <li key={i}>{item}</li>)}</ul>}
+            {!!result.alternatives?.length && <p className="mt-2 text-xs text-ink-soft">{result.alternatives.map((a) => a.name).join(" · ")}</p>}
+            <p className="text-[11px] text-ink-soft italic mt-2">{copy.disclaimer}</p>
+          </> : <div className="rounded-2xl bg-saffron-pale p-4">
+            <p className="text-sm font-semibold text-[#6E430A]">{result.message || copy.newPhoto}</p>
+            {result.next_action && <p className="mt-2 text-sm">{result.next_action}</p>}
+            <button onClick={() => fileRef.current?.click()} className="mt-3 rounded-full bg-forest px-4 py-2 text-sm font-semibold text-white">{isKannada ? "ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ" : isHindi ? "फिर कोशिश करें" : "Try another photo"}</button>
+          </div>}
+        </div>}
       </div>
     </div>
   );

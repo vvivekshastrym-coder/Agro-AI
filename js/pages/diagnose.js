@@ -71,15 +71,23 @@
   }
 
   function renderLowConfidence() {
+    const language = window.KisanI18n && (window.KisanI18n.getCurrentLang?.() || window.KisanI18n.getCurrentLanguage?.()) || 'en';
+    const isKn = String(language).toLowerCase().startsWith('kn');
+    const message = lastReport?.message || (isKn ? 'ಈ ಫೋಟೋದಿಂದ ಸಸ್ಯ ಅಥವಾ ಬೆಳೆಯನ್ನು ವಿಶ್ವಾಸಾರ್ಹವಾಗಿ ಗುರುತಿಸಲಾಗಲಿಲ್ಲ.' : 'This photo is not clear enough for a reliable plant or crop identification.');
+    const nextAction = lastReport?.next_action || (isKn ? 'ದಯವಿಟ್ಟು ಹಗಲು ಬೆಳಕಿನಲ್ಲಿ ಸಸ್ಯದ ಸ್ಪಷ್ಟ ಫೋಟೋ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ.' : 'Please upload a clear photo of the actual plant in daylight.');
     return `
       <div class="glass-card" style="padding: 24px; text-align: center; border-left: 4px solid #F59E0B;">
         <div style="font-size: 48px; margin-bottom: 12px;">🔍</div>
-        <h2 style="font-size: 18px; font-weight: 800; color: #D97706; margin-bottom: 8px;">Low Confidence Diagnosis</h2>
-        <p style="font-size: 14px; color: var(--text); margin-bottom: 16px;">The image is not clear enough for a reliable diagnosis.</p>
-        <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 24px;">Please upload a clear, focused photo of one affected leaf under good lighting.</p>
+        <h2 style="font-size: 18px; font-weight: 800; color: #D97706; margin-bottom: 8px;">${isKn ? 'ಗುರುತಿಸುವಿಕೆ ಖಚಿತವಾಗಿಲ್ಲ' : 'Identification is uncertain'}</h2>
+        <p style="font-size: 14px; color: var(--text); margin-bottom: 16px;">${escapeDiagnosisHtml(message)}</p>
+        <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 24px;">${escapeDiagnosisHtml(nextAction)}</p>
         <button class="btn btn-primary" id="tryAgainBtn" style="width: 100%; padding: 12px;">📷 Upload Clearer Photo</button>
       </div>
     `;
+  }
+
+  function escapeDiagnosisHtml(value) {
+    return String(value || '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
   }
 
   function renderError() {
@@ -98,6 +106,7 @@
     const r = lastReport;
     const isHealthy = r.disease?.toLowerCase().includes('healthy');
     const severityColor = r.severity === 'critical' ? '#EF4444' : r.severity === 'moderate' ? '#F59E0B' : '#10B981';
+    const confidenceLabel = r.confidence_category || (typeof r.confidence === 'number' ? `${Math.round(r.confidence * 100)}%` : '');
 
     return `
       <div class="glass-card" style="padding: 20px; margin-bottom: 16px; border-left: 4px solid ${severityColor};">
@@ -109,7 +118,7 @@
           </div>
           <div style="text-align: right;">
             <span style="background: ${severityColor}22; color: ${severityColor}; font-size: 12px; font-weight: 800; padding: 4px 10px; border-radius: 20px; display: inline-block;">
-              ${(r.confidence * 100).toFixed(0)}% Confidence
+              ${escapeDiagnosisHtml(confidenceLabel)} ${confidenceLabel ? 'Confidence' : ''}
             </span>
           </div>
         </div>
@@ -196,11 +205,15 @@
             ? window.KisanI18n.getCurrentLang() 
             : (window.KisanI18n && typeof window.KisanI18n.getCurrentLanguage === 'function' ? window.KisanI18n.getCurrentLanguage() : 'en');
           const res = await window.KisanAPI.diagnoseCrop(selectedFile, '', lang);
-          if (res.status === 'low_confidence') {
+          if (['low_confidence', 'needs_crop_confirmation', 'not_a_plant'].includes(res.status)) {
+            lastReport = res;
             analysisState = 'low_confidence';
-          } else {
+          } else if (['ok', 'moderate_confidence'].includes(res.status)) {
             lastReport = res;
             analysisState = 'done';
+          } else {
+            lastReport = { ...res, message: res.message || 'The photo could not be assessed safely. No diagnosis was generated.' };
+            analysisState = 'low_confidence';
           }
         } catch (err) {
           analysisState = 'error';

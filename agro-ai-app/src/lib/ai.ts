@@ -19,12 +19,47 @@ export async function agroChat(
   return data.reply as string;
 }
 
-export async function diagnoseLeaf(imageBase64: string, mediaType: string, cropHint: string, language: string) {
-  const { data, error } = await supabase.functions.invoke("diagnose-leaf", {
-    body: { imageBase64, mediaType, cropHint, language }
+export type LeafDiagnosisResult = {
+  status: "ok" | "moderate_confidence" | "not_a_plant" | "needs_crop_confirmation" | "low_confidence";
+  crop?: string | null;
+  disease?: string;
+  scientific_name?: string | null;
+  severity?: string;
+  confidence_category?: string;
+  message?: string;
+  next_action?: string;
+  evidence?: string[];
+  alternatives?: Array<{ name: string; why?: string }>;
+  organic_treatment?: string[];
+  prevention?: string[];
+  plant_identification?: { identification_confidence?: string; crop?: string | null; farmer_hint?: string | null };
+  report?: string;
+};
+
+export async function diagnoseLeaf(imageBase64: string, mediaType: string, cropHint: string, language: string): Promise<LeafDiagnosisResult> {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session?.access_token) throw new Error("Sign in to analyze a plant photo.");
+
+  const bytes = Uint8Array.from(atob(imageBase64), (char) => char.charCodeAt(0));
+  const form = new FormData();
+  form.append("image", new Blob([bytes], { type: mediaType || "image/jpeg" }), "plant-photo");
+  if (cropHint) form.append("crop", cropHint);
+  const languageCode = language.toLowerCase().startsWith("kn") ? "kn" : language.toLowerCase().startsWith("hi") ? "hi" : "en";
+  form.append("language", languageCode);
+
+  const apiBase = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || "https://www.agroai.live").replace(/\/+$/, "");
+  const response = await fetch(`${apiBase}/api/diagnosis/analyze`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${session.access_token}` },
+    body: form,
+    cache: "no-store",
   });
-  if (error) throw error;
-  return data as { severity: string; report: string };
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const message = data?.detail?.error?.message || data?.detail?.message || "Diagnosis service is unavailable. Please retry.";
+    throw new Error(message);
+  }
+  return data as LeafDiagnosisResult;
 }
 
 export async function mandiPrice(crop: string, state: string, language: string) {
