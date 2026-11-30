@@ -208,6 +208,18 @@ async def test_db_deps(db: Session = Depends(get_db)):
     import traceback
     results = {}
     try:
+        from ..database.connection import engine
+        from ..database.models import User, DiagnosisReport, UserSubscription, KnowledgeSource
+        KnowledgeSource.__table__.create(bind=engine, checkfirst=True)
+        results["created_knowledge_sources_table"] = True
+    except Exception as ce:
+        results["created_knowledge_sources_table"] = str(ce)
+        try:
+            db.rollback()
+        except Exception:
+            pass
+
+    try:
         from ..database.models import User, DiagnosisReport, UserSubscription, KnowledgeSource
         results["user_count"] = db.query(User).count()
         results["report_count"] = db.query(DiagnosisReport).count()
@@ -215,6 +227,10 @@ async def test_db_deps(db: Session = Depends(get_db)):
         results["kb_count"] = db.query(KnowledgeSource).count()
         results["status"] = "ok"
     except Exception as e:
+        try:
+            db.rollback()
+        except Exception:
+            pass
         results["status"] = "error"
         results["error"] = str(e)
         results["traceback"] = traceback.format_exc()
@@ -371,6 +387,10 @@ async def analyze_diagnosis(
                     for k in kb_rows
                 ]
         except Exception:
+            try:
+                db.rollback()
+            except Exception:
+                pass
             approved_sources = []
         if approved_sources:
             res = {**res, "sources": approved_sources, "knowledge_base_verified": True}
