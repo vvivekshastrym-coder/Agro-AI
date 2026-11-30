@@ -350,3 +350,49 @@ def test_crop_confirmed_override_attaches_approved_kb_sources_and_non_diag_prese
         db.commit()
         db.close()
 
+
+def test_tomato_and_unvalidated_crops_diagnosed_with_general_vision():
+    """Verify Tomato (outside 5-crop Kaggle dataset) is diagnosed via general vision without 'not validated' error."""
+    import random
+    uid, hdr = _farmer_headers()
+
+    # Create a realistic leaf photo with vegetation and necrotic spot
+    im = Image.new("RGB", (400, 400), (60, 140, 50))
+    draw = ImageDraw.Draw(im)
+    r_gen = random.Random(42)
+    for y in range(0, 400, 2):
+        for x in range(0, 400, 2):
+            noise = r_gen.randint(-28, 28)
+            g = max(0, min(255, 140 + noise))
+            r_c = max(0, min(255, 60 + noise // 2))
+            b_c = max(0, min(255, 50 + noise // 2))
+            draw.rectangle([(x, y), (x + 1, y + 1)], fill=(r_c, g, b_c))
+    # Add concentric necrotic lesion with chlorotic halo
+    draw.ellipse([(140, 140), (260, 260)], fill=(195, 175, 45))
+    draw.ellipse([(160, 160), (240, 240)], fill=(115, 65, 30))
+    draw.ellipse([(180, 180), (220, 220)], fill=(65, 35, 20))
+
+    buf = io.BytesIO()
+    im.save(buf, format="JPEG", quality=90)
+    leaf_bytes = buf.getvalue()
+
+    r = client.post(
+        "/api/diagnosis/analyze",
+        data={"crop": "Tomato"},
+        files={"image": ("tomato_leaf.jpg", leaf_bytes, "image/jpeg")},
+        headers=hdr,
+    )
+    assert r.status_code == 200
+    res = r.json()
+    assert res["status"] in ("ok", "moderate_confidence")
+    assert res["crop"] == "Tomato"
+    assert "Early Blight" in res["disease"] or "Blight" in res["disease"]
+    assert res["evidence_decision_case"] == "CASE_C_NO_DATASET_MATCH"
+    assert res["evidence_status_label"] in ("Probable", "Possible")
+    assert "General Model" in res["model_findings"]["model_used"] or "General Vision" in res["model_findings"]["model_used"]
+    assert len(res["organic_treatment"]) > 0
+    assert res["chemical_treatment"] == []
+    assert res["quota"]["daily_limit"] == 10
+    assert res["quota"]["successful_diagnoses_used"] == 1
+    assert res["quota"]["remaining_diagnoses"] == 9
+
