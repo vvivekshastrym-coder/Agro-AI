@@ -33,16 +33,18 @@ if _ACTIVE_DB_URL.startswith("sqlite") and not os.getenv("VERCEL"):
     try:
         from .database import models  # noqa: F401
         Base.metadata.create_all(bind=engine)
-        from .database.schema_sync import sync_missing_columns
-        sync_missing_columns(engine, Base.metadata)
+        if not os.getenv("VERCEL"):
+            from .database.schema_sync import sync_missing_columns
+            sync_missing_columns(engine, Base.metadata)
     except Exception as _e:  # never block startup on transient DB/schema-sync issues
         logger.error("Schema sync failed: %s", _e)
 elif _ACTIVE_DB_URL.startswith("sqlite"):
     try:
         from .database import models  # noqa: F401
         Base.metadata.create_all(bind=engine)
-        from .database.schema_sync import sync_missing_columns
-        sync_missing_columns(engine, Base.metadata)
+        if not os.getenv("VERCEL"):
+            from .database.schema_sync import sync_missing_columns
+            sync_missing_columns(engine, Base.metadata)
     except Exception:
         pass
 else:
@@ -54,8 +56,9 @@ else:
         apply_diagnosis_quota_migration(engine)
         from .database.inputs_catalog_migration import apply_inputs_catalog_migration
         apply_inputs_catalog_migration(engine)
-        from .database.schema_sync import sync_missing_columns
-        sync_missing_columns(engine, Base.metadata)
+        if not os.getenv("VERCEL"):
+            from .database.schema_sync import sync_missing_columns
+            sync_missing_columns(engine, Base.metadata)
     except Exception as _pg_err:
         logger.warning("PostgreSQL schema initialization notice: %s", _pg_err)
 
