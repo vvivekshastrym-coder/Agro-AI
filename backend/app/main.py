@@ -83,6 +83,21 @@ async def handle_sqlalchemy_error(request: Request, exc: SQLAlchemyError):
         }}}
     )
 
+@app.exception_handler(Exception)
+async def handle_unexpected_exception(request: Request, exc: Exception):
+    import traceback
+    tb = traceback.format_exc()
+    logger.error("Unhandled server exception: %s\n%s", exc, tb)
+    return JSONResponse(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        content={"detail": {"error": {
+            "code": "INTERNAL_SERVER_ERROR",
+            "category": "INTERNAL_SERVER_ERROR",
+            "message": "An unexpected server error occurred during processing.",
+            "retryable": True
+        }}}
+    )
+
 # ─── Middleware ───────────────────────────────────────────────
 _default_origins = (
     "https://agroai.live,https://www.agroai.live,"
