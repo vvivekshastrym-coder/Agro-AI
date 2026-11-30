@@ -62,3 +62,6 @@ releases/
 # Local evaluation datasets and machine-specific manifests
 backend/evals/diagnosis/*_manifest.json
 backend/evals/diagnosis/benchmark_results.json
+
+# Private local document storage (dev/test only; production uses the private Supabase bucket)
+private_uploads/

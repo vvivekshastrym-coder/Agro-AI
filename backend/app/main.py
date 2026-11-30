@@ -174,7 +174,8 @@ async def add_security_headers(request: Request, call_next):
     response.headers['Permissions-Policy'] = 'camera=(self), microphone=(self), geolocation=(self)'
     response.headers['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains'
     response.headers['Cross-Origin-Opener-Policy'] = 'same-origin-allow-popups'
-    response.headers['Content-Security-Policy'] = "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://apis.google.com https://accounts.google.com https://www.gstatic.com https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://checkout.razorpay.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com https://accounts.google.com; font-src 'self' https://fonts.gstatic.com https://cdnjs.cloudflare.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://*.supabase.co https://*.googleapis.com https://accounts.google.com https://www.gstatic.com https://agroai.live https://www.agroai.live https://api.open-meteo.com https://nominatim.openstreetmap.org; frame-src 'self' https://accounts.google.com https://gen-lang-client-0224945015.firebaseapp.com https://api.razorpay.com https://checkout.razorpay.com; frame-ancestors 'none'; object-src 'none'; base-uri 'self';"
+    # setdefault: routes may set a STRICTER policy (e.g. sandboxed private documents)
+    response.headers.setdefault('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://apis.google.com https://accounts.google.com https://www.gstatic.com https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://checkout.razorpay.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com https://accounts.google.com; font-src 'self' https://fonts.gstatic.com https://cdnjs.cloudflare.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://*.supabase.co https://*.googleapis.com https://accounts.google.com https://www.gstatic.com https://agroai.live https://www.agroai.live https://api.open-meteo.com https://nominatim.openstreetmap.org; frame-src 'self' https://accounts.google.com https://gen-lang-client-0224945015.firebaseapp.com https://api.razorpay.com https://checkout.razorpay.com; frame-ancestors 'none'; object-src 'none'; base-uri 'self';")
     if norm_path.startswith('/api/admin') or norm_path == '/admin' or norm_path.startswith('/admin/'):
         response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, private, max-age=0'
         response.headers['Pragma'] = 'no-cache'
@@ -291,6 +292,10 @@ app.include_router(markets_router,     prefix='/api/markets',     tags=['Real-Ti
 app.include_router(weather.router,     prefix='/api/weather',     tags=['Weather'])
 app.include_router(agri.router,        prefix='/api/agri',        tags=['Agriculture'])
 app.include_router(satellite.router,   prefix='/api/satellite',   tags=['Satellite'])
+from .routers import drivers as drivers_router, admin_drivers as admin_drivers_router
+app.include_router(admin_drivers_router.router, prefix='/api/admin/drivers', tags=['Driver Network Admin'])  # before admin.router
+app.include_router(admin_drivers_router.internal_router, prefix='/api/internal/drivers', tags=['Driver Network Jobs'])
+app.include_router(drivers_router.router, prefix='/api/drivers', tags=['Driver Network'])
 app.include_router(admin.router,       prefix='/api/admin',       tags=['Admin Console'])
 app.include_router(plans.router,       prefix='/api/plans',       tags=['Subscription Plans'])
 app.include_router(payments.router,    prefix='/api/payments',    tags=['Payments'])
@@ -600,6 +605,16 @@ async def serve_guide_article(slug: str):
     if html_body:
         return HTMLResponse(content=html_body)
     raise HTTPException(status_code=404, detail="Guide not found")
+
+
+@app.get("/drive", include_in_schema=False)
+@app.get("/drive/{sub_path:path}", include_in_schema=False)
+async def serve_driver_network_page(sub_path: str = ""):
+    """Drive with Agro AI: landing, registration wizard and status page (one static page)."""
+    for candidate in (os.path.join(project_root, "public", "drive.html"), os.path.join(project_root, "drive.html")):
+        if os.path.isfile(candidate):
+            return FileResponse(candidate, headers={"Cache-Control": "no-store"})
+    raise HTTPException(status_code=404, detail="Page not found")
 
 
 @app.get("/delete-account", include_in_schema=False)

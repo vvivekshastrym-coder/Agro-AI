@@ -1877,8 +1877,199 @@ class ContactSubmission(Base):
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 
 
+# ─── Driver Partner Network (Phase 1: registration & verification) ─────────────
+# Mirrors supabase/migrations/0011_driver_network.sql. Statuses are validated in code
+# and by CHECK constraints in Postgres. List-valued columns use JSON (jsonb in Postgres).
+
+DRIVER_PROFILE_STATUSES = ("draft", "submitted", "under_review", "needs_info", "approved", "rejected", "suspended")
+DRIVER_ITEM_STATUSES = ("pending", "approved", "rejected")
 
 
+class DriverProfile(Base):
+    __tablename__ = 'driver_profiles'
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id = Column(String, ForeignKey('users.id', ondelete='CASCADE'), nullable=False, unique=True, index=True)
+    full_name = Column(String(120), nullable=True)
+    phone = Column(String(15), nullable=True, index=True)          # E.164 +91XXXXXXXXXX
+    phone_verified = Column(Boolean, default=False, nullable=False)
+    alt_phone = Column(String(15), nullable=True)
+    date_of_birth = Column(DateTime(timezone=False), nullable=True)
+    gender = Column(String(20), nullable=True)
+    photo_document_id = Column(String, nullable=True)
+    address_line = Column(String(300), nullable=True)
+    village_or_area = Column(String(120), nullable=True)
+    district = Column(String(80), nullable=True, index=True)
+    state = Column(String(80), nullable=True)
+    pincode = Column(String(6), nullable=True, index=True)
+    languages = Column(JSON, default=list)
+    experience_years = Column(Integer, nullable=True)
+    aadhaar_last4 = Column(String(4), nullable=True)                # optional; full Aadhaar is never stored
+    licence_number = Column(String(30), nullable=True, index=True)  # normalised, no spaces
+    licence_class = Column(JSON, default=list)                      # ["LMV","HMV","MCWG","TRANS"]
+    licence_expiry = Column(DateTime(timezone=False), nullable=True)
+    status = Column(String(20), default='draft', nullable=False, index=True)
+    status_reason = Column(Text, nullable=True)                     # shown to driver
+    internal_notes = Column(JSON, default=list)                     # admin only, never returned to driver
+    risk_flags = Column(JSON, default=list)                         # admin only (duplicates etc.)
+    submitted_at = Column(DateTime(timezone=True), nullable=True)
+    reviewed_at = Column(DateTime(timezone=True), nullable=True)
+    reviewed_by = Column(String, nullable=True)
+    terms_accepted_at = Column(DateTime(timezone=True), nullable=True)
+    consent_version = Column(String(20), nullable=True)
+    background_check_consent = Column(Boolean, default=False, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
 
+class DriverVehicle(Base):
+    __tablename__ = 'driver_vehicles'
 
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    driver_id = Column(String, ForeignKey('driver_profiles.id', ondelete='CASCADE'), nullable=False, index=True)
+    vehicle_type = Column(String(40), nullable=False, index=True)
+    registration_number = Column(String(12), nullable=False, index=True)  # normalised e.g. KA01AB1234; duplicates are flagged, not blocked
+    make_model = Column(String(80), nullable=True)
+    year = Column(Integer, nullable=True)
+    capacity_kg = Column(Integer, nullable=True)
+    body_type = Column(String(20), nullable=True)                   # open | closed | refrigerated | tipper
+    has_refrigeration = Column(Boolean, default=False, nullable=False)
+    insurance_expiry = Column(DateTime(timezone=False), nullable=True)
+    fitness_expiry = Column(DateTime(timezone=False), nullable=True)
+    permit_expiry = Column(DateTime(timezone=False), nullable=True)
+    status = Column(String(20), default='pending', nullable=False)
+    status_reason = Column(Text, nullable=True)
+    reviewed_by = Column(String, nullable=True)
+    reviewed_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class DriverKycDocument(Base):
+    """One uploaded file. Vehicle documents carry vehicle_id. Files live in a PRIVATE store;
+    storage_key is never a public URL."""
+    __tablename__ = 'driver_kyc_documents'
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    driver_id = Column(String, ForeignKey('driver_profiles.id', ondelete='CASCADE'), nullable=False, index=True)
+    vehicle_id = Column(String, ForeignKey('driver_vehicles.id', ondelete='CASCADE'), nullable=True, index=True)
+    doc_type = Column(String(30), nullable=False, index=True)
+    side = Column(String(10), nullable=True)                        # front | back | side
+    masked_number = Column(String(30), nullable=True)               # e.g. XXXXXXXX1234, never a full Aadhaar
+    storage_key = Column(String(300), nullable=False)
+    content_type = Column(String(40), nullable=False)
+    size_bytes = Column(Integer, nullable=False)
+    expiry_date = Column(DateTime(timezone=False), nullable=True)
+    status = Column(String(20), default='pending', nullable=False)
+    verified_by = Column(String, nullable=True)
+    verified_at = Column(DateTime(timezone=True), nullable=True)
+    rejection_reason = Column(Text, nullable=True)
+    expiry_notified_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class DriverBankDetail(Base):
+    """Phase 1 stores NO full account number (decision 2026-11-30): last 4 + IFSC or UPI only."""
+    __tablename__ = 'driver_bank_details'
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    driver_id = Column(String, ForeignKey('driver_profiles.id', ondelete='CASCADE'), nullable=False, unique=True)
+    account_holder_name = Column(String(120), nullable=True)
+    upi_id = Column(String(80), nullable=True)
+    ifsc = Column(String(11), nullable=True)
+    account_last4 = Column(String(4), nullable=True)
+    verified = Column(Boolean, default=False, nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class DriverServiceArea(Base):
+    __tablename__ = 'driver_service_areas'
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    driver_id = Column(String, ForeignKey('driver_profiles.id', ondelete='CASCADE'), nullable=False, index=True)
+    state = Column(String(80), nullable=False)
+    district = Column(String(80), nullable=False, index=True)
+    pincodes = Column(JSON, default=list)
+    accepts_intercity = Column(Boolean, default=False, nullable=False)
+    max_km_per_trip = Column(Integer, nullable=True)
+
+
+class DriverGoodsType(Base):
+    __tablename__ = 'driver_goods_types'
+    __table_args__ = (UniqueConstraint('driver_id', 'goods_type', name='uq_driver_goods_type'),)
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    driver_id = Column(String, ForeignKey('driver_profiles.id', ondelete='CASCADE'), nullable=False, index=True)
+    goods_type = Column(String(30), nullable=False)
+
+
+class DriverAvailability(Base):
+    """Phase 2 placeholder: only approved drivers may ever be set online."""
+    __tablename__ = 'driver_availability'
+
+    driver_id = Column(String, ForeignKey('driver_profiles.id', ondelete='CASCADE'), primary_key=True)
+    is_online = Column(Boolean, default=False, nullable=False)
+    last_seen_at = Column(DateTime(timezone=True), nullable=True)
+    last_lat = Column(Float, nullable=True)
+    last_lng = Column(Float, nullable=True)
+
+
+class DriverNotification(Base):
+    """In-app notifications for drivers (status changes, expiry reminders)."""
+    __tablename__ = 'driver_notifications'
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id = Column(String, ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    kind = Column(String(40), nullable=False)
+    title = Column(String(150), nullable=False)
+    body = Column(Text, nullable=True)
+    read_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class LogisticsWaitlist(Base):
+    __tablename__ = 'logistics_waitlist'
+    __table_args__ = (UniqueConstraint('phone', 'wants', name='uq_waitlist_phone_wants'),)
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id = Column(String, ForeignKey('users.id', ondelete='SET NULL'), nullable=True, index=True)
+    name = Column(String(120), nullable=True)
+    phone = Column(String(15), nullable=False)
+    district = Column(String(80), nullable=True)
+    state = Column(String(80), nullable=True)
+    wants = Column(String(20), nullable=False)                      # driver | farmer_booking
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class DriverSubmissionAttempt(Base):
+    """Durable per-user counter for the 5-submissions-per-day limit (serverless-safe)."""
+    __tablename__ = 'driver_submission_attempts'
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id = Column(String, ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), index=True)
+
+
+class DriverVehicleType(Base):
+    """Admin-editable lookup of vehicle types (seeded by migration 0011 / on first use)."""
+    __tablename__ = 'driver_vehicle_types'
+
+    key = Column(String(40), primary_key=True)
+    label = Column(String(80), nullable=False)
+    requires_fitness = Column(Boolean, default=True, nullable=False)
+    requires_permit = Column(Boolean, default=True, nullable=False)
+    sort_order = Column(Integer, default=100, nullable=False)
+    is_active = Column(Boolean, default=True, nullable=False)
+
+
+class UserRoleGrant(Base):
+    """Server-granted roles (farmer, driver, admin, support). Never writable from client code;
+    SQL has_role(uid, role) reads this table. A user may hold several roles (farmer + driver)."""
+    __tablename__ = 'user_roles'
+    __table_args__ = (UniqueConstraint('user_id', 'role', name='uq_user_roles_user_role'),)
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id = Column(String, ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    role = Column(String(20), nullable=False)
+    granted_by = Column(String, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
