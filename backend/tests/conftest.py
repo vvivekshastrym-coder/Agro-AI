@@ -22,3 +22,18 @@ def _init_with_app_header(self, *a, **kw):
     _orig_init(self, *a, **kw)
     self.headers.setdefault("X-Agro-Client", "app")
 _TC.__init__ = _init_with_app_header
+
+
+import pytest as _pytest
+
+
+@_pytest.fixture(autouse=True)
+def _reset_in_memory_rate_limits():
+    """In-memory lockout/rate-limit counters are per process; reset them so one test's
+    deliberate failed logins cannot lock out unrelated tests."""
+    from app.routers import admin as _admin, auth as _auth
+    _admin._ADMIN_LOGIN_FAILURES.clear()
+    _auth._OTP_IP_SENDS.clear()
+    yield
+    _admin._ADMIN_LOGIN_FAILURES.clear()
+    _auth._OTP_IP_SENDS.clear()
