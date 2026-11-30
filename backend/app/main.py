@@ -114,17 +114,24 @@ async def handle_unexpected_exception(request: Request, exc: Exception):
 _default_origins = (
     "https://agroai.live,https://www.agroai.live,"
     "https://gen-lang-client-0224945015.web.app,https://gen-lang-client-0224945015.firebaseapp.com,"
-    "http://localhost:8000,http://127.0.0.1:8000,http://localhost:8080,http://127.0.0.1:8080,"
-    "http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,http://127.0.0.1:5173,"
-    "http://localhost:5500,http://127.0.0.1:5500,capacitor://localhost,ionic://localhost,https://localhost"
+    # Capacitor Android/iOS WebView origins
+    "capacitor://localhost,ionic://localhost,https://localhost"
 )
+if not _is_prod:
+    _default_origins += (
+        ",http://localhost:8000,http://127.0.0.1:8000,http://localhost:8080,http://127.0.0.1:8080,"
+        "http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,http://127.0.0.1:5173,"
+        "http://localhost:5500,http://127.0.0.1:5500"
+    )
 _allowed_raw = os.getenv("ALLOWED_ORIGINS", _default_origins)
 ALLOWED_ORIGINS = [orig.strip() for orig in _allowed_raw.split(",") if orig.strip()]
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
-    allow_origin_regex=r"^https://([a-zA-Z0-9-]+\.)?(agroai\.live|web\.app|firebaseapp\.com|vercel\.app)$",
+    # Only our own subdomains. Shared hosting suffixes (*.vercel.app, *.web.app, *.firebaseapp.com)
+    # are NOT trusted: anyone can deploy there. Vercel previews call the API same-origin.
+    allow_origin_regex=r"^https://([a-z0-9-]+\.)?agroai\.live$",
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["*"],

@@ -113,10 +113,11 @@ def verify_supabase_token(token: str) -> dict:
             )
             aud_val = claims.get("aud", "")
             aud_str = aud_val[0] if isinstance(aud_val, list) and aud_val else str(aud_val)
+            # Only OAuth clients owned by Agro AI. Never accept tokens minted for arbitrary
+            # third-party Google clients (token replay / confused-deputy).
             is_valid_client = (
                 (aud_str in ALLOWED_GOOGLE_CLIENT_IDS) or
-                (aud_str.startswith("390368260977-") and aud_str.endswith(".apps.googleusercontent.com")) or
-                (not ALLOWED_GOOGLE_CLIENT_IDS and aud_str.endswith(".apps.googleusercontent.com"))
+                (aud_str.startswith("390368260977-") and aud_str.endswith(".apps.googleusercontent.com"))
             )
             if not is_valid_client:
                 raise _unauthorized("INVALID_TOKEN", "Invalid Google token audience.")
@@ -197,6 +198,26 @@ def verify_supabase_token(token: str) -> dict:
     return claims
 
 
+_THIRD_PARTY_ISSUERS = ("https://accounts.google.com", "accounts.google.com", "https://securetoken.google.com/")
+
+
+def _email_is_verified(claims: dict) -> bool:
+    """Whether the token's email may be trusted to find/link an existing account.
+
+    Google/Firebase tokens must carry email_verified=true (Firebase permits unverified
+    email/password sign-ups). Tokens from our own Supabase project and server-minted
+    `agro-ai-local` tokens are trusted: Supabase issues sessions only for confirmed
+    emails when "Confirm email" is enabled (see SECURITY_REPORT.md manual steps)."""
+    iss = str(claims.get("iss") or "")
+    if not iss.startswith(_THIRD_PARTY_ISSUERS):
+        return True
+    meta = claims.get("user_metadata") or {}
+    for v in (claims.get("email_verified"), meta.get("email_verified")):
+        if v is True or (isinstance(v, str) and v.lower() == "true"):
+            return True
+    return False
+
+
 async def get_current_user(
     request: Request,
     authorization: Optional[str] = Header(None),
@@ -211,6 +232,10 @@ async def get_current_user(
     meta = claims.get("user_metadata") or {}
     email = claims.get("email") or None
     phone = claims.get("phone") or None
+    if email and not _email_is_verified(claims):
+        # SECURITY: an unverified email must never be used to find/link an existing account,
+        # otherwise anyone could sign up elsewhere with a victim's address and take it over.
+        email = None
 
     if user is None and email:
         user = db.query(User).filter(User.email == email).first()
