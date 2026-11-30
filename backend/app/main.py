@@ -47,14 +47,17 @@ elif _ACTIVE_DB_URL.startswith("sqlite"):
         pass
 else:
     logger.info("Production backend initialized on %s with managed PostgreSQL.", _deployment_environment or "production")
-    if _is_production_env:
+    try:
         from .database.drone_migration import apply_drone_migration
-        if apply_drone_migration(engine):
-            logger.info("Drone Services database migration applied.")
+        apply_drone_migration(engine)
         from .database.diagnosis_quota_migration import apply_diagnosis_quota_migration
         apply_diagnosis_quota_migration(engine)
         from .database.inputs_catalog_migration import apply_inputs_catalog_migration
         apply_inputs_catalog_migration(engine)
+        from .database.schema_sync import sync_missing_columns
+        sync_missing_columns(engine, Base.metadata)
+    except Exception as _pg_err:
+        logger.warning("PostgreSQL schema initialization notice: %s", _pg_err)
 
 # ─── Rate Limiter ─────────────────────────────────────────────
 limiter = Limiter(key_func=get_remote_address)

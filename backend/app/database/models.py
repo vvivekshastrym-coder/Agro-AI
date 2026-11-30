@@ -475,6 +475,127 @@ class FareCalculation(Base):
     calculated_at = Column(DateTime(timezone=True), server_default=func.now())
 
 
+class LogisticsPartnerApplication(Base):
+    """Driver, transport company, and farmer logistics registration applications."""
+    __tablename__ = 'logistics_partner_applications'
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    application_id = Column(String(50), unique=True, index=True, nullable=False)
+    partner_type = Column(String(20), nullable=False, index=True)  # 'individual' | 'company' | 'farmer'
+    user_id = Column(String, ForeignKey('users.id', ondelete='SET NULL'), nullable=True, index=True)
+    status = Column(String(30), default='pending', nullable=False, index=True)  # pending | under_review | documents_required | approved | rejected | suspended
+    rejection_reason = Column(Text, nullable=True)
+    admin_notes = Column(Text, nullable=True)
+    reviewed_by = Column(String, ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+    reviewed_at = Column(DateTime(timezone=True), nullable=True)
+
+    # Common identity
+    full_name = Column(String(150), nullable=True, index=True)
+    mobile_number = Column(String(20), nullable=False, index=True)
+    email = Column(String(150), nullable=True)
+    state = Column(String(50), nullable=True, default='Karnataka', index=True)
+    district = Column(String(80), nullable=True, index=True)
+    taluk = Column(String(80), nullable=True)
+    village = Column(String(100), nullable=True)
+    pincode = Column(String(10), nullable=True)
+
+    # Specific payload blocks
+    personal_data = Column(JSON, default=dict)
+    company_data = Column(JSON, default=dict)
+    vehicles_data = Column(JSON, default=list)
+    documents_data = Column(JSON, default=dict)
+    service_areas_data = Column(JSON, default=dict)
+    bank_data = Column(JSON, default=dict)
+    farmer_data = Column(JSON, default=dict)
+    declaration_accepted = Column(Boolean, default=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), index=True)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class TransportCompany(Base):
+    """Registered transport companies, fleet operators, and logistics businesses."""
+    __tablename__ = 'transport_companies'
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    application_id = Column(String(50), nullable=True, index=True)
+    company_name = Column(String(150), nullable=False, index=True)
+    business_type = Column(String(50), nullable=False)
+    owner_name = Column(String(100), nullable=False)
+    mobile = Column(String(20), nullable=False, index=True)
+    email = Column(String(150), nullable=True)
+    gstin = Column(String(30), nullable=True)
+    pan = Column(String(20), nullable=True)
+    state = Column(String(50), nullable=False, default='Karnataka')
+    district = Column(String(80), nullable=False, index=True)
+    address = Column(Text, nullable=True)
+    pincode = Column(String(10), nullable=True)
+    verification_status = Column(String(30), default='pending', index=True)
+    fleet_count = Column(Integer, default=0)
+    driver_count = Column(Integer, default=0)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    fleet_vehicles = relationship('CompanyFleetVehicle', back_populates='company', cascade='all, delete-orphan')
+    company_drivers = relationship('CompanyDriver', back_populates='company', cascade='all, delete-orphan')
+
+
+class CompanyFleetVehicle(Base):
+    """Fleet vehicles registered under a transport company."""
+    __tablename__ = 'company_fleet_vehicles'
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    company_id = Column(String, ForeignKey('transport_companies.id', ondelete='CASCADE'), index=True)
+    registration_number = Column(String(30), unique=True, index=True, nullable=False)
+    vehicle_type = Column(String(50), nullable=False)
+    brand = Column(String(50), nullable=True)
+    model = Column(String(50), nullable=True)
+    capacity_tons = Column(Float, nullable=False, default=1.0)
+    fuel_type = Column(String(20), default='Diesel')
+    rc_document_url = Column(String(500), nullable=True)
+    insurance_document_url = Column(String(500), nullable=True)
+    fitness_document_url = Column(String(500), nullable=True)
+    permit_document_url = Column(String(500), nullable=True)
+    photos = Column(JSON, default=list)
+    verification_status = Column(String(30), default='pending', index=True)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    company = relationship('TransportCompany', back_populates='fleet_vehicles')
+
+
+class CompanyDriver(Base):
+    """Drivers registered under a transport company fleet."""
+    __tablename__ = 'company_drivers'
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    company_id = Column(String, ForeignKey('transport_companies.id', ondelete='CASCADE'), index=True)
+    full_name = Column(String(100), nullable=False)
+    mobile = Column(String(20), nullable=False, index=True)
+    driving_licence_number = Column(String(50), nullable=False)
+    licence_expiry = Column(DateTime(timezone=True), nullable=True)
+    dl_document_url = Column(String(500), nullable=True)
+    assigned_vehicle_reg = Column(String(30), nullable=True)
+    verification_status = Column(String(30), default='pending', index=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    company = relationship('TransportCompany', back_populates='company_drivers')
+
+
+class LogisticsAdminAction(Base):
+    """Audit log of administrative decisions made on logistics partner registrations."""
+    __tablename__ = 'logistics_admin_actions'
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    admin_id = Column(String, nullable=False, index=True)
+    application_id = Column(String(50), nullable=False, index=True)
+    action = Column(String(50), nullable=False)  # approve | reject | request_docs | suspend | restore
+    from_status = Column(String(30), nullable=True)
+    to_status = Column(String(30), nullable=False)
+    reason = Column(Text, nullable=True)
+    details = Column(JSON, default=dict)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
 class MarketplaceSeller(Base):
     """Verified input marketplace sellers."""
     __tablename__ = 'marketplace_sellers'
