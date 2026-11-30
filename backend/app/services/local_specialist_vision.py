@@ -57,8 +57,11 @@ def _model_paths() -> Tuple[Path, Path]:
 
 
 def get_local_specialist_diagnostic_status() -> Dict[str, Any]:
+    import sys
     onnx_p, meta_p = _model_paths()
     diag = {
+        "python_version": sys.version,
+        "sys_path_sample": sys.path[:5],
         "onnx_path": str(onnx_p),
         "onnx_exists": onnx_p.is_file(),
         "meta_path": str(meta_p),
