@@ -70,15 +70,18 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
       if (res.ok) {
         const data = await res.json();
-        // Check Supabase MFA assurance level when a Supabase session is active
+        // Check Supabase MFA assurance level ONLY when a Supabase session is active (not using local backend token)
         let needsMfa = false;
-        try {
-          const { data: aalData } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-          if (aalData && aalData.nextLevel === 'aal2' && aalData.currentLevel !== 'aal2') {
-            needsMfa = true;
+        const isBackendToken = localStorage.getItem('agro_admin_token') === tokenToUse;
+        if (!isBackendToken) {
+          try {
+            const { data: aalData } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+            if (aalData && aalData.nextLevel === 'aal2' && aalData.currentLevel !== 'aal2') {
+              needsMfa = true;
+            }
+          } catch {
+            // Non-Supabase local token path; backend enforces MFA_REQUIRED directly
           }
-        } catch {
-          // Non-Supabase local token path; backend enforces MFA_REQUIRED directly
         }
         const roleVal = (data.role || 'staff') as AdminRole;
         const hLevel: HierarchyLevel =

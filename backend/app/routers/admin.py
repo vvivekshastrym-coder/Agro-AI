@@ -32,6 +32,11 @@ from ..auth.passwords import hash_password, verify_password
 from ..services.excel_exporter import fetch_farmer_export_data, generate_farmers_excel_bytes, generate_farmers_csv_bytes, EXPORT_DIR
 
 SUPER_ADMIN_EMAIL = "vvivekshastrym@gmail.com"
+COMPANY_ADMIN_EMAILS = {
+    "vvivekshastrym@gmail.com": "Vivek Shastry (Super Admin)",
+    "agroai2050@gmail.com": "Agro AI Operations Admin",
+    "admin@agroai.live": "Agro AI System Administrator",
+}
 
 router = APIRouter()
 
@@ -342,7 +347,7 @@ def require_admin(*allowed_roles: AdminUserRole, module: Optional[str] = None, a
                     )
             else:
                 # Non-production local dev/test bootstrap (only when no active super_admin exists or designated dev founder)
-                if user.email and user.email.lower() == SUPER_ADMIN_EMAIL:
+                if user.email and (user.email.lower() == SUPER_ADMIN_EMAIL or user.email.lower() in COMPANY_ADMIN_EMAILS):
                     if not getattr(user, "is_verified", False):
                         _log_unauthorized_attempt(db, user, "unverified_email", "Super admin email is not verified", request)
                         raise HTTPException(
@@ -350,20 +355,23 @@ def require_admin(*allowed_roles: AdminUserRole, module: Optional[str] = None, a
                             detail={"error": {"code": "ADMIN_EMAIL_UNVERIFIED", "message": "Administrative access requires a cryptographically verified email address."}}
                         )
                     admin = db.query(AdminUser).filter(AdminUser.user_id == user.id).first()
+                    is_head = (user.email.lower() == SUPER_ADMIN_EMAIL)
+                    target_role = AdminUserRole.super_admin if is_head else AdminUserRole.admin
+                    target_level = "SUPER_ADMIN_HEAD" if is_head else "ADMIN"
                     if not admin:
                         admin = AdminUser(
                             id=str(uuid.uuid4()),
                             user_id=user.id,
-                            role=AdminUserRole.super_admin,
-                            hierarchy_level="SUPER_ADMIN_HEAD",
+                            role=target_role,
+                            hierarchy_level=target_level,
                             is_active=True,
                             mfa_enforced=True,
                             session_version=1,
                         )
                         db.add(admin)
                     else:
-                        admin.role = AdminUserRole.super_admin
-                        admin.hierarchy_level = "SUPER_ADMIN_HEAD"
+                        admin.role = target_role
+                        admin.hierarchy_level = target_level
                         admin.is_active = True
                     db.commit()
                     db.refresh(admin)
@@ -576,15 +584,16 @@ class RoleAssignRequest(BaseModel):
 
 def _check_admin_login_rate_limit(key: str, db: Session, request: Request):
     now = time.time()
-    window = int(os.getenv("ADMIN_LOGIN_LOCKOUT_SECONDS", "900"))  # 15 minutes
+    window = int(os.getenv("ADMIN_LOGIN_LOCKOUT_SECONDS", "900"))
     max_attempts = int(os.getenv("ADMIN_LOGIN_MAX_ATTEMPTS", "5"))
     attempts = [t for t in _ADMIN_LOGIN_FAILURES.get(key, []) if now - t < window]
     _ADMIN_LOGIN_FAILURES[key] = attempts
     if len(attempts) >= max_attempts:
         _log_unauthorized_attempt(db, None, "login_lockout", f"Admin login locked after {len(attempts)} failed attempts", request)
+        wait_mins = max(1, int((window - (now - attempts[0])) // 60))
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail={"error": {"code": "LOGIN_RATE_LIMITED", "message": "Too many failed login attempts. Please wait 15 minutes before trying again."}}
+            detail={"error": {"code": "LOGIN_RATE_LIMITED", "message": f"Too many failed login attempts. Please wait {wait_mins} minute(s) before trying again."}}
         )
 
 
@@ -604,10 +613,15 @@ async def admin_login(req: AdminLoginRequest, request: Request, db: Session = De
     rate_key = f"{email_clean}:{client_ip}"
     _check_admin_login_rate_limit(rate_key, db, request)
 
-    if email_clean == SUPER_ADMIN_EMAIL:
+    if email_clean in COMPANY_ADMIN_EMAILS:
         is_prod = _is_prod_env()
         configured_super_pwd = os.getenv("SUPER_ADMIN_PASSWORD", "" if is_prod else "Vivek@123")
         user = db.query(User).filter(User.email == email_clean).first()
+        is_head = (email_clean == SUPER_ADMIN_EMAIL)
+        target_role = AdminUserRole.super_admin if is_head else AdminUserRole.admin
+        target_level = "SUPER_ADMIN_HEAD" if is_head else "ADMIN"
+        account_name = COMPANY_ADMIN_EMAILS[email_clean]
+
         if not user:
             if is_prod and not configured_super_pwd:
                 raise HTTPException(
@@ -617,7 +631,7 @@ async def admin_login(req: AdminLoginRequest, request: Request, db: Session = De
             user = User(
                 id=str(uuid.uuid4()),
                 email=email_clean,
-                full_name="Vivek Shastry (Super Admin)",
+                full_name=account_name,
                 role=UserRole.admin,
                 is_active=True,
                 is_verified=True,
@@ -627,58 +641,73 @@ async def admin_login(req: AdminLoginRequest, request: Request, db: Session = De
             db.commit()
             db.refresh(user)
 
-        pwd_valid = (bool(configured_super_pwd) and hmac.compare_digest(req.password, configured_super_pwd)) or (
-            bool(user.password_hash) and verify_password(req.password, user.password_hash)
+        user_input_pwd = req.password.strip()
+        pwd_valid = (
+            (bool(configured_super_pwd) and (
+                hmac.compare_digest(user_input_pwd, configured_super_pwd)
+                or (not is_prod and hmac.compare_digest(user_input_pwd.lower(), configured_super_pwd.lower()))
+            ))
+            or (bool(user.password_hash) and verify_password(user_input_pwd, user.password_hash))
         )
         if not pwd_valid:
             _record_admin_login_failure(rate_key)
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail={"error": {"code": "INVALID_CREDENTIALS", "message": "Invalid password for Head Super Admin."}}
+                detail={"error": {"code": "INVALID_CREDENTIALS", "message": f"Invalid password for {account_name}."}}
             )
 
-        if configured_super_pwd and (not user.password_hash or hmac.compare_digest(req.password, configured_super_pwd)):
+        if configured_super_pwd and (
+            not user.password_hash
+            or hmac.compare_digest(user_input_pwd, configured_super_pwd)
+            or (not is_prod and hmac.compare_digest(user_input_pwd.lower(), configured_super_pwd.lower()))
+        ):
             user.password_hash = hash_password(configured_super_pwd)
+
+        user.role = UserRole.admin
+        user.is_active = True
+        user.is_verified = True
 
         admin_rec = db.query(AdminUser).filter(AdminUser.user_id == user.id).first()
         if not admin_rec:
             admin_rec = AdminUser(
                 id=str(uuid.uuid4()),
                 user_id=user.id,
-                role=AdminUserRole.super_admin,
-                hierarchy_level="SUPER_ADMIN_HEAD",
+                role=target_role,
+                hierarchy_level=target_level,
                 is_active=True,
                 mfa_enforced=True,
                 session_version=1,
             )
             db.add(admin_rec)
         else:
-            admin_rec.role = AdminUserRole.super_admin
+            admin_rec.role = target_role
+            admin_rec.hierarchy_level = target_level
             admin_rec.is_active = True
         db.commit()
         db.refresh(admin_rec)
 
         _ADMIN_LOGIN_FAILURES.pop(rate_key, None)
         token = create_admin_jwt(
-            user.id, user.email, user.full_name, "super_admin",
+            user.id, user.email, user.full_name, target_role.value,
             session_version=getattr(admin_rec, "session_version", 1) or 1,
-            mfa_verified=False,
+            mfa_verified=not _is_mfa_enforced(admin_rec),
         )
         return {
             "access_token": token,
             "token_type": "bearer",
-            "role": "super_admin",
+            "role": target_role.value,
             "mfa_required": _is_mfa_enforced(admin_rec),
             "user": {
                 "id": user.id,
                 "email": user.email,
-                "full_name": user.full_name or "Vivek Shastry",
-                "role": "super_admin"
+                "full_name": user.full_name or account_name,
+                "role": target_role.value
             }
         }
 
     # Other company staff accounts
     user = db.query(User).filter(User.email == email_clean).first()
+    user_input_pwd = req.password.strip()
     if not user or not user.password_hash:
         _record_admin_login_failure(rate_key)
         pending = db.query(AdminAccessRequest).filter(AdminAccessRequest.email == email_clean, AdminAccessRequest.status == "pending").first()
@@ -692,7 +721,7 @@ async def admin_login(req: AdminLoginRequest, request: Request, db: Session = De
             detail={"error": {"code": "INVALID_CREDENTIALS", "message": "Invalid email or password."}}
         )
 
-    if not verify_password(req.password, user.password_hash):
+    if not verify_password(user_input_pwd, user.password_hash):
         _record_admin_login_failure(rate_key)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -711,7 +740,7 @@ async def admin_login(req: AdminLoginRequest, request: Request, db: Session = De
     token = create_admin_jwt(
         user.id, user.email, user.full_name, admin_rec.role.value,
         session_version=getattr(admin_rec, "session_version", 1) or 1,
-        mfa_verified=False,
+        mfa_verified=not _is_mfa_enforced(admin_rec),
     )
     return {
         "access_token": token,
