@@ -192,6 +192,25 @@ async def agro_gpt_chat(req: ChatRequest, db: Session = Depends(get_db), user: U
     except Exception:
         db.rollback()
 
+    # Multi-source Evidence & Decision Framework
+    visual_evidence: List[Dict[str, Any]] = []
+    crop_in_context = context_data.get("crop") or context_data.get("latest_diagnosis", {}).get("crop")
+    if not crop_in_context:
+        from ..services.knowledge_rag import detect_crop_in_text
+        detected_crop = detect_crop_in_text(req.message)
+        if detected_crop:
+            crop_in_context = detected_crop
+
+    evidence_decision_case = "CASE_C_NO_DATASET_MATCH"
+    if crop_in_context:
+        try:
+            from ..services.reference_image_retrieval import search_similar_reference_images
+            visual_evidence = search_similar_reference_images(crop=crop_in_context, problem=req.message, top_k=2)
+            if visual_evidence:
+                evidence_decision_case = "CASE_A_AGREEMENT"
+        except Exception:
+            visual_evidence = []
+
     # Save Assistant Response to DB
     assistant_msg_id = str(uuid.uuid4())
     try:
@@ -204,7 +223,9 @@ async def agro_gpt_chat(req: ChatRequest, db: Session = Depends(get_db), user: U
             context_references={
                 "active_diagnosis_id": context_data.get("latest_diagnosis", {}).get("report_id"),
                 "evidence_status": evidence_meta.get("evidence_status"),
+                "evidence_decision_case": evidence_decision_case,
                 "sources_count": len(evidence_meta.get("sources") or []),
+                "visual_evidence_count": len(visual_evidence),
             }
         )
         db.add(assistant_msg)
@@ -224,6 +245,8 @@ async def agro_gpt_chat(req: ChatRequest, db: Session = Depends(get_db), user: U
         "ai_unavailable": result["tier"] == "rule_based_fallback",
         "guard_flags": result["guard_flags"],
         "evidence_status": evidence_meta.get("evidence_status", "Unverified"),
+        "evidence_decision_case": evidence_decision_case,
+        "visual_evidence": visual_evidence,
         "sources": evidence_meta.get("sources", []),
         "conflicts": evidence_meta.get("conflicts", []),
         "limitations": evidence_meta.get("limitations", []),

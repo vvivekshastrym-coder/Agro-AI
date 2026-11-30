@@ -191,3 +191,108 @@ def evaluate_evidence_bundle(
             "stale": stale_total,
         },
     }
+
+
+KAGGLE_SUPPORTED_CROPS = {"cotton", "maize", "rice", "sugarcane", "wheat"}
+
+
+def compute_evidence_decision_case(
+    crop: Optional[str],
+    problem: Optional[str],
+    confidence_level: int,  # 0: LOW, 1: MODERATE, 2: HIGH
+    ref_imgs: Optional[List[Dict[str, Any]]] = None,
+    is_unidentified: bool = False,
+    is_plant: bool = True,
+) -> Dict[str, Any]:
+    """Computes the 4-case evidence decision framework:
+    - CASE_A_AGREEMENT: Dataset & independent vision agree.
+    - CASE_B_CONTRADICTION: Dataset & independent vision disagree.
+    - CASE_C_NO_DATASET_MATCH: Crop/disease is outside dataset, independent analysis continues.
+    - CASE_D_INSUFFICIENT_EVIDENCE: Photo or symptoms do not support a confident diagnosis.
+    """
+    crop_str = (crop or "").strip().lower()
+    prob_str = (problem or "").strip().lower()
+    refs = ref_imgs or []
+
+    # Case D: Not a plant, low confidence, or problem cannot be identified
+    if not is_plant or confidence_level == 0 or is_unidentified or not prob_str or prob_str.startswith("unable"):
+        return {
+            "case": "CASE_D_INSUFFICIENT_EVIDENCE",
+            "decision_case": "CASE_D_INSUFFICIENT_EVIDENCE",
+            "status": "insufficient_evidence",
+            "summary": "Insufficient or uncertain evidence. The system acknowledges uncertainty rather than guessing.",
+            "dataset_match": False,
+            "independent_reasoning_used": True,
+            "disagreement_detected": False,
+            "recommendation": "Upload a sharper close-up or whole-plant photograph, or consult local KVK.",
+        }
+
+    # Case C: Crop is outside the 5 Kaggle dataset crops
+    if crop_str and not any(sc in crop_str for sc in KAGGLE_SUPPORTED_CROPS):
+        return {
+            "case": "CASE_C_NO_DATASET_MATCH",
+            "decision_case": "CASE_C_NO_DATASET_MATCH",
+            "status": "independent_analysis_outside_dataset",
+            "summary": (
+                f"Independent AI reasoning: '{crop.title()}' is outside the 5 Kaggle reference dataset crops "
+                "(Cotton, Maize, Rice, Sugarcane, Wheat). Diagnosis was performed using independent multi-stage "
+                "vision models and ICAR/KVK agronomic references."
+            ),
+            "dataset_match": False,
+            "independent_reasoning_used": True,
+            "disagreement_detected": False,
+            "recommendation": "Follow independent agronomic recommendations and verify symptoms against plant growth stage.",
+        }
+
+    # If within supported crops, check whether dataset reference images matched
+    if refs and len(refs) > 0:
+        top_ref = refs[0]
+        top_ref_disease = (top_ref.get("disease") or "").strip().lower()
+        import re
+        prob_tokens = set(re.findall(r"\w+", prob_str)) - {"on", "the", "and", "leaf", "crop"}
+        ref_tokens = set(re.findall(r"\w+", top_ref_disease)) - {"on", "the", "and", "leaf", "crop"}
+        agrees = bool(prob_tokens and prob_tokens.intersection(ref_tokens)) or (prob_str in top_ref_disease) or (top_ref_disease in prob_str)
+
+        if agrees:
+            # Case A: Dataset and AI agree
+            return {
+                "case": "CASE_A_AGREEMENT",
+                "decision_case": "CASE_A_AGREEMENT",
+                "status": "verified_agreement",
+                "summary": f"Supporting evidence: Both independent vision analysis and Kaggle reference dataset support '{problem}' on {crop}.",
+                "dataset_match": True,
+                "independent_reasoning_used": True,
+                "disagreement_detected": False,
+                "top_reference_label": top_ref.get("disease"),
+                "top_reference_id": top_ref.get("reference_id"),
+                "recommendation": "Diagnosis corroborated by dual evidence. Apply verified organic or cultural practices.",
+            }
+        else:
+            # Case B: Dataset and AI disagree (Contradiction Detection)
+            return {
+                "case": "CASE_B_CONTRADICTION",
+                "decision_case": "CASE_B_CONTRADICTION",
+                "status": "conflicting_evidence_investigated",
+                "summary": (
+                    f"Contradiction investigated: Vision analysis suggests '{problem}', while dataset reference patterns "
+                    f"include '{top_ref.get('disease')}'. Both possibilities are provided as alternatives."
+                ),
+                "dataset_match": True,
+                "independent_reasoning_used": True,
+                "disagreement_detected": True,
+                "top_reference_label": top_ref.get("disease"),
+                "top_reference_id": top_ref.get("reference_id"),
+                "recommendation": "Review alternative diagnoses and verify symptoms (e.g. lesion shape, powdery vs water-soaked) before treatment.",
+            }
+
+    # In-domain crop but no matching reference sample in dataset
+    return {
+        "case": "CASE_C_NO_DATASET_MATCH",
+        "decision_case": "CASE_C_NO_DATASET_MATCH",
+        "status": "independent_analysis_outside_dataset",
+        "summary": f"Independent AI reasoning: Condition '{problem}' on {crop} was analyzed using independent vision and agricultural knowledge.",
+        "dataset_match": False,
+        "independent_reasoning_used": True,
+        "disagreement_detected": False,
+        "recommendation": "Follow independent agronomic recommendations and monitor disease progression.",
+    }

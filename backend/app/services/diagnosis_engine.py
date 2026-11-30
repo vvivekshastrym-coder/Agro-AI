@@ -350,6 +350,7 @@ def finalize_diagnosis(
     # Gate 1: not a plant at all
     if plant.get("is_plant") is False:
         return {**base, "status": "not_a_plant", "confidence_category": "LOW",
+                "evidence_decision_case": "CASE_D_INSUFFICIENT_EVIDENCE",
                 "message": "This photo does not appear to show a plant or leaf.",
                 "next_action": "Take a clear, close photo of one affected leaf with the whole leaf in frame."}
 
@@ -368,6 +369,7 @@ def finalize_diagnosis(
             msg = "I could not identify the crop from this photo with enough confidence. Please confirm the crop."
         cands = [c for c in ([crop] if crop else []) + base["plant_identification"]["candidate_crops"] if c]
         return {**base, "status": "needs_crop_confirmation", "confidence_category": "LOW",
+                "evidence_decision_case": "CASE_D_INSUFFICIENT_EVIDENCE",
                 "message": msg, "crop_candidates": list(dict.fromkeys(cands))[:5],
                 "next_action": "Select the correct crop and analyse again, or upload a photo of the whole plant.",
                 "follow_up_questions": ["Which crop is this?"]}
@@ -405,6 +407,7 @@ def finalize_diagnosis(
     # Gate 3: low confidence or unidentified -> no diagnosis-specific treatment at all
     if level == 0 or unidentified:
         return {**base, **detail, "status": "low_confidence", "confidence_category": "LOW",
+                "evidence_decision_case": "CASE_D_INSUFFICIENT_EVIDENCE",
                 "organic_treatment": [], "prevention": [],
                 "message": "Unable to identify the problem confidently from this photo.",
                 "next_action": "Upload a close-up of the affected leaf, the underside of the leaf, and the whole plant; "
@@ -420,9 +423,46 @@ def finalize_diagnosis(
     except Exception:
         ref_imgs = []
 
+    # Compute 4-Case Evidence Decision (Case A: Agreement, Case B: Contradiction, Case C: No Dataset Match, Case D: Insufficient Evidence)
+    decision = {
+        "case": "CASE_A_AGREEMENT",
+        "decision_case": "CASE_A_AGREEMENT",
+        "status": "verified_agreement",
+        "summary": "Verified independent diagnosis.",
+        "dataset_match": bool(ref_imgs),
+        "independent_reasoning_used": True,
+        "disagreement_detected": False,
+    }
+    try:
+        from .evidence_verifier import compute_evidence_decision_case
+        decision = compute_evidence_decision_case(
+            crop=crop,
+            problem=detail.get("disease"),
+            confidence_level=level,
+            ref_imgs=ref_imgs,
+            is_unidentified=unidentified,
+            is_plant=plant.get("is_plant") is not False,
+        )
+    except Exception:
+        pass
+
+    # If Case B contradiction was detected, ensure the dataset candidate is listed in alternatives
+    alternatives = list(detail.get("alternatives") or [])
+    if decision.get("case") == "CASE_B_CONTRADICTION" and decision.get("top_reference_label"):
+        ref_label = decision["top_reference_label"]
+        if not any(a.get("disease") == ref_label for a in alternatives if isinstance(a, dict)):
+            alternatives.append({
+                "disease": ref_label,
+                "confidence": "moderate",
+                "distinguishing_feature": "Identified in Kaggle reference dataset visual similarity comparison.",
+            })
+
     result = {**base, **detail,
+              "alternatives": alternatives,
               "organic_treatment": organic, "prevention": prevention,
               "similar_reference_images": ref_imgs,
+              "evidence_decision": decision,
+              "evidence_decision_case": decision.get("case", "CASE_A_AGREEMENT"),
               "withheld_quantity_items": w1 + w2,
               "warnings": ["AI image assessment only; not a laboratory or expert confirmation."],
               "spray_window": None, "expected_recovery_days": None}

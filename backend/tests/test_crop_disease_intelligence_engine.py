@@ -221,3 +221,59 @@ def test_finalize_diagnosis_attaches_similar_reference_images():
     assert "similar_reference_images" in result
     assert len(result["similar_reference_images"]) >= 1
     assert result["similar_reference_images"][0]["crop"] == "Cotton"
+    assert result["evidence_decision_case"] == "CASE_A_AGREEMENT"
+
+
+def test_evidence_decision_cases_all_four_outcomes():
+    """Validates the 4-case evidence decision framework:
+    Case A: Agreement (Vision & Dataset corroborate)
+    Case B: Contradiction (Vision & Dataset disagree, contradiction investigated)
+    Case C: No Dataset Match (Crop outside dataset, independent analysis continues)
+    Case D: Insufficient Evidence (Acknowledge uncertainty rather than guessing)
+    """
+    from backend.app.services.evidence_verifier import compute_evidence_decision_case
+
+    # Case A: Agreement
+    case_a = compute_evidence_decision_case(
+        crop="Cotton",
+        problem="Bacterial Blight",
+        confidence_level=2,
+        ref_imgs=[{"disease": "Bacterial Blight", "reference_id": "cotton-bb-01"}],
+    )
+    assert case_a["case"] == "CASE_A_AGREEMENT"
+    assert case_a["dataset_match"] is True
+    assert case_a["disagreement_detected"] is False
+
+    # Case B: Contradiction
+    case_b = compute_evidence_decision_case(
+        crop="Cotton",
+        problem="Anthracnose",
+        confidence_level=2,
+        ref_imgs=[{"disease": "Fusarium Wilt", "reference_id": "cotton-fw-01"}],
+    )
+    assert case_b["case"] == "CASE_B_CONTRADICTION"
+    assert case_b["disagreement_detected"] is True
+    assert case_b["top_reference_label"] == "Fusarium Wilt"
+
+    # Case C: No Dataset Match (e.g. Tomato or Chilli outside Kaggle 5 crops)
+    case_c = compute_evidence_decision_case(
+        crop="Tomato",
+        problem="Early Blight",
+        confidence_level=2,
+        ref_imgs=[],
+    )
+    assert case_c["case"] == "CASE_C_NO_DATASET_MATCH"
+    assert case_c["dataset_match"] is False
+    assert case_c["independent_reasoning_used"] is True
+    assert "Tomato" in case_c["summary"]
+
+    # Case D: Insufficient Evidence
+    case_d = compute_evidence_decision_case(
+        crop="Wheat",
+        problem="Unable to identify",
+        confidence_level=0,
+        ref_imgs=[],
+        is_unidentified=True,
+    )
+    assert case_d["case"] == "CASE_D_INSUFFICIENT_EVIDENCE"
+    assert "uncertain" in case_d["summary"].lower()
