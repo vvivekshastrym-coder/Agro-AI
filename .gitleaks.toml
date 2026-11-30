@@ -1,0 +1,17 @@
+title = "Agro AI gitleaks config"
+
+[extend]
+useDefault = true
+
+# Firebase web/Android config API keys are public identifiers by design (shipped to every
+# browser/APK). They are protected by API-key restrictions (HTTP referrer + Android
+# package/SHA-1), not secrecy — see SECURITY_REPORT.md "MANUAL STEPS". Only these exact
+# files are allowlisted; a server secret anywhere else still fails the scan.
+[allowlist]
+description = "Public Firebase client config and documented placeholders"
+paths = [
+  '''^agro-ai-app/src/lib/firebase\.ts$''',
+  '''^(public/)?js/engine/firebase\.js$''',
+  '''^android/app/google-services\.json$''',
+  '''^\.agents/skills/.*\.md$''',
+]
