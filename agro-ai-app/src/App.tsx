@@ -16,7 +16,6 @@ import Market from "./pages/Market";
 import PestRadar from "./pages/PestRadar";
 import More from "./pages/More";
 import DroneServices from "./pages/DroneServices";
-import Contact from "./pages/Contact";
 
 function hasOAuthUrlParams(): boolean {
   const search = window.location.search || "";
@@ -80,7 +79,6 @@ function MainLayout() {
             <Route path="/pest-radar" element={<PestRadar />} />
             <Route path="/more" element={<More />} />
             <Route path="/drone-services" element={<DroneServices />} />
-            <Route path="/contact" element={<Contact />} />
             <Route path="/profile" element={<FarmerProfile />} />
             <Route path="/login" element={<Navigate to="/" replace />} />
             <Route path="*" element={<Navigate to="/" replace />} />

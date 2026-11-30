@@ -21,6 +21,7 @@ const filesToCopy = [
   'terms.html',
   'cookies.html',
   'delete-account.html',
+  'contact.html',
   'favicon.ico',
   'favicon.png',
   'manifest.webmanifest',

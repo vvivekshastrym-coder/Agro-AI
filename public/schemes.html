@@ -7664,7 +7664,9 @@ async function loadInputsProducts(cat){
 }
 /* ================= MORE SERVICES ================= */
 function renderMoreList(){
-  document.getElementById('moreList').innerHTML = MORE_ITEMS.map(m=>`
+  const isMobileApp = Boolean(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
+  const items = isMobileApp ? MORE_ITEMS.filter(m => m.id !== 'contact') : MORE_ITEMS;
+  document.getElementById('moreList').innerHTML = items.map(m=>`
     <button type="button" class="more-row" aria-label="${escHtml(m.t)}: ${escHtml(m.s)}" onclick="openMoreItem('${m.id}')">
       <div class="emoji">${m.emoji}</div>
       <div class="txt"><div class="t">${m.t}</div><div class="s">${m.s}</div></div>
