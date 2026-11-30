@@ -4669,6 +4669,20 @@ function openAgroGptAuth(mode){
   }
 }
 
+async function _getAgroFirebase() {
+  if (window.AgroFirebase && typeof window.AgroFirebase.sendFirebasePhoneOtp === 'function') {
+    return window.AgroFirebase;
+  }
+  try {
+    const mod = await import('/js/engine/firebase.js');
+    if (mod) {
+      if (!window.AgroFirebase) window.AgroFirebase = mod;
+      return mod;
+    }
+  } catch (_) {}
+  return window.AgroFirebase || null;
+}
+
 async function sendOtp(){
   const phone = getCleanPhone();
   const errBox = document.getElementById('authOtpError');
@@ -4680,6 +4694,30 @@ async function sendOtp(){
     btn.textContent = 'Sending OTP...';
   }
 
+  const tryFirebaseOtp = async () => {
+    const fb = await _getAgroFirebase();
+    if(fb && typeof fb.sendFirebasePhoneOtp === 'function'){
+      if(btn) btn.textContent = 'Sending SMS via Firebase...';
+      await fb.sendFirebasePhoneOtp(phone, 'recaptcha-container');
+      session.phone = phone;
+      session.method = 'Firebase Phone OTP';
+      session.isFirebaseOtp = true;
+      const masked = `+91 ******${phone.slice(-4)}`;
+      document.getElementById('otpSubText').innerHTML = `Enter the 6-digit code sent via SMS to <strong>${masked}</strong>`;
+      const otpInputEl = document.getElementById('otpInput');
+      if(otpInputEl){
+        otpInputEl.value = '';
+        otpInputEl.focus();
+      }
+      goAuth('auth-otp');
+      startResendTimer(60);
+      showToast(`OTP sent successfully to ******${phone.slice(-4)}`);
+      initWebOTPAutoFill();
+      return true;
+    }
+    return false;
+  };
+
   try {
     const res = await _origFetch(_resolveBackendUrl('/api/auth/phone-otp/send'), {
       method: 'POST',
@@ -4688,28 +4726,11 @@ async function sendOtp(){
     });
     const data = await res.json().catch(() => ({}));
     if(!res.ok){
-      if(window.AgroFirebase && typeof window.AgroFirebase.sendFirebasePhoneOtp === 'function'){
-        try {
-          if(btn) btn.textContent = 'Sending SMS via Firebase...';
-          await window.AgroFirebase.sendFirebasePhoneOtp(phone, 'recaptcha-container');
-          session.phone = phone;
-          session.method = 'Firebase Phone OTP';
-          session.isFirebaseOtp = true;
-          const masked = `+91 ******${phone.slice(-4)}`;
-          document.getElementById('otpSubText').innerHTML = `Enter the 6-digit code sent via SMS to <strong>${masked}</strong>`;
-          const otpInputEl = document.getElementById('otpInput');
-          if(otpInputEl){
-            otpInputEl.value = '';
-            otpInputEl.focus();
-          }
-          goAuth('auth-otp');
-          startResendTimer(60);
-          showToast(`OTP sent successfully to ******${phone.slice(-4)}`);
-          initWebOTPAutoFill();
-          return;
-        } catch(fbErr) {
-          console.warn('Firebase Phone OTP attempt notice:', fbErr);
-        }
+      try {
+        const fbSent = await tryFirebaseOtp();
+        if(fbSent) return;
+      } catch(fbErr) {
+        console.warn('Firebase Phone OTP fallback attempt notice:', fbErr);
       }
 
       let errMsg = data.detail?.error?.message || (typeof data.detail === 'string' ? data.detail : '');
@@ -4721,12 +4742,10 @@ async function sendOtp(){
       if(errBox){
         errBox.textContent = errMsg;
         errBox.style.display = 'block';
-        if(data.detail?.error?.code === 'TWILIO_DESTINATION_UNVERIFIED' || errMsg.includes('Guest Farmer')){
-          const guestBtn = document.getElementById('authGuestBtn');
-          if(guestBtn){
-            guestBtn.style.outline = '2px solid #2D5A27';
-            guestBtn.style.boxShadow = '0 0 10px rgba(45, 90, 39, 0.25)';
-          }
+        const guestBtn = document.getElementById('authGuestBtn');
+        if(guestBtn){
+          guestBtn.style.outline = '2px solid #2D5A27';
+          guestBtn.style.boxShadow = '0 0 10px rgba(45, 90, 39, 0.25)';
         }
       }
       showToast(errMsg);
@@ -4734,6 +4753,7 @@ async function sendOtp(){
     }
     session.phone = phone;
     session.method = 'Phone OTP';
+    session.isFirebaseOtp = false;
     const masked = data.phone_masked || `+91 ******${phone.slice(-4)}`;
     document.getElementById('otpSubText').innerHTML = `Enter the 6-digit code sent via SMS to <strong>${masked}</strong>`;
     const otpInputEl = document.getElementById('otpInput');
@@ -4746,8 +4766,23 @@ async function sendOtp(){
     showToast(`OTP sent successfully to ******${phone.slice(-4)}`);
     initWebOTPAutoFill();
   } catch(e){
+    console.warn('Backend phone-otp connection failed, attempting Firebase fallback:', e);
+    try {
+      const fbSent = await tryFirebaseOtp();
+      if(fbSent) return;
+    } catch(fbErr) {
+      console.warn('Firebase Phone OTP catch attempt notice:', fbErr);
+    }
     const msg = 'Could not connect to server to send OTP. Please try again or click "Explore as Guest Farmer".';
-    if(errBox){ errBox.textContent = msg; errBox.style.display = 'block'; }
+    if(errBox){
+      errBox.textContent = msg;
+      errBox.style.display = 'block';
+      const guestBtn = document.getElementById('authGuestBtn');
+      if(guestBtn){
+        guestBtn.style.outline = '2px solid #2D5A27';
+        guestBtn.style.boxShadow = '0 0 10px rgba(45, 90, 39, 0.25)';
+      }
+    }
     showToast(msg);
   } finally {
     if(btn) {
@@ -4763,9 +4798,10 @@ async function resendOtp(){
   const line = document.getElementById('resendLine');
   if(line) line.textContent = 'Sending new OTP...';
 
-  if(session.isFirebaseOtp && window.AgroFirebase && typeof window.AgroFirebase.sendFirebasePhoneOtp === 'function'){
+  const fb = await _getAgroFirebase();
+  if((session.isFirebaseOtp || window.confirmationResult) && fb && typeof fb.sendFirebasePhoneOtp === 'function'){
     try {
-      await window.AgroFirebase.sendFirebasePhoneOtp(phone, 'recaptcha-container');
+      await fb.sendFirebasePhoneOtp(phone, 'recaptcha-container');
       startResendTimer(60);
       showToast(`New OTP sent to ******${phone.slice(-4)}`);
       initWebOTPAutoFill();
@@ -4786,6 +4822,16 @@ async function resendOtp(){
     });
     const data = await res.json().catch(() => ({}));
     if(!res.ok){
+      if(fb && typeof fb.sendFirebasePhoneOtp === 'function'){
+        try {
+          await fb.sendFirebasePhoneOtp(phone, 'recaptcha-container');
+          session.isFirebaseOtp = true;
+          startResendTimer(60);
+          showToast(`New OTP sent to ******${phone.slice(-4)}`);
+          initWebOTPAutoFill();
+          return;
+        } catch(fbErr) {}
+      }
       const errMsg = data.detail?.error?.message || data.detail || 'Could not resend OTP';
       showToast(errMsg);
       startResendTimer(30);
@@ -4795,6 +4841,16 @@ async function resendOtp(){
     showToast(`New OTP sent to ******${phone.slice(-4)}`);
     initWebOTPAutoFill();
   } catch(e){
+    if(fb && typeof fb.sendFirebasePhoneOtp === 'function'){
+      try {
+        await fb.sendFirebasePhoneOtp(phone, 'recaptcha-container');
+        session.isFirebaseOtp = true;
+        startResendTimer(60);
+        showToast(`New OTP sent to ******${phone.slice(-4)}`);
+        initWebOTPAutoFill();
+        return;
+      } catch(fbErr) {}
+    }
     showToast('Could not resend OTP. Please check your connection.');
     startResendTimer(30);
   }
@@ -4847,9 +4903,10 @@ async function verifyOtp(){
   try {
     const phone = session.phone || getCleanPhone();
 
-    if(session.isFirebaseOtp && window.AgroFirebase && typeof window.AgroFirebase.verifyFirebasePhoneOtp === 'function'){
+    const fb = await _getAgroFirebase();
+    if((session.isFirebaseOtp || window.confirmationResult) && fb && typeof fb.verifyFirebasePhoneOtp === 'function'){
       try {
-        const userCred = await window.AgroFirebase.verifyFirebasePhoneOtp(code);
+        const userCred = await fb.verifyFirebasePhoneOtp(code);
         const fbUser = userCred?.user || {};
         clearInterval(resendTimerHandle);
         if(window._otpAbortController){
