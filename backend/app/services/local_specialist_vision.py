@@ -35,9 +35,51 @@ _SESSION_CACHE: Dict[str, Any] = {"loaded_path": None, "session": None, "meta": 
 def _model_paths() -> Tuple[Path, Path]:
     onnx_env = os.getenv("AGRO_LOCAL_DIAGNOSIS_MODEL", "").strip()
     meta_env = os.getenv("AGRO_LOCAL_DIAGNOSIS_META", "").strip()
-    onnx_p = Path(onnx_env) if onnx_env else (_DEFAULT_ML_DIR / "agro_two_stage_v1.onnx")
-    meta_p = Path(meta_env) if meta_env else (_DEFAULT_ML_DIR / "agro_two_stage_v1_meta.json")
-    return onnx_p, meta_p
+    if onnx_env and meta_env:
+        return Path(onnx_env), Path(meta_env)
+
+    possible_dirs = [
+        _DEFAULT_ML_DIR,
+        Path(__file__).resolve().parent.parent / "ml",
+        Path(__file__).resolve().parent.parent.parent / "backend" / "app" / "ml",
+        Path.cwd() / "backend" / "app" / "ml",
+        Path.cwd() / "app" / "ml",
+        Path("/var/task/backend/app/ml"),
+        Path("/var/task/app/ml"),
+    ]
+    for d in possible_dirs:
+        onnx_candidate = d / "agro_two_stage_v1.onnx"
+        meta_candidate = d / "agro_two_stage_v1_meta.json"
+        if onnx_candidate.is_file() and meta_candidate.is_file():
+            return onnx_candidate, meta_candidate
+
+    return _DEFAULT_ML_DIR / "agro_two_stage_v1.onnx", _DEFAULT_ML_DIR / "agro_two_stage_v1_meta.json"
+
+
+def get_local_specialist_diagnostic_status() -> Dict[str, Any]:
+    onnx_p, meta_p = _model_paths()
+    diag = {
+        "onnx_path": str(onnx_p),
+        "onnx_exists": onnx_p.is_file(),
+        "meta_path": str(meta_p),
+        "meta_exists": meta_p.is_file(),
+        "numpy_available": False,
+        "onnxruntime_available": False,
+        "import_error": None,
+    }
+    try:
+        import numpy  # noqa: F401
+        diag["numpy_available"] = True
+    except Exception as e:
+        diag["import_error"] = f"numpy: {type(e).__name__}: {e}"
+        return diag
+    try:
+        import onnxruntime  # noqa: F401
+        diag["onnxruntime_available"] = True
+    except Exception as e:
+        diag["import_error"] = f"onnxruntime: {type(e).__name__}: {e}"
+        return diag
+    return diag
 
 
 def is_local_specialist_enabled() -> bool:
