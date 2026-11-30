@@ -100,4 +100,24 @@ if (!pyRan) {
   }
 }
 
+// Ensure Python ML runtime dependencies (numpy, onnxruntime) exist in ./_vendor for Vercel Serverless
+if (process.platform === 'linux') {
+  console.log('📦 Installing Python runtime dependencies into ./_vendor for Vercel Lambda...');
+  const vendorDir = path.join(root, '_vendor');
+  fs.mkdirSync(vendorDir, { recursive: true });
+  for (const py of ['python3', 'python', 'pip3', 'pip']) {
+    try {
+      if (py.startsWith('python')) {
+        execFileSync(py, ['-m', 'pip', 'install', '--target', vendorDir, '--no-warn-script-location', 'numpy>=1.26.0', 'onnxruntime>=1.18.0'], { cwd: root, stdio: 'inherit' });
+      } else {
+        execFileSync(py, ['install', '--target', vendorDir, '--no-warn-script-location', 'numpy>=1.26.0', 'onnxruntime>=1.18.0'], { cwd: root, stdio: 'inherit' });
+      }
+      console.log('✅ Successfully installed numpy & onnxruntime into ./_vendor');
+      break;
+    } catch (e) {
+      console.warn(`pip install attempt with ${py} failed:`, e.message);
+    }
+  }
+}
+
 console.log('✅ Prepared the public website and admin assets in ./dist.');

@@ -57,21 +57,8 @@ def _model_paths() -> Tuple[Path, Path]:
 
 
 def get_local_specialist_diagnostic_status() -> Dict[str, Any]:
-    import sys
     onnx_p, meta_p = _model_paths()
-    vendor_p = Path("/var/task/_vendor")
-    v_dirs = []
-    if vendor_p.is_dir():
-        try:
-            v_dirs = [p.name for p in vendor_p.iterdir() if not p.name.endswith(".dist-info")]
-        except Exception:
-            pass
-
     diag = {
-        "python_version": sys.version,
-        "sys_path_sample": sys.path[:5],
-        "vendor_sample": v_dirs[:25],
-        "has_numpy_in_vendor": any("numpy" in name for name in v_dirs),
         "onnx_path": str(onnx_p),
         "onnx_exists": onnx_p.is_file(),
         "meta_path": str(meta_p),

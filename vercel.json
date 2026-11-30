@@ -102,7 +102,7 @@
   ],
   "functions": {
     "api/index.py": {
-      "includeFiles": "backend/**"
+      "includeFiles": "{backend/**,_vendor/**}"
     }
   },
   "rewrites": [
