@@ -161,12 +161,42 @@ class GoogleSessionExchangeRequest(BaseModel):
     role: Optional[str] = "farmer"
 
 
+_OTP_IP_SENDS: Dict[str, List[float]] = {}
+OTP_IP_MAX_SENDS_PER_HOUR = int(os.getenv("OTP_IP_MAX_SENDS_PER_HOUR", "10"))
+
+
+def _client_ip(request: Request) -> str:
+    """Real client IP. Forwarded headers are trusted only behind Vercel's edge, which sets them."""
+    if os.getenv("VERCEL"):
+        fwd = request.headers.get("x-vercel-forwarded-for") or request.headers.get("x-real-ip") or ""
+        if fwd.strip():
+            return fwd.split(",")[0].strip()
+    return request.client.host if request.client else "unknown"
+
+
+def _enforce_otp_ip_limit(request: Request) -> None:
+    """Per-IP cap on OTP sends so one client cannot cycle many numbers (SMS pumping / cost abuse).
+    Per-process memory: on serverless this is best-effort; the per-phone DB limits remain authoritative."""
+    ip = _client_ip(request)
+    now_ts = time.time()
+    recent = [t for t in _OTP_IP_SENDS.get(ip, []) if now_ts - t < 3600]
+    if len(recent) >= OTP_IP_MAX_SENDS_PER_HOUR:
+        _OTP_IP_SENDS[ip] = recent
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail={"error": {"code": "RATE_LIMITED", "message": "Too many OTP requests. Please try again later."}},
+        )
+    recent.append(now_ts)
+    _OTP_IP_SENDS[ip] = recent
+
+
 @router.post("/phone-otp/send")
-async def send_phone_otp(body: PhoneOtpSendRequest, db: Session = Depends(get_db)):
+async def send_phone_otp(body: PhoneOtpSendRequest, request: Request, db: Session = Depends(get_db)):
     """
     Generates a cryptographically secure 6-digit OTP and dispatches it via real SMS.
     Enforces cooldown and window limits across distributed instances.
     """
+    _enforce_otp_ip_limit(request)
     digits = normalize_indian_phone(body.phone)
     if len(digits) != 10:
         raise HTTPException(

@@ -132,3 +132,26 @@ def test_default_origins_include_app_and_exclude_shared_hosts():
     assert regexes, "CORS origin regex not configured"
     for rx in regexes:
         assert "vercel" not in rx and "web" not in rx and "firebaseapp" not in rx
+
+
+def test_otp_send_is_rate_limited_per_ip(monkeypatch):
+    from app.routers import auth as auth_router
+
+    async def _fake_sms(_digits, _code):
+        return {"success": True, "provider": "test"}
+
+    monkeypatch.setattr(auth_router, "send_sms_otp", _fake_sms)
+    monkeypatch.setattr(auth_router, "OTP_IP_MAX_SENDS_PER_HOUR", 3)
+    auth_router._OTP_IP_SENDS.clear()
+    try:
+        codes = []
+        for i in range(4):  # distinct phones: per-phone cooldown must not be what blocks us
+            r = client.post("/api/auth/phone-otp/send", json={"phone": f"98765432{i:02d}"})
+            codes.append(r.status_code)
+        assert codes[:3] == [200, 200, 200], codes
+        assert codes[3] == 429
+        assert "registered" not in client.post(
+            "/api/auth/phone-otp/send", json={"phone": "9876543299"}).text.lower()
+    finally:
+        auth_router._OTP_IP_SENDS.clear()
+        auth_router._OTP_STORE.clear()
