@@ -20,6 +20,7 @@ export const firebaseConfig = {
 let _firebaseApp = null;
 let _firebaseAuth = null;
 let _recaptchaVerifier = null;
+let _recaptchaWidgetId = null;
 let _confirmationResult = null;
 
 /**
@@ -43,7 +44,7 @@ export async function getFirebaseApp() {
 }
 
 /**
- * Gets Firebase Auth instance
+ * Gets Firebase Auth instance with language localization
  */
 export async function getFirebaseAuth() {
   if (_firebaseAuth) return _firebaseAuth;
@@ -52,6 +53,11 @@ export async function getFirebaseAuth() {
   try {
     const { getAuth } = await import("https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js");
     _firebaseAuth = getAuth(app);
+    // Localize reCAPTCHA widget and SMS to user's preferred language (Kannada, Hindi, English)
+    try {
+      const preferredLang = (typeof window !== "undefined" && (window.currentLang || localStorage.getItem('kisanLang'))) || 'en';
+      _firebaseAuth.languageCode = preferredLang;
+    } catch (_) {}
     return _firebaseAuth;
   } catch (err) {
     console.warn("Firebase Auth load error:", err);
@@ -60,58 +66,164 @@ export async function getFirebaseAuth() {
 }
 
 /**
- * Prepares reCAPTCHA verifier for Phone OTP
+ * Resets the reCAPTCHA widget when a verification error occurs
  */
-export async function setupRecaptcha(containerId = "recaptcha-container") {
+export function resetRecaptcha() {
+  try {
+    if (typeof window !== "undefined" && window.grecaptcha && _recaptchaWidgetId !== null) {
+      window.grecaptcha.reset(_recaptchaWidgetId);
+    } else if (_recaptchaVerifier) {
+      _recaptchaVerifier.render().then(wId => {
+        if (typeof window !== "undefined" && window.grecaptcha) {
+          window.grecaptcha.reset(wId);
+        }
+      }).catch(() => {});
+    }
+  } catch (err) {
+    console.warn("reCAPTCHA reset warning:", err);
+  }
+}
+
+/**
+ * Toggles app verification for integration testing with fictional numbers
+ * (e.g. +91 98765 43210 with code 123456 without consuming SMS quota)
+ */
+export async function setAppVerificationDisabledForTesting(disabled = true) {
+  const auth = await getFirebaseAuth();
+  if (auth && auth.settings) {
+    auth.settings.appVerificationDisabledForTesting = !!disabled;
+  }
+}
+
+/**
+ * Prepares and renders the Firebase reCAPTCHA verifier for Phone OTP
+ * Supports both invisible reCAPTCHA and visible container widgets.
+ *
+ * @param {string} containerId - DOM ID of container element (default: 'recaptcha-container')
+ * @param {Object} options - { size: 'invisible'|'normal', callback, 'expired-callback' }
+ */
+export async function setupRecaptcha(containerId = "recaptcha-container", options = {}) {
   const auth = await getFirebaseAuth();
   if (!auth) return null;
   const { RecaptchaVerifier } = await import("https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js");
 
-  if (_recaptchaVerifier) {
-    try { _recaptchaVerifier.clear(); } catch (_) {}
+  // Ensure target container element exists in DOM
+  if (typeof document !== "undefined") {
+    let el = document.getElementById(containerId);
+    if (!el) {
+      el = document.createElement("div");
+      el.id = containerId;
+      document.body.appendChild(el);
+    }
   }
 
-  _recaptchaVerifier = new RecaptchaVerifier(auth, containerId, {
-    size: "invisible",
-    callback: () => {
-      // reCAPTCHA solved
+  // Clear any existing verifier instance before creating a new one
+  if (_recaptchaVerifier) {
+    try { _recaptchaVerifier.clear(); } catch (_) {}
+    _recaptchaVerifier = null;
+    _recaptchaWidgetId = null;
+  }
+
+  const verifierOptions = {
+    size: options.size || "invisible",
+    callback: (response) => {
+      if (typeof options.callback === "function") options.callback(response);
     },
     "expired-callback": () => {
-      console.warn("reCAPTCHA expired. Please retry.");
+      console.warn("reCAPTCHA response expired. Resetting...");
+      resetRecaptcha();
+      if (typeof options["expired-callback"] === "function") options["expired-callback"]();
     }
-  });
+  };
+
+  _recaptchaVerifier = new RecaptchaVerifier(auth, containerId, verifierOptions);
+
+  try {
+    const widgetId = await _recaptchaVerifier.render();
+    _recaptchaWidgetId = widgetId;
+    if (typeof window !== "undefined") {
+      window.recaptchaWidgetId = widgetId;
+      window.recaptchaVerifier = _recaptchaVerifier;
+    }
+  } catch (renderErr) {
+    console.warn("reCAPTCHA render warning:", renderErr);
+  }
 
   return _recaptchaVerifier;
 }
 
 /**
- * Sends real SMS OTP via Firebase Authentication
- * (Free 10,000 SMS/month across India and globally)
+ * Sends real SMS OTP via Firebase Authentication using the reCAPTCHA verifier
+ *
+ * @param {string} phoneNumber - Indian or international mobile number
+ * @param {string} containerId - Target container ID (default: 'recaptcha-container')
+ * @param {Object} options - Optional reCAPTCHA parameters
  */
-export async function sendFirebasePhoneOtp(phoneNumber, containerId = "recaptcha-container") {
+export async function sendFirebasePhoneOtp(phoneNumber, containerId = "recaptcha-container", options = {}) {
   const auth = await getFirebaseAuth();
   if (!auth) throw new Error("Firebase Auth is not initialized.");
   const { signInWithPhoneNumber } = await import("https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js");
 
-  const verifier = await setupRecaptcha(containerId);
-  const formattedPhone = phoneNumber.startsWith("+") ? phoneNumber : `+91${phoneNumber.replace(/\D/g, "")}`;
+  const verifier = await setupRecaptcha(containerId, options);
+  const clean = phoneNumber.replace(/\D/g, "");
+  const formattedPhone = phoneNumber.startsWith("+")
+    ? phoneNumber
+    : (clean.length === 10 ? `+91${clean}` : `+${clean}`);
 
-  _confirmationResult = await signInWithPhoneNumber(auth, formattedPhone, verifier);
-  return {
-    success: true,
-    message: `OTP sent successfully via Firebase to ${formattedPhone}`
-  };
+  try {
+    _confirmationResult = await signInWithPhoneNumber(auth, formattedPhone, verifier);
+    if (typeof window !== "undefined") {
+      window.confirmationResult = _confirmationResult;
+    }
+    return {
+      success: true,
+      confirmationResult: _confirmationResult,
+      phone: formattedPhone,
+      message: `OTP sent successfully via Firebase to ${formattedPhone}`
+    };
+  } catch (err) {
+    // Reset reCAPTCHA on failure so user can immediately retry
+    resetRecaptcha();
+
+    let userMessage = err.message || "Failed to send OTP.";
+    if (err.code === "auth/invalid-phone-number") {
+      userMessage = "Invalid phone number format. Please enter a valid 10-digit mobile number.";
+    } else if (err.code === "auth/too-many-requests") {
+      userMessage = "Too many attempts. Please wait a few minutes before requesting another OTP.";
+    } else if (err.code === "auth/quota-exceeded") {
+      userMessage = "SMS verification quota temporarily exceeded. Please try again later or continue as Guest Farmer.";
+    } else if (err.code === "auth/captcha-check-failed") {
+      userMessage = "reCAPTCHA verification failed. Please refresh and try again.";
+    } else if (err.code === "auth/unauthorized-domain") {
+      userMessage = "This domain is not authorized in Firebase Console for phone authentication.";
+    }
+
+    const enhancedErr = new Error(userMessage);
+    enhancedErr.code = err.code;
+    enhancedErr.originalError = err;
+    throw enhancedErr;
+  }
 }
 
 /**
- * Verifies the 6-digit OTP code with Firebase
+ * Verifies the 6-digit OTP code with Firebase and establishes the authenticated session
  */
 export async function verifyFirebasePhoneOtp(code) {
-  if (!_confirmationResult) {
-    throw new Error("No pending OTP request found. Please request a code first.");
+  if (!_confirmationResult && typeof window !== "undefined" && window.confirmationResult) {
+    _confirmationResult = window.confirmationResult;
   }
-  const result = await _confirmationResult.confirm(code);
-  return result.user;
+  if (!_confirmationResult) {
+    throw new Error("No pending OTP request found. Please request a verification code first.");
+  }
+
+  const cleanCode = String(code).trim().replace(/\D/g, "");
+  const result = await _confirmationResult.confirm(cleanCode);
+  const session = await handleAuthSuccess(result.user);
+  return { user: result.user, session };
+}
+
+export function getConfirmationResult() {
+  return _confirmationResult;
 }
 
 async function handleAuthSuccess(user) {
@@ -237,8 +349,11 @@ if (typeof window !== "undefined") {
     getFirebaseApp,
     getFirebaseAuth,
     setupRecaptcha,
+    resetRecaptcha,
     sendFirebasePhoneOtp,
     verifyFirebasePhoneOtp,
+    setAppVerificationDisabledForTesting,
+    getConfirmationResult,
     signInWithGoogleFirebase,
     checkRedirectResult,
     initAuthListener,

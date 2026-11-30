@@ -28,11 +28,24 @@ export async function diagnoseLeaf(imageBase64: string, mediaType: string, cropH
 }
 
 export async function mandiPrice(crop: string, state: string, language: string) {
-  const { data, error } = await supabase.functions.invoke("mandi-price", {
-    body: { crop, state, language }
-  });
-  if (error) throw error;
-  return data as { available: boolean; price?: string; trend?: string; summary: string };
+  // Website and mobile use the same verified backend records and filters.
+  void language;
+  const baseUrl = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || "https://www.agroai.live").replace(/\/+$/, "");
+  const params = new URLSearchParams({ state, commodity: crop });
+  const response = await fetch(`${baseUrl}/api/market/mandi?${params.toString()}`, { cache: "no-store" });
+  if (!response.ok) throw new Error(`Mandi request failed (${response.status})`);
+  return await response.json() as {
+    available: boolean;
+    source?: string;
+    latest_observation_date?: string | null;
+    last_retrieved_at?: string | null;
+    message?: string;
+    records: Array<{
+      id: string; commodity: string; variety?: string; market_name: string; district?: string;
+      state: string; min_price: number; max_price: number; modal_price: number; unit: string;
+      price_date: string | null; metadata?: { source?: string; retrieved_at?: string | null; freshness?: string; data_type?: string };
+    }>;
+  };
 }
 
 /** Open-Meteo is free, keyless, and CORS-friendly — called directly from the browser. */

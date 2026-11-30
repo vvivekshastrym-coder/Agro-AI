@@ -15,8 +15,10 @@ export default function Market() {
   const [crop, setCrop] = useState(initialCrop);
   const [state, setState] = useState(initialState);
   const [loading, setLoading] = useState(false);
-  const [result, setResult] = useState<{ available: boolean; price?: string; trend?: string; summary: string } | null>(null);
+  const [result, setResult] = useState<Awaited<ReturnType<typeof mandiPrice>> | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [district, setDistrict] = useState("");
+  const [marketSearch, setMarketSearch] = useState("");
 
   // Sync state & crop when profile/crops become available
   useEffect(() => {
@@ -39,7 +41,7 @@ export default function Market() {
       const res = await mandiPrice(crop, state, language);
       setResult(res);
     } catch {
-      setError("Live data unavailable. Please try again.");
+      setError("Could not retrieve market data. Check your connection and retry.");
     } finally {
       setLoading(false);
     }
@@ -59,7 +61,8 @@ export default function Market() {
     <div className="p-4 flex flex-col gap-4 lg:grid lg:grid-cols-2 lg:items-start lg:gap-6 lg:p-8">
       <div className="lg:col-span-2">
         <div className="text-xs text-ink-soft">/market</div>
-        <h2 className="text-xl font-semibold text-forest">Mandi Market</h2>
+        <h2 className="text-xl font-semibold text-forest">Wholesale Mandi Prices</h2>
+        <p className="text-xs text-ink-soft">Official market reports only. Reporting date and retrieval time are shown separately.</p>
         {crops.length > 0 && (
           <p className="text-xs text-forest mt-0.5">
             Defaulted to your farm crop: <span className="font-bold">{crops[0].crop_name}</span> ({profile?.state || "Karnataka"})
@@ -93,12 +96,19 @@ export default function Market() {
             ))}
           </select>
         </div>
+        <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+          <select value={district} onChange={(e) => setDistrict(e.target.value)} className="flex-1 border border-line rounded-full px-4 py-2.5 text-sm bg-cream">
+            <option value="">All districts</option>
+            {["Mandya", "Mysuru", "Bengaluru Urban", "Maddur", "Nagamangala", "Pandavapura"].map((d) => <option key={d}>{d}</option>)}
+          </select>
+          <input value={marketSearch} onChange={(e) => setMarketSearch(e.target.value)} placeholder="Search market" className="flex-1 border border-line rounded-full px-4 py-2.5 text-sm bg-cream" />
+        </div>
         <button
           onClick={getForecast}
           disabled={loading}
           className="mt-3 w-full bg-saffron text-[#3A2408] rounded-full py-2.5 text-sm font-semibold disabled:opacity-50 hover:opacity-90 active:scale-95 transition-all"
         >
-          {loading ? "Fetching…" : "Get forecast"}
+          {loading ? "Loading prices…" : "Refresh prices"}
         </button>
 
         {error && <div className="mt-3 text-sm text-red-700">{error}</div>}
@@ -106,19 +116,16 @@ export default function Market() {
 
         {result && (
           <div className="mt-4 lg:mt-0">
-            {result.available ? (
-              <>
-                <div className="text-center mb-3">
-                  <div className="font-display text-3xl font-bold text-saffron">{result.price}</div>
-                  <span className="inline-block mt-1.5 bg-leaf-pale text-forest rounded-full px-3 py-1 text-xs font-semibold">
-                    {result.trend}
-                  </span>
-                </div>
-                <p className="text-sm leading-relaxed">{result.summary}</p>
-              </>
-            ) : (
-              <p className="text-sm text-ink-soft italic">{result.summary}</p>
-            )}
+            {result.available ? <div className="space-y-3">
+              <div className="text-xs text-ink-soft">Source: {result.source || "Verified market source"} · Latest report: {result.latest_observation_date || "date unavailable"}</div>
+              {result.records.filter((r) => (!district || `${r.district} ${r.market_name}`.toLowerCase().includes(district.toLowerCase())) && (!marketSearch || r.market_name.toLowerCase().includes(marketSearch.toLowerCase()))).map((r) => <article key={r.id} className="rounded-2xl border border-line p-3">
+                <div className="flex justify-between gap-3"><div><div className="font-semibold text-forest">{r.commodity}</div><div className="text-xs text-ink-soft">{r.market_name}, {r.district}</div></div><span className="text-[10px] rounded-full bg-leaf-pale px-2 py-1 h-fit">{r.metadata?.freshness || "UNKNOWN"}</span></div>
+                <div className="mt-2 text-lg font-bold text-saffron">₹{r.modal_price.toLocaleString("en-IN")} / {r.unit}</div>
+                <div className="text-xs text-ink-soft">Min ₹{r.min_price.toLocaleString("en-IN")} · Max ₹{r.max_price.toLocaleString("en-IN")} · Report date {r.price_date || "unknown"}</div>
+                <div className="text-[10px] text-ink-soft">{r.metadata?.source || "Verified market source"} · Retrieved {r.metadata?.retrieved_at ? new Date(r.metadata.retrieved_at).toLocaleString() : "time unavailable"}</div>
+              </article>)}
+              <p className="text-xs text-ink-soft">Older rows show reporting history. No unpublished price is estimated.</p>
+            </div> : <p className="text-sm text-ink-soft">{result.message || "No verified report is available for this selection."}</p>}
           </div>
         )}
       </div>

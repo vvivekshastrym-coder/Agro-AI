@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, Query, HTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy import func, or_
 from typing import Optional, List, Dict, Any
-from datetime import datetime, date
+from datetime import datetime, date, timezone
 import math
 import time
 import os
@@ -336,7 +336,8 @@ async def fetch_agmarknet_live(state: Optional[str], commodity: Optional[str], d
     params = {
         "api-key": DATA_GOV_IN_API_KEY,
         "format": "json",
-        "limit": "25"
+        "limit": "100",
+        "sort[arrival_date]": "desc",
     }
     if state:
         params["filters[state]"] = state
@@ -344,7 +345,7 @@ async def fetch_agmarknet_live(state: Optional[str], commodity: Optional[str], d
         params["filters[commodity]"] = commodity
 
     try:
-        async with httpx.AsyncClient(timeout=2.0) as client:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(15.0, connect=5.0)) as client:
             resp = await client.get(url, params=params)
             if resp.status_code == 200:
                 payload = resp.json()
@@ -358,11 +359,14 @@ async def fetch_agmarknet_live(state: Optional[str], commodity: Optional[str], d
                         dist = r.get("district") or ""
                         var = r.get("variety") or "Standard"
                         grade = r.get("grade") or ""
-                        arrival_str = r.get("arrival_date") or ""
-                        try:
-                            p_date = datetime.strptime(arrival_str, "%d/%m/%Y").date() if arrival_str else date.today()
-                        except Exception:
-                            p_date = date.today()
+                        arrival_str = str(r.get("arrival_date") or "").strip()
+                        p_date = None
+                        for fmt in ("%d/%m/%Y", "%Y-%m-%d", "%d-%b-%Y"):
+                            try:
+                                p_date = datetime.strptime(arrival_str, fmt).date()
+                                break
+                            except ValueError:
+                                continue
 
                         try:
                             modal_p = float(r.get("modal_price", 0))
@@ -377,8 +381,10 @@ async def fetch_agmarknet_live(state: Optional[str], commodity: Optional[str], d
                         except Exception:
                             max_p = modal_p
 
-                        # Cache into DB if valid (deduplicated on state+commodity+variety+market+date)
-                        if modal_p > 0:
+                        # Preserve only source observations with a valid reported date and price range.
+                        valid_prices = all(math.isfinite(v) and v > 0 for v in (min_p, max_p, modal_p))
+                        valid_range = min_p <= modal_p <= max_p
+                        if p_date and p_date <= date.today() and valid_prices and valid_range:
                             existing = db.query(MarketPrice).filter(
                                 MarketPrice.state == st,
                                 MarketPrice.commodity == comm,
@@ -407,6 +413,8 @@ async def fetch_agmarknet_live(state: Optional[str], commodity: Optional[str], d
                                 except Exception:
                                     db.rollback()
 
+                        if not p_date or p_date > date.today() or not valid_prices or not valid_range:
+                            continue
                         parsed.append({
                             "id": r.get("id") or str(uuid.uuid4()),
                             "commodity": comm,
@@ -423,14 +431,26 @@ async def fetch_agmarknet_live(state: Optional[str], commodity: Optional[str], d
                             "metadata": {
                                 "source": "AGMARKNET / data.gov.in",
                                 "source_url": "https://www.data.gov.in/catalog/current-daily-price-various-commodities-various-markets-mandi",
-                                "last_updated": datetime.utcnow().isoformat() + "Z",
+                                "retrieved_at": datetime.now(timezone.utc).isoformat(),
+                                "last_updated": datetime.now(timezone.utc).isoformat(),
+                                "freshness": _mandi_freshness(p_date),
                                 "data_type": "AGMARKNET DAILY OBSERVATION"
                             }
                         })
-                    return parsed
+                    if parsed:
+                        return parsed
     except Exception as exc:
         logger.warning("Could not reach data.gov.in Agmarknet API: %s", exc)
     return None
+
+
+def _mandi_freshness(observed: date) -> str:
+    age_days = max((date.today() - observed).days, 0)
+    if age_days <= 3:
+        return "FRESH"
+    if age_days <= 10:
+        return "DELAYED"
+    return "STALE"
 
 
 # ── MASTER APMC DIRECTORY ENDPOINTS ────────────────────────────
@@ -645,6 +665,10 @@ async def get_market_prices(
 async def get_mandi_prices(
     state: Optional[str] = "Karnataka",
     commodity: Optional[str] = None,
+    district: Optional[str] = None,
+    market: Optional[str] = None,
+    from_date: Optional[date] = None,
+    to_date: Optional[date] = None,
     db: Session = Depends(get_db)
 ):
     """
@@ -652,7 +676,7 @@ async def get_mandi_prices(
     Backwards compatible endpoint returning genuine mandi prices.
     Uses bounded 30-minute memory cache and transparent metadata.
     """
-    cache_key = f"{state or ''}:{commodity or ''}".strip().lower()
+    cache_key = f"{state or ''}:{district or ''}:{market or ''}:{commodity or ''}:{from_date or ''}:{to_date or ''}".strip().lower()
     now_ts = time.time()
 
     if cache_key in _MANDI_CACHE:
@@ -664,7 +688,6 @@ async def get_mandi_prices(
             return c
 
     _ensure_master_mandi_directory(db)
-    _ensure_reference_mandi_prices(db)
 
     # 1. Try real-time query to official Data.gov.in Agmarknet API
     live_records = await fetch_agmarknet_live(state, commodity, db)
@@ -685,20 +708,31 @@ async def get_mandi_prices(
     if commodity:
         q = q.filter(MarketPrice.commodity.ilike(f"%{commodity}%"))
 
-    prices = q.order_by(MarketPrice.price_date.desc()).limit(30).all()
-    if not prices and commodity:
-        prices = db.query(MarketPrice).filter(MarketPrice.commodity.ilike(f"%{commodity}%")).limit(10).all()
+    if district:
+        q = q.filter(MarketPrice.district.ilike(f"%{district.strip()}%"))
+    if market:
+        q = q.filter(MarketPrice.market_name.ilike(f"%{market.strip()}%"))
+    # Old demo/reference rows were incorrectly stored as government bulletin data.
+    # Keep only sourced production observations and verified admin imports.
+    q = q.filter(~MarketPrice.data_source.ilike("%State APMC Daily Bulletin%"))
+    if from_date:
+        q = q.filter(MarketPrice.price_date >= from_date)
+    if to_date:
+        q = q.filter(MarketPrice.price_date <= to_date)
+    prices = q.order_by(MarketPrice.price_date.desc()).limit(100).all()
 
     if not prices:
         return {
             "available": False,
             "source": "Agmarknet (data.gov.in)",
-            "message": "Live APMC mandi data unavailable for selected state/commodity at this moment.",
+            "status": "unavailable",
+            "message": "No verified AGMARKNET records are available for these filters. Check the source connection or try again later.",
             "records": []
         }
 
     records = []
     for p in prices:
+        observed = p.price_date.date() if isinstance(p.price_date, datetime) else p.price_date
         records.append({
             "id": p.id,
             "commodity": p.commodity,
@@ -710,18 +744,20 @@ async def get_mandi_prices(
             "max_price": p.max_price,
             "modal_price": p.modal_price,
             "unit": p.unit,
-            "price_date": p.price_date.strftime("%Y-%m-%d") if p.price_date else None,
+            "price_date": observed.strftime("%Y-%m-%d") if observed else None,
             "metadata": {
-                "source": p.data_source or "Agmarknet / Govt Mandi Data API",
-                "last_updated": getattr(p, "created_at", None).isoformat() if getattr(p, "created_at", None) else (p.price_date.strftime("%Y-%m-%d") if p.price_date else None),
-                "data_type": "VERIFIED MANDI DATA"
+                "source": p.data_source or "Verified market import",
+                "retrieved_at": getattr(p, "created_at", None).isoformat() if getattr(p, "created_at", None) else None,
+                "freshness": _mandi_freshness(observed) if observed else "UNAVAILABLE",
+                "data_type": "OFFICIAL_WHOLESALE" if "AGMARKNET" in (p.data_source or "").upper() else "VERIFIED_IMPORT"
             }
         })
 
     result = {
         "available": True,
-        "source": "Agmarknet Official Mandi Portal",
-        "last_updated": datetime.utcnow().isoformat() + "Z",
+        "source": records[0]["metadata"]["source"],
+        "latest_observation_date": max((r["price_date"] for r in records if r["price_date"]), default=None),
+        "last_retrieved_at": max((r["metadata"]["retrieved_at"] for r in records if r["metadata"]["retrieved_at"]), default=None),
         "records": records
     }
     _MANDI_CACHE[cache_key] = (result, now_ts + _MANDI_CACHE_TTL)

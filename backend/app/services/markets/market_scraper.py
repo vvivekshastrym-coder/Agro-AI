@@ -51,9 +51,16 @@ def is_safe_url(url: str) -> bool:
 
         # Resolve hostname to IPv4/IPv6 and verify not private, loopback, or link-local
         addrs = socket.getaddrinfo(hostname, None)
+        nat64_net = ipaddress.IPv6Network("64:ff9b::/96")
         for family, _, _, _, sockaddr in addrs:
             ip_str = sockaddr[0]
             ip = ipaddress.ip_address(ip_str)
+            if isinstance(ip, ipaddress.IPv6Address) and ip in nat64_net:
+                embedded_v4 = ipaddress.IPv4Address(ip.packed[-4:])
+                if embedded_v4.is_private or embedded_v4.is_loopback or embedded_v4.is_link_local or embedded_v4.is_multicast or embedded_v4.is_reserved:
+                    logger.warning("SSRF blocked private embedded NAT64 IP: %s (%s)", embedded_v4, hostname)
+                    return False
+                continue
             if (
                 ip.is_private
                 or ip.is_loopback

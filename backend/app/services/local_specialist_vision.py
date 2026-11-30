@@ -78,7 +78,7 @@ def _load_bundle():
     if not is_local_specialist_enabled():
         return None, None, None
     onnx_p, meta_p = _model_paths()
-    key = f"{onnx_p.resolve()}::{onnx_p.stat().st_mtime_ns}::{meta_p.stat().st_mtime_ns}"
+    key = f"{onnx_p.resolve()}::{onnx_p.stat().st_mtime_ns}"
     if _SESSION_CACHE["loaded_path"] == key and _SESSION_CACHE["session"] is not None:
         return _SESSION_CACHE["session"], _SESSION_CACHE["meta"], _SESSION_CACHE["prototypes"]
 
@@ -90,9 +90,6 @@ def _load_bundle():
     num_probs = len(meta["problems"])
     emb_dim = int(meta.get("embedding_dim", 576))
     prototypes = np.frombuffer(raw_proto, dtype=np.float16).astype(np.float32).reshape(num_probs, emb_dim)
-    global_mean = None
-    if meta.get("global_mean_fp16_b64"):
-        global_mean = np.frombuffer(base64.b64decode(meta["global_mean_fp16_b64"]), dtype=np.float16).astype(np.float32).reshape(emb_dim)
 
     sess_opts = ort.SessionOptions()
     sess_opts.intra_op_num_threads = 2
@@ -102,7 +99,6 @@ def _load_bundle():
     _SESSION_CACHE["session"] = sess
     _SESSION_CACHE["meta"] = meta
     _SESSION_CACHE["prototypes"] = prototypes
-    _SESSION_CACHE["global_mean"] = global_mean
     return sess, meta, prototypes
 
 
@@ -122,13 +118,13 @@ def _preprocess_224(image_bytes: bytes):
     w, h = im.size
     scale = 240.0 / max(min(w, h), 1)
     nw, nh = max(224, int(round(w * scale))), max(224, int(round(h * scale)))
-    im = im.resize((nw, nh), Image.Resampling.BILINEAR)
+    im224_full = im.resize((nw, nh), Image.Resampling.BILINEAR)
     x0 = (nw - 224) // 2
     y0 = (nh - 224) // 2
-    im = im.crop((x0, y0, x0 + 224, y0 + 224))
-    arr = np.asarray(im, dtype=np.float32) / 255.0
+    crop_im = im224_full.crop((x0, y0, x0 + 224, y0 + 224))
+    arr = np.asarray(crop_im, dtype=np.float32) / 255.0
     chw = np.transpose(arr, (2, 0, 1))[None, :, :, :]
-    return chw, arr
+    return chw, arr, crop_im
 
 
 def _softmax_1d(logits):
@@ -160,19 +156,13 @@ def predict_with_local_specialist(
     import numpy as np
 
     try:
-        x_np, rgb_hwc = _preprocess_224(image_bytes)
+        x_np, rgb_hwc, crop_im = _preprocess_224(image_bytes)
         emb_b, crop_logits_b, prob_logits_b = sess.run(None, {"input_rgb_01": x_np})
     except Exception as exc:
         logger.warning("Local specialist ONNX inference failed: %s", exc)
         return None, None
 
-    emb_raw = emb_b[0]
-    global_mean = _SESSION_CACHE.get("global_mean")
-    if global_mean is not None:
-        c_vec = emb_raw - global_mean
-        emb = c_vec / (float(np.linalg.norm(c_vec)) + 1e-8)
-    else:
-        emb = emb_raw
+    emb = emb_b[0]
     crop_logits = crop_logits_b[0]
     prob_logits = prob_logits_b[0]
 
@@ -184,20 +174,18 @@ def predict_with_local_specialist(
 
     cos_sims = emb @ prototypes.T
     max_cos = float(np.max(cos_sims))
-    ood_thr = float(cal.get("ood_cosine_threshold", 0.35))
-    in_domain_mod_cos = float(cal.get("in_domain_mod_cosine", ood_thr + 0.06))
-    in_domain_high_cos = float(cal.get("in_domain_high_cosine", in_domain_mod_cos + 0.06))
+    ood_thr = float(cal.get("ood_cosine_threshold", 0.58))
+    in_domain_mod_cos = max(ood_thr + 0.05, float(cal.get("in_domain_mod_cosine", ood_thr + 0.06)))
+    in_domain_high_cos = max(in_domain_mod_cos + 0.05, float(cal.get("in_domain_high_cosine", ood_thr + 0.12)))
 
-    # Foliar naturalness + high-frequency noise / blank-frame OOD score
-    r_ch, g_ch, b_ch = rgb_hwc[:, :, 0], rgb_hwc[:, :, 1], rgb_hwc[:, :, 2]
+    # Additional color-variance & entropy sanity check for blank/uniform/synthetic drawings
     rgb_std = float(rgb_hwc.std())
-    exg = 2.0 * g_ch - r_ch - b_ch
-    pigment_frac = float(((exg > 0.04) | ((g_ch > b_ch * 1.08) & (r_ch > b_ch * 1.05))).mean())
-    hf_diff = float(np.abs(rgb_hwc[:, 1:, :] - rgb_hwc[:, :-1, :]).mean())
-    nat_score = 0.0 if (rgb_std < 0.03 or hf_diff > 0.22) else (0.5 + 0.5 * min(1.0, max(0.0, pigment_frac * 2.5)))
-    ood_composite = max_cos * nat_score
+    gray = crop_im.convert("L")
+    hist = np.array(gray.histogram(), dtype=np.float32)
+    hist = hist / (hist.sum() + 1e-8)
+    entropy = float(-np.sum(hist * np.log2(hist + 1e-12)))
 
-    if ood_composite < ood_thr or rgb_std < 0.03:
+    if max_cos < ood_thr or rgb_std < 0.025 or entropy < 4.2:
         return (
             {
                 "plant_identification": {
@@ -208,7 +196,7 @@ def predict_with_local_specialist(
                     "identification_confidence": "low",
                     "visible_features": [],
                     "candidate_crops": [],
-                    "uncertain_reason": "Visual features fall outside known crop leaf distributions.",
+                    "uncertain_reason": "Visual features fall outside natural crop leaf distributions or show synthetic flat drawing properties.",
                 },
                 "diagnosis": {},
             },

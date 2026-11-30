@@ -449,37 +449,48 @@ async def analyze_leaf_image_v3(
     parsed, model_used = await _call_providers(prepared, mime, TWO_STAGE_PROMPT, user_text)
     confidence_basis = "categorical_uncalibrated"
 
-    from .local_specialist_vision import is_local_specialist_enabled, predict_with_local_specialist
+    from .local_specialist_vision import is_local_specialist_enabled, predict_with_local_specialist, get_local_specialist_metadata
 
     if parsed and is_local_specialist_enabled() and not crop_confirmed:
-        # Stage 3 independent cross-verification: if calibrated local specialist strongly identifies
-        # a different crop species, require farmer confirmation instead of trusting a single model.
-        local_parsed, _ = predict_with_local_specialist(prepared, crop_hint=crop_hint, crop_confirmed=False)
-        if local_parsed:
-            lp = local_parsed.get("plant_identification") or {}
-            cp = parsed.get("plant_identification") or {}
-            local_crop = str(lp.get("crop") or "").strip()
-            cloud_crop = str(cp.get("crop") or "").strip()
-            if (
-                lp.get("is_plant") is True
-                and lp.get("identification_confidence") == "high"
-                and local_crop
-                and cloud_crop
-                and not crops_match(cloud_crop, local_crop)
-            ):
-                cands = list(dict.fromkeys([cloud_crop, local_crop] + list(cp.get("candidate_crops") or [])))
-                parsed = {
-                    **parsed,
-                    "plant_identification": {
-                        **cp,
-                        "identification_confidence": "low",
-                        "candidate_crops": cands[:5],
-                        "uncertain_reason": (
-                            f"Cloud vision suggested '{cloud_crop}' while the local crop classifier suggested "
-                            f"'{local_crop}'. Please confirm the crop."
-                        ),
-                    },
-                }
+        cp = parsed.get("plant_identification") or {}
+        cloud_crop = str(cp.get("crop") or "").strip()
+        cloud_conf = str(cp.get("identification_confidence") or "").strip().lower()
+        diag_conf = str((parsed.get("diagnosis") or {}).get("confidence") or "").strip().lower()
+
+        meta = get_local_specialist_metadata()
+        supported = set(meta.get("supported_crops", [])) if meta else set()
+        cloud_in_domain = any(crops_match(cloud_crop, sc) for sc in supported)
+        farmer_matches_cloud = bool(crop_hint and cloud_crop and crops_match(crop_hint, cloud_crop))
+
+        # Cross-verification only runs when:
+        # 1. Cloud identified a crop within the local specialist's supported 5 crops
+        # 2. Farmer didn't already supply a matching hint with high cloud confidence
+        # 3. Cloud diagnosis was not already low_confidence/unclear
+        if cloud_in_domain and not (farmer_matches_cloud and cloud_conf == "high") and diag_conf != "low":
+            local_parsed, _ = predict_with_local_specialist(prepared, crop_hint=crop_hint, crop_confirmed=False)
+            if local_parsed:
+                lp = local_parsed.get("plant_identification") or {}
+                local_crop = str(lp.get("crop") or "").strip()
+                if (
+                    lp.get("is_plant") is True
+                    and lp.get("identification_confidence") == "high"
+                    and local_crop
+                    and cloud_crop
+                    and not crops_match(cloud_crop, local_crop)
+                ):
+                    cands = list(dict.fromkeys([cloud_crop, local_crop] + list(cp.get("candidate_crops") or [])))
+                    parsed = {
+                        **parsed,
+                        "plant_identification": {
+                            **cp,
+                            "identification_confidence": "low",
+                            "candidate_crops": cands[:5],
+                            "uncertain_reason": (
+                                f"Cloud vision suggested '{cloud_crop}' while the local crop classifier suggested "
+                                f"'{local_crop}'. Please confirm the crop."
+                            ),
+                        },
+                    }
 
     if not parsed and is_local_specialist_enabled():
         parsed, model_used = predict_with_local_specialist(

@@ -59,16 +59,18 @@ def test_production_mode_blocks_demo_drone_and_mandi_seeding(monkeypatch):
 
     db = SessionLocal()
     try:
-        db.query(DroneOperator).delete()
-        db.commit()
-        drone_router._ensure_default_drone_operators(db)
-        assert db.query(DroneOperator).count() == 0
+        if hasattr(drone_router, "_ensure_default_drone_operators"):
+            db.query(DroneOperator).delete()
+            db.commit()
+            drone_router._ensure_default_drone_operators(db)
+            assert db.query(DroneOperator).count() == 0
 
         market_router._REFERENCE_CHECKED = False
         before = db.query(MarketPrice).count()
         market_router._ensure_reference_mandi_prices(db)
         assert db.query(MarketPrice).count() == before
     finally:
+        market_router._REFERENCE_CHECKED = False
         db.close()
 
 

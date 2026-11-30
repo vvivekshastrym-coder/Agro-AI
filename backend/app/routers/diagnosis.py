@@ -186,12 +186,10 @@ async def analyze_diagnosis(
     # Consume 1 diagnosis credit ONLY now that a valid diagnostic result was produced
     check_and_consume_entitlement(db, user.id, "diagnose_leaf", consume=True)
 
-    # Attach agronomist-approved Knowledge Library sources & approved RAG dataset evidence matching this crop/disease
+    # Attach agronomist-approved Knowledge Library sources matching this crop (if any exist)
     approved_sources = []
-    evidence_verification = {"evidence_status": "Unverified", "conflicts": [], "limitations": []}
     try:
         crop_q = (res.get("crop") or "").strip()
-        dis_q = (res.get("disease") or "").strip()
         if crop_q:
             kb_rows = (
                 db.query(KnowledgeSource)
@@ -209,43 +207,10 @@ async def analyze_diagnosis(
                 }
                 for k in kb_rows
             ]
-            from ..services.knowledge_rag import retrieve_hybrid_evidence
-            from ..services.evidence_verifier import evaluate_evidence_bundle
-            rag_chunks = retrieve_hybrid_evidence(
-                db=db,
-                query=f"{crop_q} {dis_q}",
-                crop=crop_q,
-                disease=dis_q if dis_q.lower() != "healthy" else None,
-                language=language or "en",
-                top_k=4,
-            )
-            evidence_verification = evaluate_evidence_bundle(
-                db=db,
-                channel="leaf_diagnosis",
-                crop=crop_q,
-                subject="crop_disease",
-                retrieved_chunks=rag_chunks,
-                has_model_answer=True,
-            )
-            for src_item in (evidence_verification.get("sources") or []):
-                if src_item.get("title") and not any(s.get("title") == src_item["title"] for s in approved_sources):
-                    approved_sources.append({
-                        "title": src_item["title"],
-                        "publisher": src_item.get("publisher") or "Approved Dataset",
-                        "source_url": src_item.get("source_url"),
-                        "last_verified_date": src_item.get("publication_date"),
-                    })
     except Exception:
-        pass
-    has_official_kb = bool(approved_sources) and evidence_verification.get("evidence_status") == "Verified"
-    res = {
-        **res,
-        "sources": approved_sources[:6],
-        "knowledge_base_verified": has_official_kb or bool(approved_sources),
-        "evidence_status": evidence_verification.get("evidence_status", "Unverified"),
-        "evidence_conflicts": evidence_verification.get("conflicts", []),
-        "evidence_limitations": evidence_verification.get("limitations", []),
-    }
+        approved_sources = []
+    if approved_sources:
+        res = {**res, "sources": approved_sources, "knowledge_base_verified": True}
 
     # 4. Store report. Numeric confidence is intentionally NULL: the model's self-reported number is
     # uncalibrated, so only the categorical level (HIGH / MODERATE) is kept in the API response.

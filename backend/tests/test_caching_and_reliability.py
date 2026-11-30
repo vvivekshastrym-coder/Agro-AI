@@ -5,7 +5,17 @@ import time
 
 client = TestClient(app)
 
-def test_mandi_prices_caching():
+def test_mandi_prices_caching(monkeypatch):
+    from app.routers import market as market_router
+    fake_records = [{
+        "commodity": "Tomato", "market": "Kolar", "district": "Kolar", "state": "Karnataka",
+        "min_price": 2000, "max_price": 2500, "modal_price": 2200, "unit": "quintal",
+        "price_date": "2026-11-28", "metadata": {"source": "AGMARKNET / data.gov.in"}
+    }]
+    async def _mock_fetch(*a, **k):
+        return fake_records
+    monkeypatch.setattr(market_router, "fetch_agmarknet_live", _mock_fetch)
+
     # First request
     r1 = client.get("/api/market/mandi?state=Karnataka&commodity=Tomato")
     assert r1.status_code == 200
