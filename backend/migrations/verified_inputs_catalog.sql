@@ -3,6 +3,7 @@ ALTER TABLE marketplace_sellers ALTER COLUMN is_verified SET DEFAULT FALSE;
 ALTER TABLE marketplace_products ADD COLUMN IF NOT EXISTS manufacturer VARCHAR(150);
 ALTER TABLE marketplace_products ADD COLUMN IF NOT EXISTS description TEXT;
 ALTER TABLE marketplace_products ADD COLUMN IF NOT EXISTS unit VARCHAR(16);
+ALTER TABLE marketplace_products ADD COLUMN IF NOT EXISTS suitable_crops JSONB;
 ALTER TABLE marketplace_products ADD COLUMN IF NOT EXISTS currency VARCHAR(3) NOT NULL DEFAULT 'INR';
 ALTER TABLE marketplace_products ADD COLUMN IF NOT EXISTS verification_status VARCHAR(20) NOT NULL DEFAULT 'pending';
 ALTER TABLE marketplace_products ADD COLUMN IF NOT EXISTS is_verified BOOLEAN NOT NULL DEFAULT FALSE;

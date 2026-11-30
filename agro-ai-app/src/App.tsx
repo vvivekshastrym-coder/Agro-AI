@@ -16,6 +16,7 @@ import Market from "./pages/Market";
 import PestRadar from "./pages/PestRadar";
 import More from "./pages/More";
 import DroneServices from "./pages/DroneServices";
+import InputsCompare from "./pages/InputsCompare";
 
 function hasOAuthUrlParams(): boolean {
   const search = window.location.search || "";
@@ -76,6 +77,7 @@ function MainLayout() {
             <Route path="/agro-gpt" element={<AgroGPT />} />
             <Route path="/weather" element={<Weather />} />
             <Route path="/market" element={<Market />} />
+            <Route path="/inputs" element={<InputsCompare />} />
             <Route path="/pest-radar" element={<PestRadar />} />
             <Route path="/more" element={<More />} />
             <Route path="/drone-services" element={<DroneServices />} />

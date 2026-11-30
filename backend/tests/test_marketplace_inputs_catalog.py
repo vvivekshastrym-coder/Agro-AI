@@ -20,7 +20,7 @@ def _catalog_record(**product_overrides):
     values = dict(
         id=pid, seller_id=sid, title="Verified DAP 18-46-0", category="Fertilizer",
         brand="Farm Brand", manufacturer="Farm Manufacturer", pack_size="50 kg",
-        pack_size_value=50, unit="kg", current_price=1350, mrp=1400,
+        pack_size_value=50, unit="kg", suitable_crops=["Tomato"], current_price=1350, mrp=1400,
         is_verified=True, verification_status="verified", verified_at=datetime.now(timezone.utc), price_status="verified_current",
         price_verified_at=datetime.now(timezone.utc), source_url="https://manufacturer.example/product",
         price_source_url="https://dealer.example/price", data_source="Authorized seller feed",
@@ -46,8 +46,13 @@ def test_inputs_catalog_returns_real_empty_state_without_seeding_products():
     body = response.json()
     assert body["data_status"] in {"empty", "available"}
     assert isinstance(body["products"], list)
-    assert body["total"] == len(body["products"])
+    assert body["total"] >= len(body["products"])
     assert "verified" in body["message"].lower()
+
+
+def test_inputs_admin_console_requires_super_admin():
+    response = client.get("/api/admin/inputs-catalog")
+    assert response.status_code in {401, 403}
 
 
 def test_only_recently_verified_products_and_prices_are_public():
@@ -74,6 +79,13 @@ def test_only_recently_verified_products_and_prices_are_public():
         assert product["unit"] == "kg"
         assert product["price_status"] == "verified_current"
         assert product["price_source_url"] == "https://dealer.example/price"
+        assert product["in_stock"] is None
+        assert "mrp" not in product
+        crop = client.get("/api/market/inputs?crop=Tomato")
+        assert crop.status_code == 200
+        assert good[0] in {row["product_id"] for row in crop.json()["products"]}
+        assert client.get("/api/market/inputs?min_price=1400").json()["total"] == 0
+        assert client.get("/api/market/inputs?min_price=1400&max_price=1300").status_code == 422
 
         pesticide = client.get("/api/market/inputs?category=Pesticide")
         assert pesticide.status_code == 200

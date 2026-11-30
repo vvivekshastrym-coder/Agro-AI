@@ -1716,6 +1716,8 @@
         <input id="inputsSearch" type="search" maxlength="120" placeholder="Search product, brand or manufacturer" aria-label="Search agricultural products" onkeydown="if(event.key==='Enter')loadInputsProducts()">
         <input id="inputsBrand" type="search" maxlength="100" placeholder="Brand" aria-label="Filter by brand" onkeydown="if(event.key==='Enter')loadInputsProducts()">
         <input id="inputsLocation" type="search" maxlength="100" placeholder="District or state" aria-label="Filter by seller location" onkeydown="if(event.key==='Enter')loadInputsProducts()">
+        <input id="inputsMinPrice" type="number" min="0" step="0.01" placeholder="Min ₹" aria-label="Minimum pack price">
+        <input id="inputsMaxPrice" type="number" min="0" step="0.01" placeholder="Max ₹" aria-label="Maximum pack price">
         <select id="inputsSort" aria-label="Sort products" onchange="loadInputsProducts()"><option value="price">Price per unit</option><option value="relevance">Product name</option></select>
         <button type="button" class="btn btn-outline" onclick="loadInputsProducts()">Search</button>
       </div>
@@ -7535,9 +7537,13 @@ async function loadInputsProducts(cat){
     const query = document.getElementById('inputsSearch')?.value.trim();
     const brand = document.getElementById('inputsBrand')?.value.trim();
     const location = document.getElementById('inputsLocation')?.value.trim();
+    const minPrice = document.getElementById('inputsMinPrice')?.value;
+    const maxPrice = document.getElementById('inputsMaxPrice')?.value;
     if(query) params.set('query', query);
     if(brand) params.set('brand', brand);
     if(location) params.set('location', location);
+    if(minPrice) params.set('min_price', minPrice);
+    if(maxPrice) params.set('max_price', maxPrice);
     const url = `/api/market/inputs?${params.toString()}`;
     const res = await fetch(url, { signal: controller.signal });
     if(sequence !== inputsRequestSequence) return;
@@ -7567,7 +7573,11 @@ async function loadInputsProducts(cat){
           <span style="font-size:20px;font-weight:700;color:var(--forest);">₹${escHtml(p.current_price ?? '')}</span>
           ${p.mrp > p.current_price ? `<span class="muted" style="text-decoration:line-through;font-size:13px;">₹${escHtml(p.mrp)}</span>` : ''}
         </div>
-        <div class="muted" style="font-size:12px;margin-bottom:10px;">${escHtml(p.seller_name || p.seller?.name || 'Verified Agri Store')} · Delivery: ${escHtml(p.delivery_estimate_days || p.delivery?.estimated_days || 1)} day(s)</div>
+        ${p.price_per_unit ? `<div class="muted" style="font-size:12px;margin-bottom:8px;">₹${Number(p.price_per_unit).toLocaleString('en-IN')} / ${escHtml(p.unit || 'unit')}</div>` : ''}
+        <div class="muted" style="font-size:12px;margin-bottom:10px;">${escHtml(p.seller_name || p.seller?.name || 'Seller name not provided')} · Availability: ${p.in_stock === true ? "In stock" : p.in_stock === false ? "Out of stock" : "Not provided"}</div>
+        <div class="muted" style="font-size:12px;">Price verified: ${p.price_verified_at ? new Date(p.price_verified_at).toLocaleString('en-IN') : 'date unavailable'}</div>
+        <div class="muted" style="font-size:12px;">Source: ${p.price_source_url?.startsWith('https://') ? `<a href="${escHtml(p.price_source_url)}" target="_blank" rel="noopener noreferrer">${escHtml(p.metadata?.data_source || 'Price evidence')}</a>` : 'Not provided'}</div>
+        <div class="muted" style="font-size:12px;">Product source: ${p.metadata?.source_url?.startsWith('https://') ? `<a href="${escHtml(p.metadata.source_url)}" target="_blank" rel="noopener noreferrer">Product catalogue</a>` : 'Not provided'}</div>
         <button type="button" class="btn btn-outline btn-block" disabled aria-disabled="true">Ordering unavailable</button>
       </div>
     `).join('');

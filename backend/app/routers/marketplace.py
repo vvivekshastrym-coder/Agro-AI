@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
-from sqlalchemy import func, or_
+from sqlalchemy import cast, func, or_, String
 from typing import Optional
 import math
 from ..database.connection import get_db
@@ -82,7 +82,10 @@ async def search_input_marketplace(
     category: Optional[str] = Query(None, max_length=30),
     query: Optional[str] = Query(None, max_length=120),
     brand: Optional[str] = Query(None, max_length=100),
+    crop: Optional[str] = Query(None, max_length=100),
     location: Optional[str] = Query(None, max_length=100),
+    min_price: Optional[float] = Query(None, ge=0),
+    max_price: Optional[float] = Query(None, ge=0),
     sort: str = Query("price", pattern="^(price|relevance)$"),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=50),
@@ -100,6 +103,8 @@ async def search_input_marketplace(
         MarketplaceSeller, MarketplaceSeller.id == MarketplaceProduct.seller_id
     ).filter(
         MarketplaceSeller.is_verified.is_(True),
+        MarketplaceSeller.name.is_not(None),
+        MarketplaceSeller.name != "",
         MarketplaceProduct.verification_status == "verified",
         MarketplaceProduct.is_verified.is_(True),
         MarketplaceProduct.verified_at.is_not(None),
@@ -123,9 +128,17 @@ async def search_input_marketplace(
         q = q.filter(or_(MarketplaceProduct.title.ilike(term), MarketplaceProduct.brand.ilike(term), MarketplaceProduct.manufacturer.ilike(term)))
     if brand:
         q = q.filter(MarketplaceProduct.brand.ilike(f"%{brand.strip()}%"))
+    if crop:
+        q = q.filter(cast(MarketplaceProduct.suitable_crops, String).ilike(f"%{crop.strip()}%"))
     if location:
         term = f"%{location.strip()}%"
         q = q.filter(or_(MarketplaceSeller.district.ilike(term), MarketplaceSeller.state.ilike(term)))
+    if min_price is not None and max_price is not None and min_price > max_price:
+        raise HTTPException(status_code=422, detail="Minimum price cannot exceed maximum price.")
+    if min_price is not None:
+        q = q.filter(MarketplaceProduct.current_price >= min_price)
+    if max_price is not None:
+        q = q.filter(MarketplaceProduct.current_price <= max_price)
 
     total = q.count()
     if sort == "price":
@@ -152,22 +165,18 @@ async def search_input_marketplace(
             "pack_size": p.pack_size,
             "pack_size_value": p.pack_size_value,
             "unit": p.unit,
-            "mrp": p.mrp,
+            "suitable_crops": p.suitable_crops or [],
             "current_price": p.current_price,
             "currency": p.currency or "INR",
-            "discount_pct": round(((p.mrp - p.current_price) / p.mrp) * 100, 1) if p.mrp and p.mrp > p.current_price else None,
-            "effective_price": p.current_price + p.delivery_charge if p.delivery_charge is not None else None,
             "price_per_unit": price_per_unit,
             "price_status": p.price_status,
             "price_verified_at": p.price_verified_at.isoformat() if p.price_verified_at else None,
             "price_source_url": p.price_source_url,
             "product_verified_at": p.verified_at.isoformat() if p.verified_at else None,
             "registration_reference": p.registration_reference,
-            "in_stock": p.in_stock,
-            "stock_count": p.stock_count,
+            "in_stock": None,
+            "stock_count": None,
             "seller_name": seller.name,
-            "delivery_estimate_days": p.delivery_estimate_days,
-            "delivery": {"charge": p.delivery_charge, "estimate_days": p.delivery_estimate_days},
             "seller": {
                 "name": seller.name,
                 "type": seller.seller_type,
@@ -177,7 +186,6 @@ async def search_input_marketplace(
                 "distance_type": "Straight-line distance (GPS)" if dist_km is not None else None,
             },
             "metadata": {
-                "data_source": p.data_source,
                 "source_url": p.source_url,
                 "last_updated": p.last_updated.isoformat() if p.last_updated else None,
             }

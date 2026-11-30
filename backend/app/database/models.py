@@ -508,6 +508,7 @@ class MarketplaceProduct(Base):
     pack_size = Column(String(50))
     pack_size_value = Column(Float, nullable=True) # Numerical size in kg/litre
     unit = Column(String(16), nullable=True) # kg, g, litre, ml, seed, pack
+    suitable_crops = Column(JSON, nullable=True)
     mrp = Column(Float, nullable=True)
     current_price = Column(Float, nullable=True)
     currency = Column(String(3), nullable=False, default='INR')

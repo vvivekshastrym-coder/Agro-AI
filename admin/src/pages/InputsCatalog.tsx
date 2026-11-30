@@ -21,7 +21,7 @@ export const InputsCatalog: React.FC = () => {
   const [data, setData] = useState<CatalogData | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
-  const [draft, setDraft] = useState({ title: '', category: 'Fertilizer', brand: '', manufacturer: '', pack_size: '', pack_size_value: '', unit: 'kg', source_url: '', registration_reference: '', seller_name: '', seller_type: 'Authorized dealer', license_number: '', district: '', state: 'Karnataka' });
+  const [draft, setDraft] = useState({ title: '', category: 'Fertilizer', brand: '', manufacturer: '', pack_size: '', pack_size_value: '', unit: 'kg', source_url: '', registration_reference: '', suitable_crops: '', seller_name: '', seller_type: 'Authorized dealer', license_number: '', district: '', state: 'Karnataka' });
   const [priceEvidence, setPriceEvidence] = useState<Record<string, { current_price: string; price_source_url: string }>>({});
 
   const load = async () => {
@@ -39,12 +39,12 @@ export const InputsCatalog: React.FC = () => {
   const submitDraft = async (e: React.FormEvent) => {
     e.preventDefault(); setBusy(true); setNotice('');
     try {
-      const body = { ...draft, pack_size_value: draft.pack_size_value ? Number(draft.pack_size_value) : null };
+      const body = { ...draft, pack_size_value: draft.pack_size_value ? Number(draft.pack_size_value) : null, suitable_crops: draft.suitable_crops.split(",").map(crop => crop.trim()).filter(Boolean) };
       const res = await adminFetch('/api/admin/inputs-catalog/products', { method: 'POST', body: JSON.stringify(body) });
       const payload = await res.json();
       if (!res.ok) throw new Error(typeof payload?.detail === 'string' ? payload.detail : 'Unable to save draft.');
       setNotice(payload.message || 'Draft saved for review.');
-      setDraft({ title: '', category: 'Fertilizer', brand: '', manufacturer: '', pack_size: '', pack_size_value: '', unit: 'kg', source_url: '', registration_reference: '', seller_name: '', seller_type: 'Authorized dealer', license_number: '', district: '', state: 'Karnataka' });
+      setDraft({ title: '', category: 'Fertilizer', brand: '', manufacturer: '', pack_size: '', pack_size_value: '', unit: 'kg', source_url: '', registration_reference: '', suitable_crops: '', seller_name: '', seller_type: 'Authorized dealer', license_number: '', district: '', state: 'Karnataka' });
       await load();
     } catch (e: any) { setNotice(e.message || 'Unable to save draft.'); }
     finally { setBusy(false); }
@@ -94,6 +94,7 @@ export const InputsCatalog: React.FC = () => {
         <select className={inputClass} value={draft.category} onChange={e=>setDraft({...draft,category:e.target.value})}><option>Seed</option><option>Fertilizer</option><option>Pesticide</option></select>
         <input className={inputClass} required placeholder="Brand" value={draft.brand} onChange={e=>setDraft({...draft,brand:e.target.value})}/>
         <input className={inputClass} required placeholder="Manufacturer" value={draft.manufacturer} onChange={e=>setDraft({...draft,manufacturer:e.target.value})}/>
+        <input className={inputClass} placeholder="Suitable crops, comma separated" value={draft.suitable_crops} onChange={e=>setDraft({...draft,suitable_crops:e.target.value})}/>
         <input className={inputClass} required placeholder="Pack size, e.g. 1 kg" value={draft.pack_size} onChange={e=>setDraft({...draft,pack_size:e.target.value})}/>
         <div className="flex gap-2"><input className={`${inputClass} w-full`} type="number" min="0.001" step="any" placeholder="Pack quantity" value={draft.pack_size_value} onChange={e=>setDraft({...draft,pack_size_value:e.target.value})}/><select className={inputClass} value={draft.unit} onChange={e=>setDraft({...draft,unit:e.target.value})}><option>kg</option><option>g</option><option>litre</option><option>ml</option><option>pack</option></select></div>
         <input className={inputClass} required type="url" pattern="https://.*" placeholder="HTTPS product source URL" value={draft.source_url} onChange={e=>setDraft({...draft,source_url:e.target.value})}/>
@@ -107,7 +108,7 @@ export const InputsCatalog: React.FC = () => {
       <button disabled={busy} className="mt-3 rounded-lg bg-[#1B4332] px-4 py-2 text-sm font-semibold text-white">Save draft</button>
     </form>
     <section className={cardClass}><h2 className="mb-3 font-semibold">Product review queue</h2>{data?.products.length ? <div className="space-y-3">{data.products.map(p=><article className="rounded-xl border p-4" key={p.id}>
-      <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-semibold">{p.title} <span className="text-xs font-normal text-[#6B7280]">· {p.category}</span></h3><p className="text-sm text-[#4B5563]">{p.brand} · {p.manufacturer} · {p.pack_size}</p><p className="text-xs text-[#6B7280]">Seller: {p.seller?.name || 'Missing'} · Licence: {p.seller?.license_number || 'Missing'} · {p.seller?.district || ''}, {p.seller?.state || ''}</p><p className="mt-1 text-xs">Product: {p.verification_status} · Price: {p.price_status} · Registration: {p.registration_reference || 'not recorded'}</p><a className="text-xs text-blue-700 underline" href={p.source_url || '#'} target="_blank" rel="noopener noreferrer">Product source</a></div><ShieldCheck size={18} className={p.is_verified ? 'text-green-700' : 'text-amber-700'}/></div>
+      <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-semibold">{p.title} <span className="text-xs font-normal text-[#6B7280]">· {p.category}</span></h3><p className="text-sm text-[#4B5563]">{p.brand} · {p.manufacturer} · {p.pack_size}</p><p className="text-xs text-[#6B7280]">Seller: {p.seller?.name || 'Missing'} · Licence: {p.seller?.license_number || 'Missing'} · {p.seller?.district || ''}, {p.seller?.state || ''}</p><p className="mt-1 text-xs">Product: {p.verification_status} · Price: {p.price_status} · Registration: {p.registration_reference || 'not recorded'}</p><a className="text-xs text-blue-700 underline" href={p.source_url?.startsWith('https://') ? p.source_url : '#'} target="_blank" rel="noopener noreferrer">Product source</a></div><ShieldCheck size={18} className={p.is_verified ? 'text-green-700' : 'text-amber-700'}/></div>
       <div className="mt-3 grid gap-2 sm:grid-cols-[140px_1fr_auto_auto]"><input className={inputClass} type="number" min="0.01" step="0.01" placeholder="Verified price ₹" value={priceEvidence[p.id]?.current_price || ''} onChange={e=>setPriceEvidence({...priceEvidence,[p.id]:{...(priceEvidence[p.id]||{price_source_url:''}),current_price:e.target.value}})}/><input className={inputClass} type="url" pattern="https://.*" placeholder="HTTPS price evidence URL" value={priceEvidence[p.id]?.price_source_url || p.price_source_url || ''} onChange={e=>setPriceEvidence({...priceEvidence,[p.id]:{...(priceEvidence[p.id]||{current_price:''}),price_source_url:e.target.value}})}/><button disabled={busy} onClick={()=>void review(p,true)} className="rounded-lg bg-[#1B4332] px-3 py-2 text-xs font-semibold text-white">{p.is_verified ? 'Update review' : 'Approve'}</button><button disabled={busy} onClick={()=>void review(p,false)} className="rounded-lg border border-red-300 px-3 py-2 text-xs font-semibold text-red-700">Reject</button></div>
     </article>)}</div> : <p className="text-sm text-[#6B7280]">No product records to review.</p>}</section>
   </main>;

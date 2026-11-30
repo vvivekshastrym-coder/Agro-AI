@@ -591,6 +591,7 @@ class InputProductCreateRequest(BaseModel):
     pack_size: str = Field(..., min_length=1, max_length=50)
     pack_size_value: Optional[float] = Field(None, gt=0)
     unit: Optional[str] = Field(None, max_length=16)
+    suitable_crops: List[str] = Field(default_factory=list, max_length=30)
     source_url: str = Field(..., min_length=8, max_length=1000)
     registration_reference: Optional[str] = Field(None, max_length=255)
     seller_name: str = Field(..., min_length=2, max_length=150)
@@ -668,6 +669,7 @@ async def get_inputs_catalog_admin(
         "products": [{
             "id": p.id, "title": p.title, "category": p.category, "brand": p.brand,
             "manufacturer": p.manufacturer, "pack_size": p.pack_size,
+            "suitable_crops": p.suitable_crops or [],
             "current_price": p.current_price, "price_status": p.price_status,
             "verification_status": p.verification_status,
             "price_verified_at": p.price_verified_at.isoformat() if p.price_verified_at else None,
@@ -699,7 +701,8 @@ async def create_inputs_catalog_draft(
     product = MarketplaceProduct(
         id=str(uuid.uuid4()), seller_id=seller.id, title=body.title.strip(), category=body.category,
         brand=body.brand.strip(), manufacturer=body.manufacturer.strip(), pack_size=body.pack_size.strip(),
-        pack_size_value=body.pack_size_value, unit=body.unit, currency="INR", source_url=body.source_url,
+        pack_size_value=body.pack_size_value, unit=body.unit, suitable_crops=[crop.strip() for crop in body.suitable_crops if crop.strip()],
+        currency="INR", source_url=body.source_url,
         registration_reference=body.registration_reference, verification_status="pending", is_verified=False, price_status="unverified",
         data_source="Super Admin submitted; awaiting source review",
     )
