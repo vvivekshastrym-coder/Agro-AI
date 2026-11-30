@@ -489,6 +489,7 @@ class MarketplaceSeller(Base):
     lon = Column(Float)
     rating = Column(Float, nullable=True)
     is_verified = Column(Boolean, default=False)
+    is_active = Column(Boolean, nullable=False, default=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     products = relationship('MarketplaceProduct', back_populates='seller')
@@ -509,6 +510,7 @@ class MarketplaceProduct(Base):
     pack_size_value = Column(Float, nullable=True) # Numerical size in kg/litre
     unit = Column(String(16), nullable=True) # kg, g, litre, ml, seed, pack
     suitable_crops = Column(JSON, nullable=True)
+    image_url = Column(String(1000), nullable=True)
     mrp = Column(Float, nullable=True)
     current_price = Column(Float, nullable=True)
     currency = Column(String(3), nullable=False, default='INR')
@@ -517,6 +519,7 @@ class MarketplaceProduct(Base):
     verified_at = Column(DateTime(timezone=True), nullable=True)
     price_status = Column(String(30), nullable=False, default='unverified') # unverified | seller_listed | manufacturer_listed | verified_current | stale | unavailable
     price_verified_at = Column(DateTime(timezone=True), nullable=True)
+    availability_verified_at = Column(DateTime(timezone=True), nullable=True)
     source_url = Column(String(1000), nullable=True)
     price_source_url = Column(String(1000), nullable=True)
     registration_reference = Column(String(255), nullable=True)
@@ -528,6 +531,23 @@ class MarketplaceProduct(Base):
     last_updated = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
     seller = relationship('MarketplaceSeller', back_populates='products')
+
+
+class MarketplaceInquiry(Base):
+    """Authenticated farmer inquiry for a reviewed agricultural input listing."""
+    __tablename__ = 'marketplace_inquiries'
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id = Column(String, ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    product_id = Column(String, ForeignKey('marketplace_products.id', ondelete='CASCADE'), nullable=False, index=True)
+    seller_id = Column(String, ForeignKey('marketplace_sellers.id', ondelete='CASCADE'), nullable=False, index=True)
+    message = Column(Text, nullable=False)
+    status = Column(String(24), nullable=False, default='new', index=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
+
+    product = relationship('MarketplaceProduct')
+    seller = relationship('MarketplaceSeller')
+    user = relationship('User')
 
 
 class DroneOperator(Base):

@@ -1,14 +1,66 @@
 from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from sqlalchemy import cast, func, or_, String
 from typing import Optional
 import math
 from ..database.connection import get_db
-from ..database.models import MarketplaceProduct, MarketplaceSeller
+from ..database.models import MarketplaceInquiry, MarketplaceProduct, MarketplaceSeller, User, UserRole
+from ..auth.deps import get_current_user
 from ..demo_data import demo_data_enabled
 
 router = APIRouter()
+
+CATEGORY_VALUES = {
+    "seed": ("seed", "seeds"),
+    "fertilizer": ("fertilizer", "fertilizers"),
+    "pesticide": ("pesticide", "pesticides"),
+}
+
+
+def _category_values(category: Optional[str]):
+    if category is None or category.strip().casefold() in {"", "all", "all products"}:
+        return None
+    value = category.strip().casefold()
+    for canonical, variants in CATEGORY_VALUES.items():
+        if value in variants:
+            return variants
+    raise HTTPException(status_code=422, detail="Category must be Seeds, Fertilizers, or Pesticides.")
+
+
+def verified_inputs_query(db: Session, now: Optional[datetime] = None):
+    now = now or datetime.now(timezone.utc)
+    fresh_since = now - timedelta(days=7)
+    return db.query(MarketplaceProduct).join(
+        MarketplaceSeller, MarketplaceSeller.id == MarketplaceProduct.seller_id
+    ).filter(
+        func.lower(func.trim(MarketplaceProduct.category)).in_(("seed", "seeds", "fertilizer", "fertilizers", "pesticide", "pesticides")),
+        MarketplaceSeller.is_verified.is_(True),
+        MarketplaceSeller.is_active.is_(True),
+        MarketplaceSeller.name.is_not(None),
+        MarketplaceSeller.name != "",
+        MarketplaceProduct.verification_status == "verified",
+        MarketplaceProduct.is_verified.is_(True),
+        MarketplaceProduct.verified_at.is_not(None),
+        MarketplaceProduct.price_status == "verified_current",
+        MarketplaceProduct.price_verified_at.is_not(None),
+        MarketplaceProduct.price_verified_at >= fresh_since,
+        MarketplaceProduct.current_price.is_not(None),
+        MarketplaceProduct.current_price > 0,
+        MarketplaceProduct.pack_size_value.is_not(None),
+        MarketplaceProduct.pack_size_value > 0,
+        MarketplaceProduct.unit.is_not(None),
+        MarketplaceProduct.source_url.ilike("https://%"),
+        MarketplaceProduct.price_source_url.ilike("https://%"),
+        MarketplaceProduct.in_stock.is_(True),
+        MarketplaceProduct.availability_verified_at.is_not(None),
+        MarketplaceProduct.availability_verified_at >= fresh_since,
+    )
+
+
+class InputInquiryRequest(BaseModel):
+    message: str = Field(..., min_length=5, max_length=1000)
 
 def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     R = 6371.0
@@ -98,30 +150,12 @@ async def search_input_marketplace(
     No production sample catalog or fallback price is generated.
     """
     now = datetime.now(timezone.utc)
-    fresh_since = now - timedelta(days=7)
-    q = db.query(MarketplaceProduct).join(
-        MarketplaceSeller, MarketplaceSeller.id == MarketplaceProduct.seller_id
-    ).filter(
-        MarketplaceSeller.is_verified.is_(True),
-        MarketplaceSeller.name.is_not(None),
-        MarketplaceSeller.name != "",
-        MarketplaceProduct.verification_status == "verified",
-        MarketplaceProduct.is_verified.is_(True),
-        MarketplaceProduct.verified_at.is_not(None),
-        MarketplaceProduct.price_status == "verified_current",
-        MarketplaceProduct.price_verified_at.is_not(None),
-        MarketplaceProduct.price_verified_at >= fresh_since,
-        MarketplaceProduct.current_price.is_not(None),
-        MarketplaceProduct.current_price > 0,
-        MarketplaceProduct.pack_size_value.is_not(None),
-        MarketplaceProduct.pack_size_value > 0,
-        MarketplaceProduct.unit.is_not(None),
-        MarketplaceProduct.source_url.ilike("https://%"),
-        MarketplaceProduct.price_source_url.ilike("https://%"),
-    )
+    q = verified_inputs_query(db, now)
     if category:
-        q = q.filter(MarketplaceProduct.category.ilike(category))
-        if category.casefold() == "pesticide":
+        category_values = _category_values(category)
+        if category_values:
+            q = q.filter(func.lower(func.trim(MarketplaceProduct.category)).in_(category_values))
+        if category.strip().casefold() in {"pesticide", "pesticides"}:
             q = q.filter(MarketplaceProduct.registration_reference.is_not(None))
     if query:
         term = f"%{query.strip()}%"
@@ -163,6 +197,7 @@ async def search_input_marketplace(
             "manufacturer": p.manufacturer,
             "description": p.description,
             "pack_size": p.pack_size,
+            "image_url": p.image_url if p.image_url and p.image_url.lower().startswith("https://") else None,
             "pack_size_value": p.pack_size_value,
             "unit": p.unit,
             "suitable_crops": p.suitable_crops or [],
@@ -174,8 +209,9 @@ async def search_input_marketplace(
             "price_source_url": p.price_source_url,
             "product_verified_at": p.verified_at.isoformat() if p.verified_at else None,
             "registration_reference": p.registration_reference,
-            "in_stock": None,
-            "stock_count": None,
+            "in_stock": p.in_stock,
+            "availability_verified_at": p.availability_verified_at.isoformat() if p.availability_verified_at else None,
+            "availability": "Available" if p.in_stock is True else "Unknown",
             "seller_name": seller.name,
             "seller": {
                 "name": seller.name,
@@ -196,6 +232,30 @@ async def search_input_marketplace(
         "page_size": page_size,
         "products": results,
         "data_status": "available" if total else "empty",
-        "message": "Verified current product prices are available." if total else "No verified products with a current price are available yet.",
+        "message": "Verified current product prices are available." if total else "No verified products are currently available in this category.",
         "as_of": now.isoformat(),
     }
+
+
+@router.post("/inputs/{product_id}/inquiries", status_code=201)
+async def create_input_inquiry(
+    product_id: str,
+    body: InputInquiryRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    if user.role != UserRole.farmer or not user.is_verified:
+        raise HTTPException(status_code=403, detail="A verified farmer account is required to inquire about products.")
+    product = verified_inputs_query(db).filter(MarketplaceProduct.id == product_id).first()
+    if not product:
+        raise HTTPException(status_code=404, detail="This product is not currently available for inquiry.")
+    inquiry = MarketplaceInquiry(
+        user_id=user.id,
+        product_id=product.id,
+        seller_id=product.seller_id,
+        message=body.message.strip(),
+    )
+    db.add(inquiry)
+    db.commit()
+    db.refresh(inquiry)
+    return {"success": True, "inquiry_id": inquiry.id, "created_at": inquiry.created_at.isoformat() if inquiry.created_at else None}

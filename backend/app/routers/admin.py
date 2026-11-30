@@ -3,7 +3,7 @@ Enforces strict server-side role validation against the admin_users table on eve
 Executive decisions and staff access approvals strictly gated to Head Super Admin (vvivekshastrym@gmail.com).
 """
 from fastapi import APIRouter, Depends, HTTPException, status, Query, Request, Response, UploadFile, File, Form
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import func, or_
 from pydantic import BaseModel, Field
 from typing import Optional, List, Dict, Any, Literal
@@ -25,7 +25,7 @@ from ..database.models import (
     BroadcastItem, BroadcastType, BroadcastStatus, Farm, DiagnosisReport,
     DiagnosisQuotaConfig, DiagnosisQuotaDaily, DiagnosisRequestLog,
     MarketPrice, MandiMarket, MartSellerProfile, MartListing, MartOrder, ExcelImportJob,
-    MarketplaceProduct, MarketplaceSeller,
+    MarketplaceProduct, MarketplaceSeller, MarketplaceInquiry,
     AgroGPTUsageLog, AgroGPTFeedback, KnowledgeSource, AgroGPTMessage,
     AdminDepartment, AdminTeam, FeatureChangeRequest
 )
@@ -589,6 +589,7 @@ class InputProductCreateRequest(BaseModel):
     brand: str = Field(..., min_length=1, max_length=100)
     manufacturer: str = Field(..., min_length=1, max_length=150)
     pack_size: str = Field(..., min_length=1, max_length=50)
+    image_url: Optional[str] = Field(None, max_length=1000)
     pack_size_value: Optional[float] = Field(None, gt=0)
     unit: Optional[str] = Field(None, max_length=16)
     suitable_crops: List[str] = Field(default_factory=list, max_length=30)
@@ -603,6 +604,13 @@ class InputProductCreateRequest(BaseModel):
 class InputProductReviewRequest(BaseModel):
     product_verified: bool
     seller_verified: bool = False
+    seller_active: bool = False
+    in_stock: Optional[bool] = None
+    title: Optional[str] = Field(None, min_length=2, max_length=200)
+    brand: Optional[str] = Field(None, min_length=1, max_length=100)
+    manufacturer: Optional[str] = Field(None, min_length=1, max_length=150)
+    pack_size: Optional[str] = Field(None, min_length=1, max_length=50)
+    image_url: Optional[str] = Field(None, max_length=1000)
     price_status: Literal["unverified", "seller_listed", "manufacturer_listed", "verified_current", "unavailable", "stale"] = "unverified"
     current_price: Optional[float] = Field(None, gt=0)
     mrp: Optional[float] = Field(None, gt=0)
@@ -638,7 +646,7 @@ async def get_inputs_catalog_admin(
     db: Session = Depends(get_db),
     admin: AdminUser = Depends(require_admin(AdminUserRole.super_admin)),
 ):
-    products = db.query(MarketplaceProduct).order_by(MarketplaceProduct.last_updated.desc()).limit(200).all()
+    products = db.query(MarketplaceProduct).options(joinedload(MarketplaceProduct.seller)).order_by(MarketplaceProduct.last_updated.desc()).limit(200).all()
     now = datetime.datetime.now(datetime.timezone.utc)
     total = db.query(MarketplaceProduct).count()
     verified_products = db.query(MarketplaceProduct).filter(MarketplaceProduct.is_verified.is_(True)).count()
@@ -659,25 +667,48 @@ async def get_inputs_catalog_admin(
     ).group_by(func.lower(MarketplaceProduct.title), func.lower(MarketplaceProduct.brand)).having(
         func.count(MarketplaceProduct.id) > 1
     ).count()
+    eligibility = {
+        "total_products": total,
+        "approved_products": db.query(MarketplaceProduct).filter(
+            MarketplaceProduct.is_verified.is_(True), MarketplaceProduct.verification_status == "verified"
+        ).count(),
+        "verified_active_sellers": db.query(MarketplaceProduct.id).join(
+            MarketplaceSeller, MarketplaceSeller.id == MarketplaceProduct.seller_id
+        ).filter(MarketplaceSeller.is_verified.is_(True), MarketplaceSeller.is_active.is_(True)).count(),
+        "current_prices": db.query(MarketplaceProduct).filter(
+            MarketplaceProduct.price_status == "verified_current", MarketplaceProduct.current_price.is_not(None), MarketplaceProduct.current_price > 0
+        ).count(),
+        "complete_https_sources": db.query(MarketplaceProduct).filter(
+            MarketplaceProduct.source_url.ilike("https://%"), MarketplaceProduct.price_source_url.ilike("https://%")
+        ).count(),
+        "available_with_recent_check": db.query(MarketplaceProduct).filter(
+            MarketplaceProduct.in_stock.is_(True), MarketplaceProduct.availability_verified_at >= now - datetime.timedelta(days=7)
+        ).count(),
+    }
+    from .marketplace import verified_inputs_query
+    eligibility["visible_to_farmers"] = verified_inputs_query(db, now).count()
     return {
         "providers": [],
-        "provider_status": "No product-price provider is configured; no live feed is connected.",
+        "provider_status": "No product-price provider is configured; catalog records must be entered and reviewed by a Super Admin.",
         "metrics": {"total": total, "by_category": by_category, "verified_products": verified_products,
                     "verified_prices": verified_prices, "unverified_products": total - verified_products,
                     "missing_prices": missing_prices, "stale_prices": stale_prices,
-                    "duplicate_groups": duplicate_groups},
+                    "duplicate_groups": duplicate_groups, "eligibility": eligibility},
         "products": [{
             "id": p.id, "title": p.title, "category": p.category, "brand": p.brand,
             "manufacturer": p.manufacturer, "pack_size": p.pack_size,
+            "image_url": p.image_url,
             "suitable_crops": p.suitable_crops or [],
             "current_price": p.current_price, "price_status": p.price_status,
             "verification_status": p.verification_status,
             "price_verified_at": p.price_verified_at.isoformat() if p.price_verified_at else None,
+            "availability_verified_at": p.availability_verified_at.isoformat() if p.availability_verified_at else None,
+            "in_stock": p.in_stock,
             "is_verified": bool(p.is_verified), "source_url": p.source_url,
             "price_source_url": p.price_source_url, "registration_reference": p.registration_reference,
             "seller": {"id": p.seller.id, "name": p.seller.name, "license_number": p.seller.license_number,
                        "district": p.seller.district, "state": p.seller.state,
-                       "is_verified": bool(p.seller.is_verified)} if p.seller else None,
+                       "is_verified": bool(p.seller.is_verified), "is_active": bool(p.seller.is_active)} if p.seller else None,
         } for p in products],
     }
 
@@ -691,17 +722,20 @@ async def create_inputs_catalog_draft(
 ):
     if not body.source_url.lower().startswith("https://"):
         raise HTTPException(status_code=422, detail="Product source must use HTTPS.")
+    if body.image_url and not body.image_url.lower().startswith("https://"):
+        raise HTTPException(status_code=422, detail="Product image must use HTTPS.")
     if body.category == "Pesticide" and not body.registration_reference:
         raise HTTPException(status_code=422, detail="Pesticide registration reference is required before review.")
     seller = MarketplaceSeller(
         id=str(uuid.uuid4()), name=body.seller_name.strip(), seller_type=body.seller_type.strip(),
         license_number=body.license_number.strip(), district=body.district.strip(), state=body.state.strip(),
-        is_verified=False,
+        is_verified=False, is_active=False,
     )
     product = MarketplaceProduct(
         id=str(uuid.uuid4()), seller_id=seller.id, title=body.title.strip(), category=body.category,
         brand=body.brand.strip(), manufacturer=body.manufacturer.strip(), pack_size=body.pack_size.strip(),
         pack_size_value=body.pack_size_value, unit=body.unit, suitable_crops=[crop.strip() for crop in body.suitable_crops if crop.strip()],
+        image_url=body.image_url,
         currency="INR", source_url=body.source_url,
         registration_reference=body.registration_reference, verification_status="pending", is_verified=False, price_status="unverified",
         data_source="Super Admin submitted; awaiting source review",
@@ -733,18 +767,32 @@ async def review_inputs_catalog_product(
             raise HTTPException(status_code=422, detail="A secure product source is required before approval.")
         if product.category == "Pesticide" and not (body.registration_reference or product.registration_reference):
             raise HTTPException(status_code=422, detail="Verify and record the pesticide registration reference before approval.")
+    if body.image_url and not body.image_url.lower().startswith("https://"):
+        raise HTTPException(status_code=422, detail="Product image must use HTTPS.")
     effective_seller_verified = body.seller_verified or bool(seller.is_verified)
+    effective_seller_active = body.seller_active or bool(seller.is_active)
     if body.price_status == "verified_current":
-        if not (body.product_verified or product.is_verified) or not effective_seller_verified:
-            raise HTTPException(status_code=409, detail="Verify both the product and seller before verifying a price.")
+        if not (body.product_verified or product.is_verified) or not effective_seller_verified or not effective_seller_active:
+            raise HTTPException(status_code=409, detail="Verify and activate the seller and approve the product before verifying a price.")
         if body.current_price is None or not (body.price_source_url or "").lower().startswith("https://"):
             raise HTTPException(status_code=422, detail="A positive current price and HTTPS price evidence URL are required.")
     if body.seller_verified:
         seller.is_verified = True
+    seller.is_active = body.seller_active
     product.is_verified = body.product_verified
     product.verification_status = "verified" if body.product_verified else "rejected"
     product.verified_at = datetime.datetime.now(datetime.timezone.utc) if body.product_verified else None
     product.price_status = body.price_status
+    if body.title is not None:
+        product.title = body.title.strip()
+    if body.brand is not None:
+        product.brand = body.brand.strip()
+    if body.manufacturer is not None:
+        product.manufacturer = body.manufacturer.strip()
+    if body.pack_size is not None:
+        product.pack_size = body.pack_size.strip()
+    if body.image_url is not None:
+        product.image_url = body.image_url.strip() or None
     product.registration_reference = body.registration_reference or product.registration_reference
     if body.current_price is not None:
         product.current_price = body.current_price
@@ -753,11 +801,40 @@ async def review_inputs_catalog_product(
     if body.price_source_url is not None:
         product.price_source_url = body.price_source_url
     product.price_verified_at = datetime.datetime.now(datetime.timezone.utc) if body.price_status == "verified_current" else None
+    if body.in_stock is not None:
+        product.in_stock = body.in_stock
+        product.availability_verified_at = datetime.datetime.now(datetime.timezone.utc)
+    elif not body.product_verified:
+        product.availability_verified_at = None
     log_admin_action(db, admin, "review_inputs_product", "marketplace_product", product.id,
                      {"product_verified": body.product_verified, "seller_verified": bool(seller.is_verified),
+                      "seller_active": bool(seller.is_active), "in_stock": product.in_stock,
+                      "title": product.title, "image_url": product.image_url,
                       "price_status": product.price_status}, request)
     return {"id": product.id, "is_verified": bool(product.is_verified), "seller_verified": bool(seller.is_verified),
-            "price_status": product.price_status, "price_verified_at": product.price_verified_at.isoformat() if product.price_verified_at else None}
+            "seller_active": bool(seller.is_active), "in_stock": product.in_stock,
+            "price_status": product.price_status, "price_verified_at": product.price_verified_at.isoformat() if product.price_verified_at else None,
+            "availability_verified_at": product.availability_verified_at.isoformat() if product.availability_verified_at else None}
+
+
+@router.get("/inputs-catalog/inquiries")
+async def get_inputs_catalog_inquiries(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(50, ge=1, le=100),
+    db: Session = Depends(get_db),
+    admin: AdminUser = Depends(require_admin(AdminUserRole.super_admin)),
+):
+    total = db.query(MarketplaceInquiry).count()
+    rows = db.query(MarketplaceInquiry).options(
+        joinedload(MarketplaceInquiry.user), joinedload(MarketplaceInquiry.product), joinedload(MarketplaceInquiry.seller)
+    ).order_by(MarketplaceInquiry.created_at.desc()).offset((page - 1) * page_size).limit(page_size).all()
+    return {"total": total, "page": page, "page_size": page_size, "inquiries": [{
+        "id": row.id, "message": row.message, "status": row.status,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+        "farmer_id": row.user_id, "farmer_name": row.user.full_name if row.user else None,
+        "product_id": row.product_id, "product": row.product.title if row.product else None,
+        "seller_id": row.seller_id, "seller": row.seller.name if row.seller else None,
+    } for row in rows]}
 
 
 @router.get("/diagnosis-usage")

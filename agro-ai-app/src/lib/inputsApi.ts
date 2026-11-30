@@ -7,6 +7,7 @@ export type InputProduct = {
   brand?: string | null;
   manufacturer?: string | null;
   pack_size?: string | null;
+  image_url?: string | null;
   pack_size_value?: number | null;
   unit?: string | null;
   suitable_crops: string[];
@@ -15,6 +16,7 @@ export type InputProduct = {
   price_per_unit?: number | null;
   price_status: string;
   price_verified_at?: string | null;
+  availability_verified_at?: string | null;
   price_source_url?: string | null;
   registration_reference?: string | null;
   in_stock?: boolean | null;
@@ -55,4 +57,17 @@ export async function fetchInputProducts(query: InputsQuery, signal?: AbortSigna
   if (!response.ok) throw new Error(body?.detail?.message || body?.message || "Unable to load agricultural products.");
   if (!Array.isArray(body?.products)) throw new Error("The product service returned an invalid response.");
   return body as InputsResponse;
+}
+
+export async function sendInputInquiry(productId: string, message: string): Promise<void> {
+  const token = localStorage.getItem("kisanToken");
+  if (!token) throw new Error("Sign in to send a product inquiry.");
+  const response = await fetch(`${API_BASE_URL}/api/market/inputs/${encodeURIComponent(productId)}/inquiries`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ message }),
+  });
+  const body = await response.json().catch(() => ({}));
+  const detail = typeof body?.detail === "string" ? body.detail : body?.detail?.message;
+  if (!response.ok || body?.success !== true) throw new Error(detail || "Inquiry was not sent. Please try again.");
 }

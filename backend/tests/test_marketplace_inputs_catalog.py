@@ -1,10 +1,13 @@
 from datetime import datetime, timedelta, timezone
 import uuid
+import time
+import jwt
 
 from fastapi.testclient import TestClient
 
 from app.database.connection import SessionLocal
-from app.database.models import MarketplaceProduct, MarketplaceSeller
+from app.database.models import MarketplaceInquiry, MarketplaceProduct, MarketplaceSeller, User, UserRole
+from app.auth.deps import GUEST_SESSION_SECRET
 from app.main import app
 
 client = TestClient(app)
@@ -15,15 +18,16 @@ def _catalog_record(**product_overrides):
     pid = f"input-product-{uuid.uuid4().hex}"
     seller = MarketplaceSeller(
         id=sid, name="Verified District Dealer", seller_type="Authorized dealer",
-        license_number="LIC-TEST-001", district="Mandya", state="Karnataka", is_verified=True,
+        license_number="LIC-TEST-001", district="Mandya", state="Karnataka", is_verified=True, is_active=True,
     )
     values = dict(
         id=pid, seller_id=sid, title="Verified DAP 18-46-0", category="Fertilizer",
         brand="Farm Brand", manufacturer="Farm Manufacturer", pack_size="50 kg",
-        pack_size_value=50, unit="kg", suitable_crops=["Tomato"], current_price=1350, mrp=1400,
+        pack_size_value=50, unit="kg", suitable_crops=["Tomato"], image_url="https://images.example/dap.jpg", current_price=1350, mrp=1400,
         is_verified=True, verification_status="verified", verified_at=datetime.now(timezone.utc), price_status="verified_current",
         price_verified_at=datetime.now(timezone.utc), source_url="https://manufacturer.example/product",
         price_source_url="https://dealer.example/price", data_source="Authorized seller feed",
+        in_stock=True, availability_verified_at=datetime.now(timezone.utc),
     )
     values.update(product_overrides)
     with SessionLocal() as db:
@@ -79,8 +83,14 @@ def test_only_recently_verified_products_and_prices_are_public():
         assert product["unit"] == "kg"
         assert product["price_status"] == "verified_current"
         assert product["price_source_url"] == "https://dealer.example/price"
-        assert product["in_stock"] is None
+        assert product["in_stock"] is True
+        assert product["image_url"] == "https://images.example/dap.jpg"
         assert "mrp" not in product
+        plural = client.get("/api/market/inputs?category=Fertilizers")
+        assert plural.status_code == 200
+        assert good[0] in {row["product_id"] for row in plural.json()["products"]}
+        assert client.get("/api/market/inputs?category=All+Products").json()["total"] >= 1
+        assert client.get("/api/market/inputs?category=AllFertilizerPesticideSeeds").status_code == 422
         crop = client.get("/api/market/inputs?crop=Tomato")
         assert crop.status_code == 200
         assert good[0] in {row["product_id"] for row in crop.json()["products"]}
@@ -105,3 +115,39 @@ def test_inputs_catalog_supports_pagination_and_rejects_invalid_sort():
         assert client.get("/api/market/inputs?sort=unknown").status_code == 422
     finally:
         _cleanup(records)
+
+
+def test_input_inquiry_requires_authenticated_farmer():
+    response = client.post("/api/market/inputs/example-product/inquiries", json={"message": "Is this pack available?"})
+    assert response.status_code == 401
+
+
+def test_verified_farmer_inquiry_is_saved_only_after_backend_accepts_it():
+    product_id, seller_id = _catalog_record()
+    user_id = f"inputs-farmer-{uuid.uuid4().hex}"
+    email = f"{user_id}@example.test"
+    token = jwt.encode({"sub": user_id, "aud": "authenticated", "iss": "agro-ai-local",
+                        "exp": int(time.time()) + 3600, "email": email},
+                       GUEST_SESSION_SECRET, algorithm="HS256")
+    with SessionLocal() as db:
+        db.add(User(id=user_id, email=email, full_name="Inputs Farmer", role=UserRole.farmer, is_verified=True))
+        db.commit()
+    try:
+        response = client.post(
+            f"/api/market/inputs/{product_id}/inquiries",
+            headers={"Authorization": f"Bearer {token}"},
+            json={"message": "Is this pack available this week?"},
+        )
+        assert response.status_code == 201
+        assert response.json()["success"] is True
+        with SessionLocal() as db:
+            inquiry = db.query(MarketplaceInquiry).filter_by(id=response.json()["inquiry_id"]).one()
+            assert inquiry.user_id == user_id
+            assert inquiry.product_id == product_id
+            assert inquiry.seller_id == seller_id
+    finally:
+        with SessionLocal() as db:
+            db.query(MarketplaceInquiry).filter_by(user_id=user_id).delete()
+            db.query(User).filter_by(id=user_id).delete()
+            db.commit()
+        _cleanup([(product_id, seller_id)])

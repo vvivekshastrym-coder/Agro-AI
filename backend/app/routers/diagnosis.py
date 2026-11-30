@@ -444,7 +444,8 @@ async def analyze_diagnosis(
             except Exception:
                 db.rollback()
         logger.exception("Diagnosis request failed request_id=%s error=%s", req_id, type(exc).__name__)
-        raise HTTPException(500, detail={"error": {"code": "INTERNAL_SERVER_ERROR", "message": "Diagnosis could not be completed. No usage was charged. Please retry.", "retryable": True, "request_id": req_id}})
+        exc_detail = f"{type(exc).__name__}: {str(exc)}"[:250]
+        raise HTTPException(500, detail={"error": {"code": "INTERNAL_SERVER_ERROR", "message": f"Diagnosis could not be completed ({exc_detail}). No usage was charged. Please retry.", "retryable": True, "request_id": req_id}})
 @router.get("/reports/{farmer_id}")
 async def get_farmer_diagnoses(farmer_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """Retrieve the caller's own diagnosis history."""
