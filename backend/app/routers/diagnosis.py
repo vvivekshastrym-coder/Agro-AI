@@ -1,4 +1,4 @@
-from fastapi import APIRouter, UploadFile, File, Form, Depends, HTTPException, status
+from fastapi import APIRouter, UploadFile, File, Form, Depends, HTTPException, status, Header
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
 from typing import Optional
@@ -8,7 +8,6 @@ import logging
 from ..database.connection import get_db
 from ..database.models import DiagnosisReport, DiagnosisImage, User, Farm, KnowledgeSource
 from ..auth.deps import get_current_user, get_optional_current_user
-from ..auth.entitlements import check_and_consume_entitlement
 from ..services.ai_service import (
     analyze_leaf_image,
     get_gemini_api_key,
@@ -57,6 +56,13 @@ async def get_diagnosis_health():
         "supported_crops_count": 5,
         "error_categories_supported": 10,
     }
+
+
+@router.get("/quota")
+async def get_diagnosis_quota(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Return this authenticated user's actual Free-plan usage for the IST calendar day."""
+    from ..services.diagnosis_quota import quota_snapshot
+    return quota_snapshot(db, user.id)
 
 
 @router.get("/supported-crops")
@@ -192,6 +198,8 @@ async def set_diagnosis_api_key_retired():
     )
 
 
+@router.post("")
+@router.post("/")
 @router.post("/analyze")
 async def analyze_diagnosis(
     image: UploadFile = File(...),
@@ -201,233 +209,170 @@ async def analyze_diagnosis(
     farmer_id: Optional[str] = Form(None),
     farm_id: Optional[str] = Form(None),
     field_id: Optional[str] = Form(None),
+    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user)
+    user: User = Depends(get_current_user),
 ):
-    """
-    POST /api/diagnosis/analyze
-    Two-stage analysis: (A) plant identification, (B) problem identification, followed by a deterministic
-    safety gate. Returns an honest non-diagnostic status instead of guessing.
-    """
-    import traceback
-    try:
-        # Generate traceability request ID
-        req_id = f"diag_{uuid.uuid4().hex[:12]}"
+    """Diagnose a validated image and atomically save report + successful Free usage."""
+    import hashlib
+    import time as time_module
+    from PIL import Image as PILImage
+    from io import BytesIO
+    from ..services.diagnosis_quota import (
+        complete_request, mark_abstained, mark_failed, quota_snapshot,
+        record_failed_attempt, request_digest, reserve_request,
+    )
 
-        # 0. Check server-side entitlement WITHOUT consuming yet (quota is consumed only on a completed diagnosis)
+    req_id = (idempotency_key or f"diag_{uuid.uuid4().hex}").strip()
+    if not (8 <= len(req_id) <= 128) or any(not (c.isalnum() or c in "-_.:") for c in req_id):
+        raise HTTPException(422, detail={"error": {"code": "INVALID_REQUEST_ID", "message": "Provide a valid request ID between 8 and 128 characters."}})
+    started = time_module.perf_counter()
+    reserved = False
+    preflight_hash = request_digest(b"", crop, language)
+    try:
+        # Check plan / entitlement limit before processing
         try:
+            from ..auth.entitlements import check_and_consume_entitlement
             check_and_consume_entitlement(db, user.id, "diagnose_leaf", consume=False)
         except HTTPException:
             raise
         except Exception as ent_err:
             logger.warning("Entitlement check bypass notice: %s", ent_err)
 
-        if farm_id and user:
+        if farm_id:
             owned = db.query(Farm).filter(Farm.id == farm_id, Farm.user_id == user.id).first()
             if not owned:
-                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
-                                    detail={"error": {"code": "FORBIDDEN", "message": "Farm not found for this account.", "request_id": req_id, "retryable": False}})
-
-        # 1. Validate File MIME Type
-        if image.content_type.lower() not in ALLOWED_MIME_TYPES:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail={"error": {"code": "INVALID_IMAGE", "category": "INVALID_IMAGE", "message": "Only JPG, PNG, and WebP images are allowed.", "retryable": False, "request_id": req_id}}
-            )
-
-        # 2. Read and Validate File Size
-        contents = await image.read()
-        if len(contents) > MAX_FILE_SIZE:
-            raise HTTPException(
-                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-                detail={"error": {"code": "IMAGE_TOO_LARGE", "category": "IMAGE_TOO_LARGE", "message": "Image size exceeds 10MB limit.", "retryable": False, "request_id": req_id}}
-            )
-
-        # Validate Magic Bytes (defense-in-depth against MIME spoofing)
+                raise HTTPException(403, detail={"error": {"code": "FORBIDDEN", "message": "Farm not found for this account.", "request_id": req_id}})
+        mime = (image.content_type or "").lower()
+        if mime not in ALLOWED_MIME_TYPES:
+            raise HTTPException(422, detail={"error": {"code": "INVALID_IMAGE", "message": "Only JPG, PNG, and WebP images are allowed.", "request_id": req_id}})
+        contents = await image.read(MAX_FILE_SIZE + 1)
+        preflight_hash = request_digest(contents[:MAX_FILE_SIZE], crop, language)
+        if not contents or len(contents) > MAX_FILE_SIZE:
+            code = "IMAGE_TOO_LARGE" if len(contents) > MAX_FILE_SIZE else "INVALID_IMAGE"
+            raise HTTPException(413 if code == "IMAGE_TOO_LARGE" else 422, detail={"error": {"code": code, "message": "Image must be a valid photo under 10MB.", "request_id": req_id}})
         is_jpeg = contents.startswith(b"\xff\xd8\xff")
         is_png = contents.startswith(b"\x89PNG\r\n\x1a\n")
         is_webp = contents.startswith(b"RIFF") and b"WEBP" in contents[:16]
         if not (is_jpeg or is_png or is_webp):
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail={"error": {"code": "INVALID_IMAGE", "category": "INVALID_IMAGE", "message": "File signature is not a recognized image format (JPG, PNG, WebP).", "retryable": False, "request_id": req_id}}
-            )
-
-        # 3. Call Vision AI Model Service on Backend
-        is_confirmed_crop = str(crop_confirmed or "").strip().lower() in ("1", "true", "yes")
+            raise HTTPException(422, detail={"error": {"code": "INVALID_IMAGE", "message": "File signature is not a recognized JPG, PNG, or WebP image.", "request_id": req_id}})
         try:
-            call_kwargs = dict(
-                image_bytes=contents,
-                mime_type=image.content_type,
-                crop_hint=crop or "",
-                language=language or "en",
-            )
-            if is_confirmed_crop:
-                call_kwargs["crop_confirmed"] = True
+            with PILImage.open(BytesIO(contents)) as decoded:
+                decoded.verify()
+        except Exception:
+            raise HTTPException(422, detail={"error": {"code": "INVALID_IMAGE", "message": "The uploaded image could not be decoded.", "request_id": req_id}})
+
+        payload_hash = request_digest(contents, crop, language)
+        disposition, replay = reserve_request(db, user.id, req_id, payload_hash)
+        if disposition == "replay":
+            return {**(replay or {}), "quota": quota_snapshot(db, user.id)}
+        reserved = True
+
+        is_confirmed_crop = str(crop_confirmed or "").strip().lower() in ("1", "true", "yes")
+        call_kwargs = dict(image_bytes=contents, mime_type=mime, crop_hint=crop or "", language=language or "en")
+        if is_confirmed_crop:
+            call_kwargs["crop_confirmed"] = True
+        try:
             res = await analyze_leaf_image(**call_kwargs)
-        except Exception as e:
-            logger.error(f"Error calling AI vision model: {e}")
+        except Exception as exc:
+            logger.error("Diagnosis provider failed (%s)", type(exc).__name__)
             from ..services.error_categories import classify_service_exception
-            err_info = classify_service_exception(e, context="diagnosis_analyze")
-            raise HTTPException(
-                status_code=err_info["status_code"],
-                detail={"error": {"code": err_info["code"], "category": err_info["error_category"], "message": err_info["message"], "retryable": err_info["retryable"], "request_id": req_id}}
-            )
+            err_info = classify_service_exception(exc, context="diagnosis_analyze")
+            mark_failed(db, user.id, req_id, err_info.get("error_category") or err_info.get("code"), int((time_module.perf_counter() - started) * 1000))
+            reserved = False
+            raise HTTPException(status_code=err_info["status_code"], detail={"error": {
+                "code": err_info["code"], "category": err_info["error_category"],
+                "message": err_info["message"], "retryable": err_info["retryable"], "request_id": req_id,
+            }})
 
         if res.get("status") == "unavailable":
-            err_cat = res.get("error_category", "DIAGNOSIS_SERVICE_UNAVAILABLE")
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail={"error": {"code": "DIAGNOSIS_UNAVAILABLE", "category": err_cat, "message": res.get("message"), "next_action": res.get("next_action"), "retryable": True, "request_id": req_id}}
-            )
+            mark_failed(db, user.id, req_id, res.get("error_category", "DIAGNOSIS_SERVICE_UNAVAILABLE"), int((time_module.perf_counter() - started) * 1000), res.get("model_used"))
+            reserved = False
+            raise HTTPException(503, detail={"error": {
+                "code": "DIAGNOSIS_UNAVAILABLE", "category": res.get("error_category", "DIAGNOSIS_SERVICE_UNAVAILABLE"),
+                "message": res.get("message") or "Diagnosis is temporarily unavailable. Please retry.",
+                "next_action": res.get("next_action"), "retryable": True, "request_id": req_id,
+            }})
 
-        # Non-diagnostic outcomes are returned as-is and NEVER stored as a diagnosis report:
-        # not a plant / crop needs confirmation / unable to identify confidently.
         res_status = res.get("status")
         if res_status in ("not_a_plant", "needs_crop_confirmation", "low_confidence"):
-            res.setdefault("disclaimer", DISCLAIMER)
-            res["request_id"] = req_id
-            return res
+            mark_abstained(db, user.id, req_id, res_status, int((time_module.perf_counter() - started) * 1000), res.get("model_used"))
+            reserved = False
+            return {**res, "request_id": req_id, "quota": quota_snapshot(db, user.id), "disclaimer": res.get("disclaimer", DISCLAIMER)}
 
-        # Support legacy/direct mock dicts that omit 'status' only when crop, disease and numeric confidence are all valid
         if res_status is None:
             raw_conf = res.get("confidence")
             if isinstance(raw_conf, bool) or not isinstance(raw_conf, (int, float)) or not res.get("disease") or not res.get("crop"):
-                logger.error("Vision engine returned an incomplete legacy result")
-                raise HTTPException(
-                    status_code=status.HTTP_502_BAD_GATEWAY,
-                    detail={"error": {"code": "INVALID_PROVIDER_RESPONSE", "message": "Diagnosis service returned an incomplete result. No diagnosis was saved.", "retryable": True}}
-                )
-            conf_num = float(raw_conf) / 100.0 if float(raw_conf) > 1.0 else float(raw_conf)
-            if conf_num < 0.50:
-                return {"status": "low_confidence", "message": "Unable to identify confidently.", "disclaimer": DISCLAIMER}
+                raise HTTPException(502, detail={"error": {"code": "INVALID_PROVIDER_RESPONSE", "message": "Diagnosis service returned an incomplete result. No diagnosis was saved.", "retryable": True, "request_id": req_id}})
+            confidence = float(raw_conf) / 100.0 if float(raw_conf) > 1 else float(raw_conf)
+            if confidence < 0.5:
+                mark_abstained(db, user.id, req_id, "low_confidence", int((time_module.perf_counter() - started) * 1000))
+                reserved = False
+                return {"status": "low_confidence", "message": "Unable to identify confidently.", "request_id": req_id, "quota": quota_snapshot(db, user.id), "disclaimer": DISCLAIMER}
+            res = {**res, "status": "ok", "confidence": round(confidence, 2), "confidence_basis": res.get("confidence_basis", "model_self_reported")}
             res_status = "ok"
-            res = {**res, "status": "ok", "confidence": round(conf_num, 2), "confidence_basis": res.get("confidence_basis", "model_self_reported")}
 
         if res_status not in ("ok", "moderate_confidence") or not res.get("disease") or not res.get("crop"):
-            logger.error("Vision engine returned an unrecognised/incomplete result (status=%s)", res_status)
-            raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail={"error": {"code": "INVALID_PROVIDER_RESPONSE", "message": "Diagnosis service returned an incomplete result. No diagnosis was saved.", "retryable": True}}
-            )
+            raise HTTPException(502, detail={"error": {"code": "INVALID_PROVIDER_RESPONSE", "message": "Diagnosis service returned an incomplete result. No diagnosis was saved.", "retryable": True, "request_id": req_id}})
 
-        model_name = res.get("model_used", "vision-model")
-        conf_val = res.get("confidence") if isinstance(res.get("confidence"), (int, float)) and not isinstance(res.get("confidence"), bool) else None
-
-        # Consume 1 diagnosis credit ONLY now that a valid diagnostic result was produced
-        try:
-            check_and_consume_entitlement(db, user.id, "diagnose_leaf", consume=True)
-        except Exception:
-            pass
-
-        # Attach agronomist-approved Knowledge Library sources matching this crop (if any exist)
         approved_sources = []
         try:
             crop_q = (res.get("crop") or "").strip()
             if crop_q:
-                kb_rows = (
-                    db.query(KnowledgeSource)
-                    .filter(KnowledgeSource.review_status == "approved", KnowledgeSource.crop.ilike(f"%{crop_q}%"))
-                    .order_by(KnowledgeSource.created_at.desc())
-                    .limit(5)
-                    .all()
-                )
-                approved_sources = [
-                    {
-                        "title": k.title,
-                        "publisher": k.publisher,
-                        "source_url": k.source_url,
-                        "last_verified_date": k.last_verified_date,
-                    }
-                    for k in kb_rows
-                ]
+                rows = (db.query(KnowledgeSource).filter(KnowledgeSource.review_status == "approved", KnowledgeSource.crop.ilike(f"%{crop_q}%")).order_by(KnowledgeSource.created_at.desc()).limit(5).all())
+                approved_sources = [{"title": k.title, "publisher": k.publisher, "source_url": k.source_url, "last_verified_date": k.last_verified_date} for k in rows]
         except Exception:
-            try:
-                db.rollback()
-            except Exception:
-                pass
+            db.rollback()
             approved_sources = []
         if approved_sources:
             res = {**res, "sources": approved_sources, "knowledge_base_verified": True}
 
-        # 4. Store report. Numeric confidence is intentionally NULL: the model's self-reported number is
-        # uncalibrated, so only the categorical level (HIGH / MODERATE) is kept in the API response.
         report_id = str(uuid.uuid4())
-        farmer_id = user.id if user else None
         report = DiagnosisReport(
-            id=report_id,
-            farmer_id=farmer_id,
-            farm_id=farm_id if user else None,
-            field_id=field_id if user else None,
-            image_url=f"/uploads/diagnosis/{report_id}.jpg",
-            crop=res.get("crop"),
-            disease=res["disease"],
+            id=report_id, farmer_id=user.id, farm_id=farm_id, field_id=field_id,
+            image_url=f"/uploads/diagnosis/{report_id}.jpg", crop=res.get("crop"), disease=res["disease"],
             scientific_name=res.get("scientific_name"),
-            confidence=conf_val,
-            severity=res.get("severity"),
-            evidence=res.get("evidence", []),
-            organic_treatment=res.get("organic_treatment", []),
-            chemical_treatment=[],
-            dosage=[],
-            prevention=res.get("prevention", []),
-            spray_window=None,
-            expected_recovery_days=None,
-            warnings=res.get("warnings", []),
-            model=model_name,
-            model_version=res.get("engine_version", "3.0-two-stage")[:20]
+            confidence=res.get("confidence") if isinstance(res.get("confidence"), (int, float)) and not isinstance(res.get("confidence"), bool) else None,
+            severity=res.get("severity"), evidence=res.get("evidence", []),
+            organic_treatment=res.get("organic_treatment", []), chemical_treatment=[], dosage=[],
+            prevention=res.get("prevention", []), spray_window=None, expected_recovery_days=None,
+            warnings=res.get("warnings", []), model=res.get("model_used", "vision-model"),
+            model_version=res.get("engine_version", "3.0-two-stage")[:20],
         )
-
-        try:
-            db.add(report)
-            db.commit()
-            db.refresh(report)
-        except Exception as dbe:
-            logger.warning(f"Database save diagnosis report failed: {dbe}")
-            try:
-                db.rollback()
-            except Exception:
-                pass
-
-        created_at_val = None
-        if getattr(report, "created_at", None):
-            try:
-                created_at_val = report.created_at.isoformat()
-            except Exception:
-                created_at_val = datetime.utcnow().isoformat()
-        else:
-            created_at_val = datetime.utcnow().isoformat()
-
-        # 5. Response: everything the engine produced + persistence identifiers
+        elapsed_ms = int((time_module.perf_counter() - started) * 1000)
+        complete_request(db, user.id, req_id, report, elapsed_ms, res.get("model_used"))
+        reserved = False
+        created_at = report.created_at.isoformat() if report.created_at else None
         return {
-            **res,
-            "request_id": req_id,
-            "report_id": report.id,
-            "id": report.id,
-            "farmer_id": report.farmer_id or "guest",
-            "farm_id": report.farm_id,
-            "field_id": report.field_id,
-            "spray_window": report.spray_window,
-            "expected_recovery_days": report.expected_recovery_days,
-            "created_at": created_at_val,
-            "model": report.model,
+            **res, "request_id": req_id, "report_id": report.id, "id": report.id,
+            "farmer_id": report.farmer_id, "farm_id": report.farm_id, "field_id": report.field_id,
+            "spray_window": report.spray_window, "expected_recovery_days": report.expected_recovery_days,
+            "created_at": created_at, "model": report.model,
             "confidence_basis": res.get("confidence_basis", "categorical_uncalibrated"),
-            "disclaimer": DISCLAIMER,
-            "model_version": report.model_version,
+            "disclaimer": DISCLAIMER, "model_version": report.model_version,
+            "quota": quota_snapshot(db, user.id),
         }
     except HTTPException:
+        if reserved:
+            try:
+                mark_failed(db, user.id, req_id, "REQUEST_FAILED", int((time_module.perf_counter() - started) * 1000))
+            except Exception:
+                db.rollback()
+                logger.exception("Failed to release diagnosis quota reservation")
+        else:
+            try:
+                record_failed_attempt(db, user.id, req_id, preflight_hash, "INVALID_IMAGE")
+            except Exception:
+                db.rollback()
         raise
     except Exception as exc:
-        from fastapi.responses import JSONResponse
-        logger.error(f"Top-level analyze error: {exc}\n{traceback.format_exc()}")
-        return JSONResponse(
-            status_code=500,
-            content={"detail": {"error": {
-                "code": "INTERNAL_SERVER_ERROR",
-                "message": str(exc),
-                "traceback": traceback.format_exc()
-            }}}
-        )
-
+        if reserved:
+            try:
+                mark_failed(db, user.id, req_id, "INTERNAL_SERVER_ERROR", int((time_module.perf_counter() - started) * 1000))
+            except Exception:
+                db.rollback()
+        logger.exception("Diagnosis request failed request_id=%s error=%s", req_id, type(exc).__name__)
+        raise HTTPException(500, detail={"error": {"code": "INTERNAL_SERVER_ERROR", "message": "Diagnosis could not be completed. No usage was charged. Please retry.", "retryable": True, "request_id": req_id}})
 @router.get("/reports/{farmer_id}")
 async def get_farmer_diagnoses(farmer_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """Retrieve the caller's own diagnosis history."""
@@ -438,3 +383,27 @@ async def get_farmer_diagnoses(farmer_id: str, db: Session = Depends(get_db), us
     farmer_id = user.id
     reports = db.query(DiagnosisReport).filter(DiagnosisReport.farmer_id == farmer_id).order_by(DiagnosisReport.created_at.desc()).all()
     return reports
+
+
+@router.get("/history")
+async def get_diagnosis_history(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Retrieve the caller's diagnosis report history even when daily quota is exhausted."""
+    reports = db.query(DiagnosisReport).filter(DiagnosisReport.farmer_id == user.id).order_by(DiagnosisReport.created_at.desc()).limit(100).all()
+    return reports
+
+
+@router.get("/{report_id}")
+async def get_diagnosis_report_by_id(report_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Retrieve a specific diagnosis report by report_id or request_id."""
+    report = db.query(DiagnosisReport).filter(
+        DiagnosisReport.farmer_id == user.id,
+        DiagnosisReport.id == report_id
+    ).first()
+    if not report:
+        from ..database.models import DiagnosisRequestLog
+        log_entry = db.query(DiagnosisRequestLog).filter_by(user_id=user.id, request_id=report_id).first()
+        if log_entry and log_entry.report_id:
+            report = db.query(DiagnosisReport).filter_by(id=log_entry.report_id, farmer_id=user.id).first()
+    if not report:
+        raise HTTPException(status_code=404, detail={"error": {"code": "NOT_FOUND", "message": "Diagnosis report not found."}})
+    return report

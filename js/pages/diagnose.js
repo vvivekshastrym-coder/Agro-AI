@@ -10,6 +10,8 @@
   let analysisState = 'idle'; // idle | analyzing | low_confidence | done | error
   let lastReport = null;
   let errorMessage = null;
+  let diagnosisRequestId = '';
+  let quotaState = null;
 
   function render(container) {
     container.innerHTML = `
@@ -18,10 +20,31 @@
         <p style="font-size: 13px; color: var(--text-muted);">Upload a clear photo of an affected leaf for instant AI analysis via Backend API</p>
       </div>
 
+      <div id="diagQuota">${renderQuota()}</div>
       <div id="diagContent">${renderContent()}</div>
     `;
 
     attachListeners(container);
+    loadQuota(container);
+  }
+
+  function renderQuota() {
+    if (!quotaState) return '<div style="margin:12px 0;color:var(--text-muted);font-size:13px;">Free Plan — 10 diagnoses per day</div>';
+    const exhausted = quotaState.remaining_diagnoses === 0;
+    return `<section class="glass-card" style="margin:12px 0;padding:14px;">
+      <strong>Free Plan — ${quotaState.daily_limit} diagnoses per day</strong>
+      <div style="margin-top:6px;font-size:13px;">Today's diagnosis usage: ${quotaState.successful_diagnoses_used} / ${quotaState.daily_limit} · ${quotaState.remaining_diagnoses} remaining</div>
+      <div style="margin-top:4px;color:var(--text-muted);font-size:12px;">Resets at midnight IST</div>
+      ${exhausted ? `<p style="margin:10px 0 0;color:#8A4E0F;">You have completed all ${quotaState.daily_limit} free diagnoses for today. Your daily diagnosis limit will reset at midnight IST. Please come back tomorrow.</p>` : ''}
+    </section>`;
+  }
+
+  async function loadQuota(container) {
+    try {
+      quotaState = await window.KisanAPI.getDiagnosisQuota();
+      const host = container.querySelector('#diagQuota');
+      if (host) host.innerHTML = renderQuota();
+    } catch (_) { /* Auth or temporary network errors are shown when diagnosis is requested. */ }
   }
 
   function renderContent() {
@@ -172,6 +195,7 @@
       const file = e.target.files[0];
       if (file) {
         selectedFile = file;
+        diagnosisRequestId = crypto.randomUUID();
         const reader = new FileReader();
         reader.onload = (ev) => {
           imageDataUrl = ev.target.result;
@@ -204,7 +228,8 @@
           const lang = (window.KisanI18n && typeof window.KisanI18n.getCurrentLang === 'function') 
             ? window.KisanI18n.getCurrentLang() 
             : (window.KisanI18n && typeof window.KisanI18n.getCurrentLanguage === 'function' ? window.KisanI18n.getCurrentLanguage() : 'en');
-          const res = await window.KisanAPI.diagnoseCrop(selectedFile, '', lang);
+          const res = await window.KisanAPI.diagnoseCrop(selectedFile, '', lang, 'default_farmer', diagnosisRequestId);
+          if (res.quota) quotaState = res.quota;
           if (['low_confidence', 'needs_crop_confirmation', 'not_a_plant'].includes(res.status)) {
             lastReport = res;
             analysisState = 'low_confidence';
@@ -218,6 +243,11 @@
         } catch (err) {
           analysisState = 'error';
           errorMessage = err.message || 'Error communicating with backend API';
+          if (err.code === 'DAILY_DIAGNOSIS_LIMIT_REACHED') {
+            quotaState = err.quota || quotaState;
+            errorMessage = 'You have completed all 10 free diagnoses for today. Your daily diagnosis limit will reset at midnight IST. Please come back tomorrow.';
+          }
+          window.KisanAPI.getDiagnosisQuota().then((q) => { quotaState = q; const host = container.querySelector('#diagQuota'); if (host) host.innerHTML = renderQuota(); }).catch(() => {});
         }
         render(container);
       };
@@ -228,6 +258,7 @@
         selectedFile = null;
         imageDataUrl = null;
         analysisState = 'idle';
+        diagnosisRequestId = '';
         render(container);
       };
     }
@@ -238,6 +269,7 @@
         imageDataUrl = null;
         analysisState = 'idle';
         lastReport = null;
+        diagnosisRequestId = '';
         render(container);
       };
     }

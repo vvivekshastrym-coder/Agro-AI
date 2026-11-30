@@ -1,7 +1,6 @@
-import { useRef, useState } from "react";
-import { diagnoseLeaf, type LeafDiagnosisResult } from "../lib/ai";
+import { useEffect, useRef, useState } from "react";
+import { diagnoseLeaf, getDiagnosisQuota, type DiagnosisQuota, type LeafDiagnosisResult } from "../lib/ai";
 import { useApp } from "../lib/AppContext";
-import { supabase } from "../lib/supabaseClient";
 
 const CROPS = ["", "Wheat", "Rice", "Cotton", "Tomato", "Ragi", "Maize", "Sugarcane", "Onion"];
 
@@ -15,9 +14,14 @@ export default function Diagnose() {
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<LeafDiagnosisResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [quota, setQuota] = useState<DiagnosisQuota | null>(null);
+  const requestIdRef = useRef("");
   const lang = language?.toLowerCase().split("-")[0] || "en";
   const isKannada = lang === "kn";
   const isHindi = lang === "hi";
+  useEffect(() => {
+    getDiagnosisQuota().then(setQuota).catch(() => setQuota(null));
+  }, []);
   const copy = isKannada ? {
     title: "ಸಸ್ಯ ಆರೋಗ್ಯ ಪರಿಶೀಲನೆ", upload: "ನಿಜವಾದ ಸಸ್ಯ ಅಥವಾ ಎಲೆಯ ಸ್ಪಷ್ಟ ಫೋಟೋ ತೆಗೆದುಕೊಳ್ಳಿ / ಅಪ್‌ಲೋಡ್ ಮಾಡಿ",
     ready: "ಫೋಟೋ ಸಿದ್ಧವಾಗಿದೆ — ಬೆಳೆ ಆಯ್ಕೆಮಾಡಿ ಪರಿಶೀಲಿಸಿ", crop: "ಬೆಳೆ (ಐಚ್ಛಿಕ)", analyze: "ಪರಿಶೀಲಿಸಿ", loading: "ಪರಿಶೀಲಿಸಲಾಗುತ್ತಿದೆ…",
@@ -51,6 +55,7 @@ export default function Diagnose() {
       setBase64(dataUrl.split(",")[1]);
       setResult(null);
       setError(null);
+      requestIdRef.current = crypto.randomUUID();
     };
     reader.onerror = () => setError(copy.newPhoto);
     reader.readAsDataURL(file);
@@ -61,22 +66,10 @@ export default function Diagnose() {
     setLoading(true);
     setError(null);
     try {
-      const res = await diagnoseLeaf(base64, mediaType, cropHint, lang);
+      if (!requestIdRef.current) requestIdRef.current = crypto.randomUUID();
+      const res = await diagnoseLeaf(base64, mediaType, cropHint, lang, requestIdRef.current);
       setResult(res);
-      // Save only completed diagnoses. Abstentions and crop confirmations are not diagnoses.
-      const completed = res.status === "ok" || res.status === "moderate_confidence";
-      const report = [res.disease, ...(res.evidence || []), ...(res.organic_treatment || [])].filter(Boolean).join("\n");
-      if (completed && report) {
-        const { data: userData } = await supabase.auth.getUser();
-        if (userData?.user) {
-          await supabase.from("diagnoses").insert({
-            user_id: userData.user.id,
-            crop_hint: cropHint || null,
-            severity: res.severity || "uncertain",
-            report,
-          });
-        }
-      }
+      if (res.quota) setQuota(res.quota);
     } catch (err: any) {
       setError(err?.message || (isKannada ? "ಸೇವೆಯನ್ನು ಸಂಪರ್ಕಿಸಲು ಆಗಲಿಲ್ಲ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ." : isHindi ? "सेवा उपलब्ध नहीं है। फिर कोशिश करें." : "Could not reach the diagnosis service. Please retry."));
     } finally {
@@ -96,6 +89,15 @@ export default function Diagnose() {
         <div className="text-xs text-ink-soft">/diagnose</div>
         <h2 className="text-xl font-semibold text-forest">{copy.title}</h2>
       </div>
+
+      {quota && <section className="lg:col-span-2 rounded-2xl border border-line bg-white p-4 shadow-soft" aria-live="polite">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <strong className="text-sm text-forest">Free Plan — {quota.daily_limit} diagnoses per day</strong>
+          <span className="text-sm">Today's diagnosis usage: {quota.successful_diagnoses_used} / {quota.daily_limit}</span>
+        </div>
+        <p className="mt-1 text-xs text-ink-soft">{quota.remaining_diagnoses} remaining · Resets at {new Date(quota.next_reset_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })} IST</p>
+        {quota.remaining_diagnoses === 0 && <p className="mt-3 rounded-xl bg-saffron-pale p-3 text-sm text-[#6E430A]">You have completed all {quota.daily_limit} free diagnoses for today. Your daily diagnosis limit will reset at midnight IST. Please come back tomorrow.</p>}
+      </section>}
 
       <div className="bg-white rounded-3xl p-4 shadow-soft border border-line lg:grid lg:grid-cols-2 lg:gap-4 lg:p-6">
         <div onClick={() => fileRef.current?.click()} className="border-2 border-dashed border-line rounded-3xl p-7 text-center text-sm text-ink-soft cursor-pointer bg-cream/50 lg:row-start-1">

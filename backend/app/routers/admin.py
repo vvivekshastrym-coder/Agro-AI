@@ -23,6 +23,7 @@ from ..database.models import (
     PlanEntitlement, UserSubscription, SubscriptionUsage, PaymentOrder,
     PaymentTransaction, PaymentWebhookEvent, AdminAuditLog, DataRequest, AdminAccessRequest,
     BroadcastItem, BroadcastType, BroadcastStatus, Farm, DiagnosisReport,
+    DiagnosisQuotaConfig, DiagnosisQuotaDaily, DiagnosisRequestLog,
     MarketPrice, MandiMarket, MartSellerProfile, MartListing, MartOrder, ExcelImportJob,
     AgroGPTUsageLog, AgroGPTFeedback, KnowledgeSource, AgroGPTMessage,
     AdminDepartment, AdminTeam, FeatureChangeRequest
@@ -605,6 +606,134 @@ def _record_admin_login_failure(key: str):
 
 
 # ── AUTHENTICATION & ACCESS APPROVAL ROUTES ───────────────────────
+@router.get("/diagnosis-usage")
+@router.get("/diagnosis/usage")
+@router.get("/diagnosis/config")
+async def get_diagnosis_usage_admin(
+    db: Session = Depends(get_db),
+    admin: AdminUser = Depends(require_admin(AdminUserRole.super_admin)),
+):
+    """Super Admin overview of Free diagnosis usage and operational outcomes."""
+    from ..services.diagnosis_quota import current_ist_day, configured_daily_limit
+    day = current_ist_day().isoformat()
+    daily_limit = configured_daily_limit(db)
+    logs = db.query(DiagnosisRequestLog).filter(DiagnosisRequestLog.ist_date == day).all()
+    users_used = {row.user_id for row in logs if row.state == "succeeded"}
+    active_users = len({row.user_id for row in logs})
+    user_count = db.query(User).filter(User.is_active == True).count()
+    success_count = sum(row.state == "succeeded" for row in logs)
+    failed_count = sum(row.state == "failed" for row in logs)
+    provider_failures = sum(bool(row.error_category and any(key in row.error_category.upper() for key in ("PROVIDER", "VISION", "AI_SERVICE"))) for row in logs)
+    durations = [row.processing_ms for row in logs if row.processing_ms is not None]
+    reached = db.query(DiagnosisQuotaDaily, User).join(User, User.id == DiagnosisQuotaDaily.user_id).filter(
+        DiagnosisQuotaDaily.ist_date == day, DiagnosisQuotaDaily.successful_count >= daily_limit
+    ).all()
+    total_requests = db.query(DiagnosisRequestLog).count()
+    total_success = db.query(DiagnosisRequestLog).filter(DiagnosisRequestLog.state == "succeeded").count()
+    total_failed = db.query(DiagnosisRequestLog).filter(DiagnosisRequestLog.state == "failed").count()
+    config = db.query(DiagnosisQuotaConfig).filter_by(plan_key="free").first()
+    recent = db.query(DiagnosisRequestLog, User).join(User, User.id == DiagnosisRequestLog.user_id).order_by(
+        DiagnosisRequestLog.created_at.desc()
+    ).limit(100).all()
+    return {
+        "plan": "Free", "timezone": "Asia/Kolkata", "current_date_ist": day,
+        "daily_limit": daily_limit,
+        "totals": {"requests": total_requests, "successful": total_success, "failed": total_failed},
+        "today": {
+            "requests": len(logs), "successful": success_count, "failed": failed_count,
+            "daily_active_users": active_users,
+            "remaining_daily_usage": max(0, user_count * daily_limit - sum(
+                row.successful_count for row in db.query(DiagnosisQuotaDaily).filter_by(ist_date=day).all()
+            )),
+            "provider_failures": provider_failures,
+            "average_processing_ms": round(sum(durations) / len(durations)) if durations else None,
+            "users_reached_limit": [{"user_id": usage.user_id, "email": user.email, "full_name": user.full_name,
+                                     "used": usage.successful_count, "remaining": max(0, daily_limit - usage.successful_count)}
+                                    for usage, user in reached],
+        },
+        "recent_requests": [{
+            "request_id": row.request_id, "user_id": row.user_id, "email": user.email,
+            "state": row.state, "error_category": row.error_category, "provider": row.provider,
+            "processing_ms": row.processing_ms, "date_ist": row.ist_date,
+            "created_at": row.created_at.isoformat() if row.created_at else None,
+            "report_id": row.report_id,
+        } for row, user in recent],
+        "quota_history": [{
+            "action": log.action, "actor_id": log.actor_id, "created_at": log.created_at.isoformat() if log.created_at else None,
+            "details": log.details or {},
+        } for log in db.query(AdminAuditLog).filter(
+            AdminAuditLog.target_entity == "diagnosis_quota_config"
+        ).order_by(AdminAuditLog.created_at.desc()).limit(50).all()],
+        "updated_at": config.updated_at.isoformat() if config and config.updated_at else None,
+        "updated_by": config.updated_by if config else None,
+    }
+
+
+@router.put("/diagnosis-usage/daily-limit")
+@router.put("/diagnosis/config")
+async def update_diagnosis_daily_limit(
+    body: dict,
+    request: Request,
+    db: Session = Depends(get_db),
+    admin: AdminUser = Depends(require_admin(AdminUserRole.super_admin)),
+    user: User = Depends(get_current_user),
+):
+    """Configure the single active Free-plan daily diagnosis cap and audit it."""
+    from datetime import datetime, timezone
+    from fastapi.encoders import jsonable_encoder
+    value = (body.get("daily_limit") if "daily_limit" in body else body.get("free_daily_limit")) if isinstance(body, dict) else None
+    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 1000:
+        raise HTTPException(status_code=422, detail={"error": {"code": "INVALID_DAILY_LIMIT", "message": "Daily limit must be an integer from 1 to 1000."}})
+    row = db.query(DiagnosisQuotaConfig).filter_by(plan_key="free").first()
+    old_value = row.daily_limit if row else 10
+    if row is None:
+        row = DiagnosisQuotaConfig(plan_key="free", daily_limit=value, updated_by=user.id)
+        db.add(row)
+    else:
+        row.daily_limit = value
+        row.updated_by = user.id
+        row.updated_at = datetime.now(timezone.utc)
+    db.add(AdminAuditLog(
+        actor_id=user.id, actor_role=admin.role.value if hasattr(admin.role, "value") else str(admin.role),
+        action="diagnosis_free_daily_limit_changed", target_entity="diagnosis_quota_config",
+        target_id="free", details={"old_limit": old_value, "new_limit": value, "timezone": "Asia/Kolkata"},
+        ip_address=request.client.host if request.client else None,
+        user_agent=request.headers.get("user-agent", "")[:255],
+    ))
+    db.commit()
+    return {"plan": "Free", "daily_limit": value, "timezone": "Asia/Kolkata", "message": "Free diagnosis limit updated."}
+
+
+@router.get("/diagnosis-usage/users/{user_id}")
+async def get_diagnosis_user_usage(
+    user_id: str,
+    db: Session = Depends(get_db),
+    admin: AdminUser = Depends(require_admin(AdminUserRole.super_admin)),
+):
+    from ..services.diagnosis_quota import configured_daily_limit, current_ist_day
+    farmer = db.query(User).filter(or_(User.id == user_id, User.email.ilike(user_id))).first()
+    if not farmer:
+        raise HTTPException(404, detail={"error": {"code": "USER_NOT_FOUND", "message": "No matching user was found."}})
+    day = current_ist_day().isoformat()
+    daily_limit = configured_daily_limit(db)
+    daily = db.query(DiagnosisQuotaDaily).filter_by(user_id=farmer.id).order_by(DiagnosisQuotaDaily.ist_date.desc()).limit(90).all()
+    current = next((item for item in daily if item.ist_date == day), None)
+    requests = db.query(DiagnosisRequestLog).filter_by(user_id=farmer.id).order_by(DiagnosisRequestLog.created_at.desc()).limit(100).all()
+    return {
+        "user": {"id": farmer.id, "email": farmer.email, "full_name": farmer.full_name},
+        "plan": "Free", "daily_limit": daily_limit, "current_date_ist": day,
+        "used_today": current.successful_count if current else 0,
+        "remaining_today": max(0, daily_limit - (current.successful_count if current else 0)),
+        "quota_history": [{"date_ist": item.ist_date, "successful": item.successful_count,
+                           "remaining": max(0, daily_limit - item.successful_count)} for item in daily],
+        "requests": [{"request_id": item.request_id, "date_ist": item.ist_date, "state": item.state,
+                      "error_category": item.error_category, "provider": item.provider,
+                      "processing_ms": item.processing_ms, "created_at": item.created_at.isoformat() if item.created_at else None,
+                      "report_id": item.report_id} for item in requests],
+    }
+
+
+
 @router.post("/login")
 async def admin_login(req: AdminLoginRequest, request: Request, db: Session = Depends(get_db)):
     """Direct secure admin login with rate limiting, password verification and Super Admin access gate."""

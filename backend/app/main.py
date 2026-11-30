@@ -51,6 +51,8 @@ else:
         from .database.drone_migration import apply_drone_migration
         if apply_drone_migration(engine):
             logger.info("Drone Services database migration applied.")
+        from .database.diagnosis_quota_migration import apply_diagnosis_quota_migration
+        apply_diagnosis_quota_migration(engine)
 
 # ─── Rate Limiter ─────────────────────────────────────────────
 limiter = Limiter(key_func=get_remote_address)

@@ -1,0 +1,223 @@
+"""Atomic Free-tier diagnosis quotas using the Asia/Kolkata calendar day."""
+from __future__ import annotations
+
+from datetime import date, datetime, time, timedelta, timezone
+from hashlib import sha256
+from zoneinfo import ZoneInfo
+
+from fastapi import HTTPException
+from sqlalchemy import and_, or_, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.orm import Session
+
+from ..database.models import DiagnosisQuotaConfig, DiagnosisQuotaDaily, DiagnosisRequestLog, DiagnosisReport
+
+IST = ZoneInfo("Asia/Kolkata")
+FREE_DAILY_LIMIT = 10
+STALE_REQUEST_AFTER = timedelta(minutes=20)
+
+
+def current_ist_day(now: datetime | None = None) -> date:
+    return (now or datetime.now(timezone.utc)).astimezone(IST).date()
+
+
+def reset_at(day: date) -> datetime:
+    return datetime.combine(day + timedelta(days=1), time.min, tzinfo=IST)
+
+
+def configured_daily_limit(db: Session) -> int:
+    row = db.query(DiagnosisQuotaConfig).filter_by(plan_key="free").first()
+    return row.daily_limit if row else FREE_DAILY_LIMIT
+
+
+def quota_snapshot(db: Session, user_id: str, now: datetime | None = None) -> dict:
+    day = current_ist_day(now)
+    limit = configured_daily_limit(db)
+    usage = db.query(DiagnosisQuotaDaily).filter_by(user_id=user_id, ist_date=day.isoformat()).first()
+    used = usage.successful_count if usage else 0
+    return {
+        "plan": "Free",
+        "daily_limit": limit,
+        "successful_diagnoses_used": used,
+        "remaining_diagnoses": max(0, limit - used),
+        "current_date_ist": day.isoformat(),
+        "timezone": "Asia/Kolkata",
+        "next_reset_at": reset_at(day).isoformat(),
+    }
+
+
+def _dialect_insert(db: Session, model):
+    name = db.bind.dialect.name
+    if name == "postgresql":
+        return pg_insert(model)
+    if name == "sqlite":
+        return sqlite_insert(model)
+    raise RuntimeError("Diagnosis quota requires PostgreSQL or SQLite")
+
+
+def _limit_error(db: Session, user_id: str, day: date) -> HTTPException:
+    snapshot = quota_snapshot(db, user_id)
+    return HTTPException(status_code=429, detail={"error": {
+        "code": "DAILY_DIAGNOSIS_LIMIT_REACHED",
+        "message": f"You have completed all {snapshot['daily_limit']} free diagnoses for today. Your daily diagnosis limit will reset at midnight IST. Please come back tomorrow.",
+        "reset_at": reset_at(day).isoformat(),
+        "quota": snapshot,
+    }})
+
+
+def reserve_request(db: Session, user_id: str, request_id: str, request_hash: str) -> tuple[str, dict | None]:
+    """Reserve one in-flight slot atomically. Return (reserved|replay, report payload)."""
+    day = current_ist_day()
+    day_key = day.isoformat()
+    now = datetime.now(timezone.utc)
+
+    # Ensure an idempotency record exists without racing on its unique key.
+    insert_req = _dialect_insert(db, DiagnosisRequestLog).values(
+        id=__import__("uuid").uuid4().hex,
+        user_id=user_id, request_id=request_id, request_hash=request_hash,
+        ist_date=day_key, state="processing", created_at=now,
+    ).on_conflict_do_nothing(index_elements=["user_id", "request_id"])
+    inserted = db.execute(insert_req).rowcount == 1
+    req = db.query(DiagnosisRequestLog).filter_by(user_id=user_id, request_id=request_id).with_for_update().first()
+    if not req:
+        db.rollback()
+        raise HTTPException(503, detail={"error": {"code": "QUOTA_UNAVAILABLE", "message": "Diagnosis quota is temporarily unavailable."}})
+    if not inserted:
+        if req.request_hash != request_hash:
+            db.rollback()
+            raise HTTPException(409, detail={"error": {"code": "IDEMPOTENCY_KEY_REUSED", "message": "This request ID was already used for a different photo."}})
+        if req.state == "succeeded" and req.report_id:
+            report = db.query(DiagnosisReport).filter_by(id=req.report_id, farmer_id=user_id).first()
+            if report:
+                db.rollback()
+                return "replay", _report_payload(report, req.request_id)
+        if req.state == "processing":
+            started = req.created_at
+            if started and started.tzinfo is None:
+                started = started.replace(tzinfo=timezone.utc)
+            if started and now - started < STALE_REQUEST_AFTER:
+                db.rollback()
+                raise HTTPException(409, detail={"error": {"code": "DIAGNOSIS_REQUEST_IN_PROGRESS", "message": "This diagnosis request is still processing. Retry shortly with the same request ID."}})
+            # Reclaim a stale reservation from the day it was originally acquired.
+            db.query(DiagnosisQuotaDaily).filter_by(user_id=user_id, ist_date=req.ist_date).update(
+                {DiagnosisQuotaDaily.reserved_count: DiagnosisQuotaDaily.reserved_count - 1},
+                synchronize_session=False,
+            )
+        req.state = "processing"
+        req.ist_date = day_key
+        req.error_category = None
+        req.completed_at = None
+        req.created_at = now
+
+    usage_insert = _dialect_insert(db, DiagnosisQuotaDaily).values(
+        id=__import__("uuid").uuid4().hex, user_id=user_id, ist_date=day_key,
+        successful_count=0, reserved_count=0,
+    ).on_conflict_do_nothing(index_elements=["user_id", "ist_date"])
+    db.execute(usage_insert)
+    limit = configured_daily_limit(db)
+    result = db.execute(
+        update(DiagnosisQuotaDaily)
+        .where(DiagnosisQuotaDaily.user_id == user_id, DiagnosisQuotaDaily.ist_date == day_key)
+        .where(DiagnosisQuotaDaily.successful_count + DiagnosisQuotaDaily.reserved_count < limit)
+        .values(reserved_count=DiagnosisQuotaDaily.reserved_count + 1)
+    )
+    if result.rowcount != 1:
+        req.state = "rejected_limit"
+        req.error_category = "DAILY_DIAGNOSIS_LIMIT_REACHED"
+        req.completed_at = now
+        db.commit()
+        raise _limit_error(db, user_id, day)
+    db.commit()
+    return "reserved", None
+
+
+def mark_failed(db: Session, user_id: str, request_id: str, error_category: str, processing_ms: int, provider: str | None = None) -> None:
+    req = db.query(DiagnosisRequestLog).filter_by(user_id=user_id, request_id=request_id).with_for_update().first()
+    if not req or req.state != "processing":
+        db.rollback()
+        return
+    db.query(DiagnosisQuotaDaily).filter_by(user_id=user_id, ist_date=req.ist_date).update(
+        {DiagnosisQuotaDaily.reserved_count: DiagnosisQuotaDaily.reserved_count - 1},
+        synchronize_session=False,
+    )
+    req.state = "failed"
+    req.error_category = (error_category or "DIAGNOSIS_FAILED")[:80]
+    req.processing_ms = max(0, int(processing_ms))
+    req.provider = (provider or "")[:80] or None
+    req.completed_at = datetime.now(timezone.utc)
+    db.commit()
+
+
+def mark_abstained(db: Session, user_id: str, request_id: str, state: str, processing_ms: int, provider: str | None = None) -> None:
+    req = db.query(DiagnosisRequestLog).filter_by(user_id=user_id, request_id=request_id).with_for_update().first()
+    if not req or req.state != "processing":
+        db.rollback()
+        return
+    db.query(DiagnosisQuotaDaily).filter_by(user_id=user_id, ist_date=req.ist_date).update(
+        {DiagnosisQuotaDaily.reserved_count: DiagnosisQuotaDaily.reserved_count - 1},
+        synchronize_session=False,
+    )
+    req.state = state
+    req.error_category = state.upper()[:80]
+    req.processing_ms = max(0, int(processing_ms))
+    req.provider = (provider or "")[:80] or None
+    req.completed_at = datetime.now(timezone.utc)
+    db.commit()
+
+
+def complete_request(db: Session, user_id: str, request_id: str, report: DiagnosisReport, processing_ms: int, provider: str | None = None) -> None:
+    """Persist report and convert reservation to success in one atomic transaction."""
+    req = db.query(DiagnosisRequestLog).filter_by(user_id=user_id, request_id=request_id).with_for_update().first()
+    if not req or req.state != "processing":
+        raise RuntimeError("Diagnosis request reservation was lost")
+    usage = db.query(DiagnosisQuotaDaily).filter_by(user_id=user_id, ist_date=req.ist_date).with_for_update().first()
+    if not usage or usage.reserved_count < 1:
+        raise RuntimeError("Diagnosis quota reservation was lost")
+    db.add(report)
+    usage.reserved_count -= 1
+    usage.successful_count += 1
+    req.state = "succeeded"
+    req.report_id = report.id
+    req.processing_ms = max(0, int(processing_ms))
+    req.provider = (provider or "")[:80] or None
+    req.completed_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(report)
+
+
+def _report_payload(report: DiagnosisReport, request_id: str) -> dict:
+    return {
+        "status": "ok", "request_id": request_id, "report_id": report.id, "id": report.id,
+        "farmer_id": report.farmer_id, "farm_id": report.farm_id, "field_id": report.field_id,
+        "crop": report.crop, "disease": report.disease, "scientific_name": report.scientific_name,
+        "confidence": report.confidence, "severity": report.severity, "evidence": report.evidence or [],
+        "organic_treatment": report.organic_treatment or [], "prevention": report.prevention or [],
+        "warnings": report.warnings or [], "model": report.model, "model_version": report.model_version,
+        "created_at": report.created_at.isoformat() if report.created_at else None,
+        "disclaimer": "AI image assessment, not confirmed by a qualified agricultural expert or laboratory test. Consult your local KVK / agriculture officer before treating.",
+        "idempotent_replay": True,
+    }
+
+
+def request_digest(image: bytes, crop: str | None, language: str | None) -> str:
+    digest = sha256()
+    digest.update(image)
+    digest.update(b"\0")
+    digest.update((crop or "").strip().encode("utf-8"))
+    digest.update(b"\0")
+    digest.update((language or "en").strip().lower().encode("utf-8"))
+    return digest.hexdigest()
+
+
+def record_failed_attempt(db: Session, user_id: str, request_id: str, payload_hash: str, error_category: str) -> None:
+    """Log preflight failures without creating a quota reservation or successful usage."""
+    day = current_ist_day().isoformat()
+    now = datetime.now(timezone.utc)
+    stmt = _dialect_insert(db, DiagnosisRequestLog).values(
+        id=__import__("uuid").uuid4().hex, user_id=user_id, request_id=request_id,
+        request_hash=payload_hash, ist_date=day, state="failed",
+        error_category=(error_category or "INVALID_REQUEST")[:80], created_at=now, completed_at=now,
+    ).on_conflict_do_nothing(index_elements=["user_id", "request_id"])
+    db.execute(stmt)
+    db.commit()

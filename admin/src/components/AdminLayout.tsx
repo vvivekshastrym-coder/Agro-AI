@@ -43,6 +43,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'feature_control', moduleKey: 'overview', label: 'Feature Controls', icon: <Sliders size={18} />, roles: ['super_admin', 'admin', 'analyst'] },
   { id: 'departments', moduleKey: 'overview', label: 'Departments & Teams', icon: <Building2 size={18} />, roles: ['super_admin', 'admin', 'supervisor', 'staff'] },
   { id: 'agrogpt', moduleKey: 'overview', label: 'AgroGPT Control', icon: <Bot size={18} />, roles: ['super_admin', 'admin', 'analyst'] },
+  { id: 'diagnosis_usage', moduleKey: 'overview', label: 'Diagnosis Usage', icon: <Activity size={18} />, roles: ['super_admin'] },
   { id: 'knowledge', moduleKey: 'overview', label: 'Knowledge Library', icon: <BookOpen size={18} />, roles: ['super_admin', 'admin', 'content_manager', 'analyst'] },
   { id: 'datasets_intelligence', moduleKey: 'overview', label: 'Datasets & AI Verify', icon: <Database size={18} />, roles: ['super_admin', 'admin', 'content_manager', 'analyst'] },
   { id: 'drone_operations', moduleKey: 'drone_operations', label: 'Drone Operations', icon: <Plane size={18} />, roles: ['super_admin'] },

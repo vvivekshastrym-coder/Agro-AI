@@ -174,6 +174,48 @@ class DiagnosisImage(Base):
     report = relationship('DiagnosisReport', back_populates='images')
 
 
+class DiagnosisQuotaDaily(Base):
+    """Atomic Free diagnosis counters keyed by user and IST calendar date."""
+    __tablename__ = 'diagnosis_quota_daily'
+    __table_args__ = (UniqueConstraint('user_id', 'ist_date', name='uq_diagnosis_quota_user_day'),)
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id = Column(String, ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    ist_date = Column(String(10), nullable=False, index=True)
+    successful_count = Column(Integer, nullable=False, default=0)
+    reserved_count = Column(Integer, nullable=False, default=0)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class DiagnosisRequestLog(Base):
+    """Idempotency and operational telemetry for diagnosis requests; no image/prompt data stored."""
+    __tablename__ = 'diagnosis_request_logs'
+    __table_args__ = (UniqueConstraint('user_id', 'request_id', name='uq_diagnosis_request_user_key'),)
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id = Column(String, ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    request_id = Column(String(128), nullable=False)
+    request_hash = Column(String(64), nullable=False)
+    ist_date = Column(String(10), nullable=False, index=True)
+    state = Column(String(24), nullable=False, default='processing', index=True)
+    report_id = Column(String, ForeignKey('diagnosis_reports.id', ondelete='SET NULL'), nullable=True)
+    error_category = Column(String(80), nullable=True)
+    provider = Column(String(80), nullable=True)
+    processing_ms = Column(Integer, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), index=True)
+    completed_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class DiagnosisQuotaConfig(Base):
+    """Extensible plan quota configuration. Only the Free plan is active today."""
+    __tablename__ = 'diagnosis_quota_config'
+
+    plan_key = Column(String(30), primary_key=True, default='free')
+    daily_limit = Column(Integer, nullable=False, default=10)
+    updated_by = Column(String, ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
 class AgroGPTConversation(Base):
     """Agro GPT chat conversations."""
     __tablename__ = 'agro_gpt_conversations'

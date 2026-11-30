@@ -10,6 +10,8 @@
   let analysisState = 'idle'; // idle | analyzing | low_confidence | done | error
   let lastReport = null;
   let errorMessage = null;
+  let diagnosisRequestId = '';
+  let quotaState = null;
 
   function render(container) {
     container.innerHTML = `
@@ -18,10 +20,31 @@
         <p style="font-size: 13px; color: var(--text-muted);">Upload a clear photo of an affected leaf for instant AI analysis via Backend API</p>
       </div>
 
+      <div id="diagQuota">${renderQuota()}</div>
       <div id="diagContent">${renderContent()}</div>
     `;
 
     attachListeners(container);
+    loadQuota(container);
+  }
+
+  function renderQuota() {
+    if (!quotaState) return '<div style="margin:12px 0;color:var(--text-muted);font-size:13px;">Free Plan — 10 diagnoses per day</div>';
+    const exhausted = quotaState.remaining_diagnoses === 0;
+    return `<section class="glass-card" style="margin:12px 0;padding:14px;">
+      <strong>Free Plan — ${quotaState.daily_limit} diagnoses per day</strong>
+      <div style="margin-top:6px;font-size:13px;">Today's diagnosis usage: ${quotaState.successful_diagnoses_used} / ${quotaState.daily_limit} · ${quotaState.remaining_diagnoses} remaining</div>
+      <div style="margin-top:4px;color:var(--text-muted);font-size:12px;">Resets at midnight IST</div>
+      ${exhausted ? `<p style="margin:10px 0 0;color:#8A4E0F;">You have completed all ${quotaState.daily_limit} free diagnoses for today. Your daily diagnosis limit will reset at midnight IST. Please come back tomorrow.</p>` : ''}
+    </section>`;
+  }
+
+  async function loadQuota(container) {
+    try {
+      quotaState = await window.KisanAPI.getDiagnosisQuota();
+      const host = container.querySelector('#diagQuota');
+      if (host) host.innerHTML = renderQuota();
+    } catch (_) { /* Auth or temporary network errors are shown when diagnosis is requested. */ }
   }
 
   function renderContent() {
@@ -71,15 +94,23 @@
   }
 
   function renderLowConfidence() {
+    const language = window.KisanI18n && (window.KisanI18n.getCurrentLang?.() || window.KisanI18n.getCurrentLanguage?.()) || 'en';
+    const isKn = String(language).toLowerCase().startsWith('kn');
+    const message = lastReport?.message || (isKn ? 'ಈ ಫೋಟೋದಿಂದ ಸಸ್ಯ ಅಥವಾ ಬೆಳೆಯನ್ನು ವಿಶ್ವಾಸಾರ್ಹವಾಗಿ ಗುರುತಿಸಲಾಗಲಿಲ್ಲ.' : 'This photo is not clear enough for a reliable plant or crop identification.');
+    const nextAction = lastReport?.next_action || (isKn ? 'ದಯವಿಟ್ಟು ಹಗಲು ಬೆಳಕಿನಲ್ಲಿ ಸಸ್ಯದ ಸ್ಪಷ್ಟ ಫೋಟೋ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ.' : 'Please upload a clear photo of the actual plant in daylight.');
     return `
       <div class="glass-card" style="padding: 24px; text-align: center; border-left: 4px solid #F59E0B;">
         <div style="font-size: 48px; margin-bottom: 12px;">🔍</div>
-        <h2 style="font-size: 18px; font-weight: 800; color: #D97706; margin-bottom: 8px;">Low Confidence Diagnosis</h2>
-        <p style="font-size: 14px; color: var(--text); margin-bottom: 16px;">The image is not clear enough for a reliable diagnosis.</p>
-        <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 24px;">Please upload a clear, focused photo of one affected leaf under good lighting.</p>
+        <h2 style="font-size: 18px; font-weight: 800; color: #D97706; margin-bottom: 8px;">${isKn ? 'ಗುರುತಿಸುವಿಕೆ ಖಚಿತವಾಗಿಲ್ಲ' : 'Identification is uncertain'}</h2>
+        <p style="font-size: 14px; color: var(--text); margin-bottom: 16px;">${escapeDiagnosisHtml(message)}</p>
+        <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 24px;">${escapeDiagnosisHtml(nextAction)}</p>
         <button class="btn btn-primary" id="tryAgainBtn" style="width: 100%; padding: 12px;">📷 Upload Clearer Photo</button>
       </div>
     `;
+  }
+
+  function escapeDiagnosisHtml(value) {
+    return String(value || '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
   }
 
   function renderError() {
@@ -98,6 +129,7 @@
     const r = lastReport;
     const isHealthy = r.disease?.toLowerCase().includes('healthy');
     const severityColor = r.severity === 'critical' ? '#EF4444' : r.severity === 'moderate' ? '#F59E0B' : '#10B981';
+    const confidenceLabel = r.confidence_category || (typeof r.confidence === 'number' ? `${Math.round(r.confidence * 100)}%` : '');
 
     return `
       <div class="glass-card" style="padding: 20px; margin-bottom: 16px; border-left: 4px solid ${severityColor};">
@@ -109,7 +141,7 @@
           </div>
           <div style="text-align: right;">
             <span style="background: ${severityColor}22; color: ${severityColor}; font-size: 12px; font-weight: 800; padding: 4px 10px; border-radius: 20px; display: inline-block;">
-              ${(r.confidence * 100).toFixed(0)}% Confidence
+              ${escapeDiagnosisHtml(confidenceLabel)} ${confidenceLabel ? 'Confidence' : ''}
             </span>
           </div>
         </div>
@@ -163,6 +195,7 @@
       const file = e.target.files[0];
       if (file) {
         selectedFile = file;
+        diagnosisRequestId = crypto.randomUUID();
         const reader = new FileReader();
         reader.onload = (ev) => {
           imageDataUrl = ev.target.result;
@@ -195,16 +228,26 @@
           const lang = (window.KisanI18n && typeof window.KisanI18n.getCurrentLang === 'function') 
             ? window.KisanI18n.getCurrentLang() 
             : (window.KisanI18n && typeof window.KisanI18n.getCurrentLanguage === 'function' ? window.KisanI18n.getCurrentLanguage() : 'en');
-          const res = await window.KisanAPI.diagnoseCrop(selectedFile, '', lang);
-          if (res.status === 'low_confidence') {
+          const res = await window.KisanAPI.diagnoseCrop(selectedFile, '', lang, 'default_farmer', diagnosisRequestId);
+          if (res.quota) quotaState = res.quota;
+          if (['low_confidence', 'needs_crop_confirmation', 'not_a_plant'].includes(res.status)) {
+            lastReport = res;
             analysisState = 'low_confidence';
-          } else {
+          } else if (['ok', 'moderate_confidence'].includes(res.status)) {
             lastReport = res;
             analysisState = 'done';
+          } else {
+            lastReport = { ...res, message: res.message || 'The photo could not be assessed safely. No diagnosis was generated.' };
+            analysisState = 'low_confidence';
           }
         } catch (err) {
           analysisState = 'error';
           errorMessage = err.message || 'Error communicating with backend API';
+          if (err.code === 'DAILY_DIAGNOSIS_LIMIT_REACHED') {
+            quotaState = err.quota || quotaState;
+            errorMessage = 'You have completed all 10 free diagnoses for today. Your daily diagnosis limit will reset at midnight IST. Please come back tomorrow.';
+          }
+          window.KisanAPI.getDiagnosisQuota().then((q) => { quotaState = q; const host = container.querySelector('#diagQuota'); if (host) host.innerHTML = renderQuota(); }).catch(() => {});
         }
         render(container);
       };
@@ -215,6 +258,7 @@
         selectedFile = null;
         imageDataUrl = null;
         analysisState = 'idle';
+        diagnosisRequestId = '';
         render(container);
       };
     }
@@ -225,6 +269,7 @@
         imageDataUrl = null;
         analysisState = 'idle';
         lastReport = null;
+        diagnosisRequestId = '';
         render(container);
       };
     }

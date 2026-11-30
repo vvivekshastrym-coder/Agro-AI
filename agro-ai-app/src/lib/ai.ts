@@ -34,9 +34,32 @@ export type LeafDiagnosisResult = {
   prevention?: string[];
   plant_identification?: { identification_confidence?: string; crop?: string | null; farmer_hint?: string | null };
   report?: string;
+  quota?: DiagnosisQuota;
 };
 
-export async function diagnoseLeaf(imageBase64: string, mediaType: string, cropHint: string, language: string): Promise<LeafDiagnosisResult> {
+export type DiagnosisQuota = {
+  plan: "Free";
+  daily_limit: number;
+  successful_diagnoses_used: number;
+  remaining_diagnoses: number;
+  current_date_ist: string;
+  timezone: "Asia/Kolkata";
+  next_reset_at: string;
+};
+
+export async function getDiagnosisQuota(): Promise<DiagnosisQuota> {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session?.access_token) throw new Error("Sign in to view diagnosis usage.");
+  const apiBase = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || "https://www.agroai.live").replace(/\/+$/, "");
+  const response = await fetch(`${apiBase}/api/diagnosis/quota`, {
+    headers: { Authorization: `Bearer ${session.access_token}` }, cache: "no-store",
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data?.detail?.error?.message || "Could not load diagnosis usage.");
+  return data as DiagnosisQuota;
+}
+
+export async function diagnoseLeaf(imageBase64: string, mediaType: string, cropHint: string, language: string, requestId: string): Promise<LeafDiagnosisResult> {
   const { data: { session } } = await supabase.auth.getSession();
   if (!session?.access_token) throw new Error("Sign in to analyze a plant photo.");
 
@@ -50,7 +73,7 @@ export async function diagnoseLeaf(imageBase64: string, mediaType: string, cropH
   const apiBase = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || "https://www.agroai.live").replace(/\/+$/, "");
   const response = await fetch(`${apiBase}/api/diagnosis/analyze`, {
     method: "POST",
-    headers: { Authorization: `Bearer ${session.access_token}` },
+    headers: { Authorization: `Bearer ${session.access_token}`, "Idempotency-Key": requestId },
     body: form,
     cache: "no-store",
   });

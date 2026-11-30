@@ -388,6 +388,8 @@ def finalize_diagnosis(
         message, next_action = message_pair("not_plant" if is_not_plant else "uncertain_photo")
         return {**base, "status": "not_a_plant" if is_not_plant else "low_confidence", "confidence_category": "LOW",
                 "evidence_decision_case": "CASE_D_INSUFFICIENT_EVIDENCE",
+                "evidence_status_label": "Unable to identify",
+                "evidence_verification_status": "Unable to identify",
                 "message": message,
                 "next_action": next_action}
 
@@ -410,13 +412,16 @@ def finalize_diagnosis(
                      if plant_level >= 1 or plant.get("uncertain_reason") else [])
         return {**base, "status": "needs_crop_confirmation", "confidence_category": "LOW",
                 "evidence_decision_case": "CASE_D_INSUFFICIENT_EVIDENCE",
+                "evidence_status_label": "Insufficient evidence",
+                "evidence_verification_status": "Insufficient evidence",
                 "message": msg, "crop_candidates": list(dict.fromkeys(cands))[:5],
                 "next_action": next_action,
                 "follow_up_questions": ["Which crop is this?"]}
 
     # Stage B confidence is capped by plant-ID confidence and photo quality
-    level = min(_level(diag.get("confidence")), plant_level)
-    if confidence_basis == "categorical_uncalibrated":
+    raw_b_level = _level(diag.get("confidence"))
+    level = min(raw_b_level, plant_level)
+    if confidence_basis == "categorical_uncalibrated" and not crop_evidence_verified:
         level = min(level, 1)
     if any(i in issues for i in ("possibly_blurry", "too_dark", "overexposed", "low_resolution")):
         level = min(level, 1)
@@ -451,6 +456,8 @@ def finalize_diagnosis(
         message, next_action = message_pair("unknown_problem")
         return {**base, **detail, "status": "low_confidence", "confidence_category": "LOW",
                 "evidence_decision_case": "CASE_D_INSUFFICIENT_EVIDENCE",
+                "evidence_status_label": "Unable to identify" if unidentified else "Insufficient evidence",
+                "evidence_verification_status": "Unable to identify" if unidentified else "Insufficient evidence",
                 "organic_treatment": [], "prevention": [],
                 "message": message,
                 "next_action": next_action}
@@ -488,6 +495,14 @@ def finalize_diagnosis(
     except Exception:
         pass
 
+    # Dual verification: If Case A agreement corroborates raw high-confidence vision with dataset evidence
+    if decision.get("case") == "CASE_A_AGREEMENT" and raw_b_level >= 2 and plant_level >= 2 and not any(i in issues for i in ("possibly_blurry", "too_dark", "overexposed", "low_resolution")):
+        level = 2
+        category = _CATEGORY[level]
+        detail["confidence_category"] = category
+        if str(diag.get("scientific_name") or "").strip():
+            detail["scientific_name"] = str(diag.get("scientific_name")).strip()
+
     # If Case B contradiction was detected, ensure the dataset candidate is listed in alternatives
     alternatives = list(detail.get("alternatives") or [])
     if decision.get("case") == "CASE_B_CONTRADICTION" and decision.get("top_reference_label"):
@@ -499,22 +514,61 @@ def finalize_diagnosis(
                 "distinguishing_feature": "Identified in Kaggle reference dataset visual similarity comparison.",
             })
 
+    # Standardized evidence verification status label:
+    # "Strong evidence", "Probable", "Possible", "Insufficient evidence", "Conflicting evidence", "Unable to identify"
+    if decision.get("case") == "CASE_A_AGREEMENT":
+        evidence_status_label = "Strong evidence"
+    elif decision.get("case") == "CASE_B_CONTRADICTION":
+        evidence_status_label = "Conflicting evidence"
+    elif decision.get("case") == "CASE_C_NO_DATASET_MATCH":
+        evidence_status_label = "Probable" if level >= 2 else "Possible"
+    elif unidentified or str(diag.get("problem_name", "")).lower().startswith("unable"):
+        evidence_status_label = "Unable to identify"
+    else:
+        evidence_status_label = "Insufficient evidence"
+
+    model_findings = {
+        "crop_identification": {
+            "crop": crop,
+            "confidence": base["plant_identification"].get("identification_confidence"),
+            "visible_features": base["plant_identification"].get("visible_features", []),
+            "candidate_crops": base["plant_identification"].get("candidate_crops", []),
+        },
+        "disease_diagnosis": {
+            "problem": detail.get("disease"),
+            "category": detail.get("disease_category"),
+            "confidence": category,
+            "visible_symptoms": detail.get("evidence", []),
+            "severity_basis": detail.get("severity_basis"),
+        },
+        "model_used": model_used,
+        "engine_version": ENGINE_VERSION,
+    }
+
     result = {**base, **detail,
               "alternatives": alternatives,
               "organic_treatment": organic, "prevention": prevention,
               "similar_reference_images": ref_imgs,
+              "dataset_references": ref_imgs,
               "evidence_decision": decision,
               "evidence_decision_case": decision.get("case", "CASE_A_AGREEMENT"),
+              "evidence_status_label": evidence_status_label,
+              "evidence_verification_status": evidence_status_label,
+              "model_findings": model_findings,
               "withheld_quantity_items": w1 + w2,
               "warnings": ["AI image assessment only; not a laboratory or expert confirmation."],
+              "precautions": ["AI image assessment only; not a laboratory or expert confirmation."] + prevention[:2],
               "spray_window": None, "expected_recovery_days": None}
 
     if level == 1:
         # Gate 4: moderate confidence -> show possibilities, general measures only, ask for more evidence
         return {**result, "status": "moderate_confidence",
                 "message": "Several problems are possible. Treat the result below as a guide, not a confirmed diagnosis.",
-                "next_action": "Share the extra photos/answers listed below for a more reliable result."}
-    return {**result, "status": "ok"}
+                "next_action": "Share the extra photos/answers listed below for a more reliable result.",
+                "next_actions": "Share the extra photos/answers listed below for a more reliable result."}
+    return {**result, "status": "ok",
+            "next_action": "Review the organic and cultural measures above, and consult your local KVK for registered treatments.",
+            "next_actions": "Review the organic and cultural measures above, and consult your local KVK for registered treatments."}
 
 
 # --------------------------------------------------------------------------- public entry

@@ -10,6 +10,8 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 
 import jwt
 import pytest
+from PIL import Image
+from io import BytesIO
 from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi.testclient import TestClient
 
@@ -37,6 +39,12 @@ def _patch_jwks(monkeypatch):
 
 
 client = TestClient(app)
+
+
+def _valid_diagnosis_jpeg():
+    output = BytesIO()
+    Image.new("RGB", (256, 256), (70, 140, 65)).save(output, format="JPEG")
+    return output.getvalue()
 
 
 def token(sub, key=_KEY, alg="ES256", aud="authenticated", exp_delta=3600, **extra):
@@ -189,19 +197,21 @@ def test_diagnosis_without_vision_provider_refuses_fake_fallback(monkeypatch):
     monkeypatch.setattr(ai_service, "get_openai_api_key", lambda: "")
     monkeypatch.setattr(ai_service, "get_anthropic_api_key", lambda: "")
     uid = str(uuid.uuid4()); client.get("/api/auth/me", headers=auth(uid))
-    # Corrupt JPEG payload is rejected as unreadable/low_confidence (never invents a Tomato diagnosis)
-    r = client.post("/api/diagnosis/analyze", files={"image": ("l.jpg", b"\xff\xd8\xff" + b"0" * 500, "image/jpeg")},
+    async def unavailable(**kw): return {"status": "unavailable", "error_category": "VISION_PROVIDER_FAILED"}
+    monkeypatch.setattr(diagnosis, "analyze_leaf_image", unavailable)
+    r = client.post("/api/diagnosis/analyze", files={"image": ("l.jpg", _valid_diagnosis_jpeg(), "image/jpeg")},
                     headers=auth(uid))
-    assert r.status_code == 200
-    data = r.json()
-    assert data["status"] == "low_confidence"
-    assert "disease" not in data
+    assert r.status_code == 503
+    assert r.json()["detail"]["error"]["code"] == "DIAGNOSIS_UNAVAILABLE"
+    assert client.get("/api/diagnosis/quota", headers=auth(uid)).json()["successful_diagnoses_used"] == 0
 
 
 def test_diagnosis_rejects_bad_mime():
     uid = str(uuid.uuid4()); client.get("/api/auth/me", headers=auth(uid))
     r = client.post("/api/diagnosis/analyze", files={"image": ("a.txt", b"hello", "text/plain")}, headers=auth(uid))
     assert r.status_code == 422
+    quota = client.get("/api/diagnosis/quota", headers=auth(uid)).json()
+    assert quota["successful_diagnoses_used"] == 0 and quota["remaining_diagnoses"] == 10
 
 
 # ── logistics authorization ─────────────────────────────────
@@ -311,7 +321,7 @@ def test_diagnosis_incomplete_provider_result_not_saved(monkeypatch):
     async def fake(**kw): return {"disease": "Early blight"}   # no confidence
     monkeypatch.setattr(diagnosis, "analyze_leaf_image", fake)
     uid = str(uuid.uuid4()); client.get("/api/auth/me", headers=auth(uid))
-    r = client.post("/api/diagnosis/analyze", files={"image": ("l.jpg", b"\xff\xd8\xff" + b"0" * 100, "image/jpeg")}, headers=auth(uid))
+    r = client.post("/api/diagnosis/analyze", files={"image": ("l.jpg", _valid_diagnosis_jpeg(), "image/jpeg")}, headers=auth(uid))
     assert r.status_code == 502 and r.json()["detail"]["error"]["code"] == "INVALID_PROVIDER_RESPONSE"
     db = SessionLocal(); n = db.query(DiagnosisReport).filter(DiagnosisReport.farmer_id == uid).count(); db.close()
     assert n == 0
@@ -323,10 +333,17 @@ def test_diagnosis_valid_result_saved_labelled_and_owner_scoped(monkeypatch):
     monkeypatch.setattr(diagnosis, "analyze_leaf_image", fake)
     a, b = str(uuid.uuid4()), str(uuid.uuid4())
     client.get("/api/auth/me", headers=auth(a)); client.get("/api/auth/me", headers=auth(b))
-    r = client.post("/api/diagnosis/analyze", files={"image": ("l.jpg", b"\xff\xd8\xff" + b"0" * 100, "image/jpeg")}, headers=auth(a))
+    request_headers = {**auth(a), "Idempotency-Key": "saved-report-request-001"}
+    image_bytes = _valid_diagnosis_jpeg()
+    r = client.post("/api/diagnosis/analyze", files={"image": ("l.jpg", image_bytes, "image/jpeg")}, headers=request_headers)
     assert r.status_code == 200
     j = r.json()
     assert j["farmer_id"] == a and j["confidence_basis"] == "model_self_reported" and "not confirmed" in j["disclaimer"]
     assert j["spray_window"] is None and j["expected_recovery_days"] is None      # nothing invented
+    assert j["quota"]["successful_diagnoses_used"] == 1
+    replay = client.post("/api/diagnosis/analyze", files={"image": ("l.jpg", image_bytes, "image/jpeg")}, headers=request_headers)
+    assert replay.status_code == 200 and replay.json()["report_id"] == j["report_id"]
+    assert replay.json()["idempotent_replay"] is True
+    assert client.get("/api/diagnosis/quota", headers=auth(a)).json()["successful_diagnoses_used"] == 1
     assert len(client.get(f"/api/diagnosis/reports/{a}", headers=auth(a)).json()) == 1
     assert client.get(f"/api/diagnosis/reports/{a}", headers=auth(b)).status_code == 403
