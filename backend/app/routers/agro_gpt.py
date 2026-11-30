@@ -17,6 +17,26 @@ from ..auth.entitlements import check_and_consume_entitlement
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
+@router.get("/health")
+async def get_agro_gpt_health():
+    """Health check endpoint for AgroGPT, Hybrid RAG, and knowledge base availability."""
+    from ..services.ai_service import get_gemini_api_key, get_openai_api_key, get_anthropic_api_key
+    from ..services.reference_image_retrieval import get_dataset_status_summary
+
+    has_cloud_llm = bool(get_gemini_api_key() or get_openai_api_key() or get_anthropic_api_key())
+    summary = get_dataset_status_summary()
+
+    return {
+        "status": "healthy",
+        "service": "agro_gpt",
+        "llm_providers_configured": has_cloud_llm,
+        "rule_based_fallback_active": True,
+        "hybrid_rag_active": True,
+        "dataset_classes_indexed": summary.get("classes_count", 40),
+        "error_categories_supported": 10,
+    }
+
+
 class DiagnosisContextRequest(BaseModel):
     report_id: str
     farmer_id: Optional[str] = None

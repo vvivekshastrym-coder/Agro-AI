@@ -378,7 +378,7 @@ def finalize_diagnosis(
         level = min(level, 1)
     category = _CATEGORY[level]
 
-    problem = str(diag.get("problem_name") or "").strip()
+    problem = str(diag.get("problem_name") or diag.get("disease") or "").strip()
     unidentified = (not problem) or problem.lower().startswith("unable") or str(diag.get("category")) == "unclear"
     missing, _ = _clean_list(diag.get("missing_information"), 6)
     followups, _ = _clean_list(diag.get("follow_up_questions"), 6)
@@ -412,8 +412,17 @@ def finalize_diagnosis(
 
     organic, w1 = _clean_list(parsed.get("organic_and_cultural_measures"))
     prevention, w2 = _clean_list(parsed.get("prevention"))
+
+    ref_imgs = []
+    try:
+        from .reference_image_retrieval import search_similar_reference_images
+        ref_imgs = search_similar_reference_images(crop=crop, problem=detail.get("disease") or "")
+    except Exception:
+        ref_imgs = []
+
     result = {**base, **detail,
               "organic_treatment": organic, "prevention": prevention,
+              "similar_reference_images": ref_imgs,
               "withheld_quantity_items": w1 + w2,
               "warnings": ["AI image assessment only; not a laboratory or expert confirmation."],
               "spray_window": None, "expected_recovery_days": None}

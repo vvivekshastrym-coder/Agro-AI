@@ -16,7 +16,7 @@ DEFAULT_BASE_URL = "https://www.agroai.live"
 BASE_URL = TUNNEL_URL if USE_TUNNEL and TUNNEL_URL else DEFAULT_BASE_URL
 
 from .database.connection import engine, Base, DATABASE_URL as _ACTIVE_DB_URL
-from .routers import auth, agri, weather, market, satellite, diagnosis, agro_gpt, logistics, marketplace, drone, admin, plans, payments, schemes, mart, privacy, contact
+from .routers import auth, agri, weather, market, satellite, diagnosis, agro_gpt, logistics, marketplace, drone, admin, plans, payments, schemes, mart, privacy, contact, datasets_internal
 from .routers.logistics import trip_manager
 from .auth import feature_access
 from .services.markets import markets_router
@@ -246,6 +246,8 @@ async def rewrite_vercel_serverless_path(request: Request, call_next):
 app.include_router(auth.router,        prefix='/api/auth',        tags=['Authentication'])
 app.include_router(diagnosis.router,   prefix='/api/diagnosis',   tags=['Leaf Diagnosis'])
 app.include_router(agro_gpt.router,    prefix='/api/agro-gpt',    tags=['Agro GPT'])
+app.include_router(agro_gpt.router,    prefix='/api/agrogpt',     tags=['Agro GPT Alias'])
+app.include_router(datasets_internal.router, prefix='/api/internal/datasets', tags=['Internal Datasets'])
 app.include_router(logistics.router,   prefix='/api/logistics',   tags=['Logistics'])
 app.include_router(marketplace.router, prefix='/api/market',      tags=['Input Marketplace'])
 app.include_router(drone.router,       prefix='/api/drone',       tags=['Drone Scout'])

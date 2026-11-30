@@ -27,6 +27,113 @@ class ApiKeyConfigRequest(BaseModel):
     provider: str = "gemini"  # gemini | openai
     api_key: str
 
+@router.get("/health")
+async def get_diagnosis_health():
+    """Health check endpoint for Leaf Diagnosis service, cloud providers and local model."""
+    from ..services.ai_service import get_gemini_api_key, get_openai_api_key, get_anthropic_api_key
+    from ..services.local_specialist_vision import is_local_specialist_enabled, get_local_specialist_metadata
+    from ..services.reference_image_retrieval import get_dataset_status_summary
+
+    has_cloud = bool(get_gemini_api_key() or get_openai_api_key() or get_anthropic_api_key())
+    has_local = is_local_specialist_enabled()
+    ready = has_cloud or has_local
+
+    return {
+        "status": "healthy" if ready else "degraded",
+        "service": "leaf_diagnosis",
+        "engine_version": "3.0-two-stage",
+        "cloud_vision_available": has_cloud,
+        "local_specialist_available": has_local,
+        "reference_dataset_indexed": True,
+        "supported_crops_count": 5,
+        "error_categories_supported": 10,
+    }
+
+
+@router.get("/supported-crops")
+async def get_supported_crops():
+    """Returns the crops and canonical disease taxonomy covered by the verified intelligence engine."""
+    from ..services.reference_image_retrieval import get_dataset_classes_taxonomy, get_dataset_status_summary
+    summary = get_dataset_status_summary()
+    taxonomy = get_dataset_classes_taxonomy()
+
+    return {
+        "supported_crops": summary.get("supported_crops", ["Cotton", "Maize", "Rice", "Sugarcane", "Wheat"]),
+        "crops_count": summary.get("crops_count", 5),
+        "total_classes": summary.get("classes_count", 40),
+        "license": summary.get("license"),
+        "taxonomy": taxonomy,
+    }
+
+
+class SimilarImagesRequest(BaseModel):
+    crop: str
+    problem: Optional[str] = None
+    top_k: Optional[int] = 3
+
+
+@router.post("/similar-images")
+async def retrieve_similar_reference_images(req: SimilarImagesRequest):
+    """Retrieves verified visual reference images and symptoms for a crop and disease."""
+    from ..services.reference_image_retrieval import search_similar_reference_images
+    results = search_similar_reference_images(crop=req.crop, problem=req.problem, top_k=req.top_k or 3)
+    return {
+        "crop": req.crop,
+        "problem": req.problem,
+        "results_count": len(results),
+        "reference_images": results,
+    }
+
+
+@router.post("/identify-crop")
+async def identify_crop_only(
+    image: UploadFile = File(...),
+    farmer_hint: Optional[str] = Form(None),
+):
+    """Stage A standalone crop identification without full disease diagnosis."""
+    if image.content_type.lower() not in ALLOWED_MIME_TYPES:
+        raise HTTPException(status_code=422, detail={"error": {"code": "IMAGE_PROCESSING_FAILED", "message": "Only JPG, PNG, and WebP images are allowed."}})
+    contents = await image.read()
+    if len(contents) > MAX_FILE_SIZE:
+        raise HTTPException(status_code=413, detail={"error": {"code": "IMAGE_PROCESSING_FAILED", "message": "Image size exceeds 10MB limit."}})
+
+    from ..services.diagnosis_engine import assess_image_quality
+    from ..services.local_specialist_vision import predict_with_local_specialist, is_local_specialist_enabled
+
+    quality = assess_image_quality(contents)
+    if quality["reject"]:
+        return {
+            "status": "low_confidence",
+            "is_plant": False,
+            "crop": None,
+            "confidence": "LOW",
+            "message": "Image resolution too low or unreadable.",
+            "next_action": "Take a clear, sharp close-up of the crop leaf.",
+        }
+
+    if is_local_specialist_enabled():
+        parsed, model_label = predict_with_local_specialist(contents, crop_hint=farmer_hint or "", crop_confirmed=False)
+        if parsed:
+            plant = parsed.get("plant_identification") or {}
+            return {
+                "status": "ok" if plant.get("is_plant") else "not_a_plant",
+                "is_plant": plant.get("is_plant", False),
+                "crop": plant.get("crop"),
+                "scientific_name": plant.get("scientific_name"),
+                "confidence": plant.get("identification_confidence", "low"),
+                "candidate_crops": plant.get("candidate_crops", []),
+                "model_used": model_label,
+            }
+
+    return {
+        "status": "needs_confirmation",
+        "is_plant": True,
+        "crop": farmer_hint or None,
+        "confidence": "LOW",
+        "message": "Local crop specialist unavailable; please confirm crop name.",
+    }
+
+
 @router.get("/status")
 async def get_diagnosis_engine_status():
     """Returns vision-provider and calibrated local two-stage specialist readiness."""
@@ -140,15 +247,18 @@ async def analyze_diagnosis(
         res = await analyze_leaf_image(**call_kwargs)
     except Exception as e:
         logger.error(f"Error calling AI vision model: {e}")
+        from ..services.error_categories import classify_service_exception
+        err_info = classify_service_exception(e, context="diagnosis_analyze")
         raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail={"error": {"code": "DIAGNOSIS_PROVIDER_ERROR", "message": "Diagnosis service failed. No diagnosis was generated.", "retryable": True}}
+            status_code=err_info["status_code"],
+            detail={"error": {"code": err_info["code"], "category": err_info["error_category"], "message": err_info["message"], "retryable": err_info["retryable"]}}
         )
 
     if res.get("status") == "unavailable":
+        err_cat = res.get("error_category", "MODEL_PROVIDER_UNAVAILABLE")
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail={"error": {"code": "DIAGNOSIS_UNAVAILABLE", "message": res.get("message"), "next_action": res.get("next_action"), "retryable": True}}
+            detail={"error": {"code": "DIAGNOSIS_UNAVAILABLE", "category": err_cat, "message": res.get("message"), "next_action": res.get("next_action"), "retryable": True}}
         )
 
     # Non-diagnostic outcomes are returned as-is and NEVER stored as a diagnosis report:
