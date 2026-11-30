@@ -13,13 +13,15 @@ from app.main import app
 client = TestClient(app)
 
 
-def _catalog_record(**product_overrides):
+def _catalog_record(seller_overrides=None, **product_overrides):
     sid = f"input-seller-{uuid.uuid4().hex}"
     pid = f"input-product-{uuid.uuid4().hex}"
     seller = MarketplaceSeller(
         id=sid, name="Verified District Dealer", seller_type="Authorized dealer",
         license_number="LIC-TEST-001", district="Mandya", state="Karnataka", is_verified=True, is_active=True,
     )
+    for key, value in (seller_overrides or {}).items():
+        setattr(seller, key, value)
     values = dict(
         id=pid, seller_id=sid, title="Verified DAP 18-46-0", category="Fertilizer",
         brand="Farm Brand", manufacturer="Farm Manufacturer", pack_size="50 kg",
@@ -64,12 +66,20 @@ def test_only_recently_verified_products_and_prices_are_public():
     try:
         good = _catalog_record()
         records.append(good)
+        seed = _catalog_record(category="Seed")
+        records.append(seed)
+        pesticide = _catalog_record(category="Pesticide", registration_reference="CIBRC-TEST-123")
+        records.append(pesticide)
         unverified = _catalog_record(is_verified=False)
         records.append(unverified)
         stale = _catalog_record(price_verified_at=datetime.now(timezone.utc) - timedelta(days=8))
         records.append(stale)
         no_source = _catalog_record(price_source_url=None)
         records.append(no_source)
+        stale_availability = _catalog_record(availability_verified_at=datetime.now(timezone.utc) - timedelta(days=8))
+        records.append(stale_availability)
+        inactive_seller = _catalog_record(seller_overrides={"is_active": False})
+        records.append(inactive_seller)
         pesticide_no_registration = _catalog_record(category="Pesticide", registration_reference=None)
         records.append(pesticide_no_registration)
 
@@ -89,6 +99,8 @@ def test_only_recently_verified_products_and_prices_are_public():
         plural = client.get("/api/market/inputs?category=Fertilizers")
         assert plural.status_code == 200
         assert good[0] in {row["product_id"] for row in plural.json()["products"]}
+        assert seed[0] in {row["product_id"] for row in client.get("/api/market/inputs?category=Seeds").json()["products"]}
+        assert pesticide[0] in {row["product_id"] for row in client.get("/api/market/inputs?category=Pesticides").json()["products"]}
         assert client.get("/api/market/inputs?category=All+Products").json()["total"] >= 1
         assert client.get("/api/market/inputs?category=AllFertilizerPesticideSeeds").status_code == 422
         crop = client.get("/api/market/inputs?crop=Tomato")
@@ -100,6 +112,9 @@ def test_only_recently_verified_products_and_prices_are_public():
         pesticide = client.get("/api/market/inputs?category=Pesticide")
         assert pesticide.status_code == 200
         assert all(item["registration_reference"] for item in pesticide.json()["products"])
+        visible_ids = {row["product_id"] for row in client.get("/api/market/inputs").json()["products"]}
+        assert stale_availability[0] not in visible_ids
+        assert inactive_seller[0] not in visible_ids
     finally:
         _cleanup(records)
 

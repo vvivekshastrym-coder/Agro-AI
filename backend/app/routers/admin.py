@@ -726,11 +726,15 @@ async def create_inputs_catalog_draft(
         raise HTTPException(status_code=422, detail="Product image must use HTTPS.")
     if body.category == "Pesticide" and not body.registration_reference:
         raise HTTPException(status_code=422, detail="Pesticide registration reference is required before review.")
-    seller = MarketplaceSeller(
-        id=str(uuid.uuid4()), name=body.seller_name.strip(), seller_type=body.seller_type.strip(),
-        license_number=body.license_number.strip(), district=body.district.strip(), state=body.state.strip(),
-        is_verified=False, is_active=False,
-    )
+    license_number = body.license_number.strip()
+    seller = db.query(MarketplaceSeller).filter(MarketplaceSeller.license_number == license_number).first()
+    if not seller:
+        seller = MarketplaceSeller(
+            id=str(uuid.uuid4()), name=body.seller_name.strip(), seller_type=body.seller_type.strip(),
+            license_number=license_number, district=body.district.strip(), state=body.state.strip(),
+            is_verified=False, is_active=False,
+        )
+        db.add(seller)
     product = MarketplaceProduct(
         id=str(uuid.uuid4()), seller_id=seller.id, title=body.title.strip(), category=body.category,
         brand=body.brand.strip(), manufacturer=body.manufacturer.strip(), pack_size=body.pack_size.strip(),
@@ -740,7 +744,7 @@ async def create_inputs_catalog_draft(
         registration_reference=body.registration_reference, verification_status="pending", is_verified=False, price_status="unverified",
         data_source="Super Admin submitted; awaiting source review",
     )
-    db.add_all([seller, product])
+    db.add(product)
     log_admin_action(db, admin, "create_inputs_product_draft", "marketplace_product", product.id,
                      {"category": product.category, "seller_id": seller.id}, request)
     return {"id": product.id, "status": "pending_review", "message": "Draft saved. It is hidden from farmers until product, seller, and price evidence are reviewed."}

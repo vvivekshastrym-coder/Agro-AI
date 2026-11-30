@@ -7533,7 +7533,7 @@ async function loadInputsProducts(cat){
   const sequence = ++inputsRequestSequence;
   area.setAttribute('aria-live', 'polite');
   area.setAttribute('aria-busy', 'true');
-  area.innerHTML = '<div class="card" role="status">Loading verified products…</div>';
+  area.innerHTML = `<div role="status" aria-label="Loading verified products" style="display:grid;gap:12px;">${[1,2,3].map(() => '<div class="card"><div class="skeleton" style="width:62%;height:18px;margin-bottom:12px;"></div><div class="skeleton" style="width:42%;height:13px;margin-bottom:16px;"></div><div class="skeleton" style="width:34%;height:22px;margin-bottom:12px;"></div><div class="skeleton" style="width:88%;height:12px;"></div></div>').join('')}</div>`;
   const timeoutId = setTimeout(() => controller.abort('timeout'), 10000);
   const renderStatus = (message, isError = false) => {
     if(sequence !== inputsRequestSequence) return;
