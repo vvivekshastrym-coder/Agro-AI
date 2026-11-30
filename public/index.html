@@ -7533,7 +7533,7 @@ async function loadInputsProducts(cat){
   const sequence = ++inputsRequestSequence;
   area.setAttribute('aria-live', 'polite');
   area.setAttribute('aria-busy', 'true');
-  area.innerHTML = '<div class="card" role="status">Loading verified products…</div>';
+  area.innerHTML = `<div role="status" aria-label="Loading verified products" style="display:grid;gap:12px;">${[1,2,3].map(() => '<div class="card"><div class="skeleton" style="width:62%;height:18px;margin-bottom:12px;"></div><div class="skeleton" style="width:42%;height:13px;margin-bottom:16px;"></div><div class="skeleton" style="width:34%;height:22px;margin-bottom:12px;"></div><div class="skeleton" style="width:88%;height:12px;"></div></div>').join('')}</div>`;
   const timeoutId = setTimeout(() => controller.abort('timeout'), 10000);
   const renderStatus = (message, isError = false) => {
     if(sequence !== inputsRequestSequence) return;
@@ -7638,8 +7638,11 @@ function renderInputsComparison(){
   area.querySelector('#inputsComparePanel')?.remove();
   const products = [...inputsCompareSelection].map(id => inputsVisibleProducts.get(id)).filter(Boolean);
   if(products.length < 2) return;
-  const rows = products.map(p => `<tr><td>${escHtml(p.title || '')}</td><td>${escHtml(p.brand || '')}</td><td>${escHtml(p.pack_size || '')}</td><td>₹${Number(p.current_price).toLocaleString('en-IN')}</td><td>${p.price_per_unit ? `₹${Number(p.price_per_unit).toLocaleString('en-IN')} / ${escHtml(p.unit || 'unit')}` : 'Not comparable'}</td></tr>`).join('');
-  area.insertAdjacentHTML('afterbegin', `<div class="card" id="inputsComparePanel" role="region" aria-label="Selected product comparison" style="overflow-x:auto;margin-bottom:12px;"><strong>Product comparison</strong><table style="width:100%;margin-top:8px;text-align:left;font-size:12px;"><thead><tr><th>Product</th><th>Brand</th><th>Pack</th><th>Pack price</th><th>Price per unit</th></tr></thead><tbody>${rows}</tbody></table></div>`);
+  const first = products[0];
+  const sameComparableProduct = products.every(p => (p.title || '').trim().toLowerCase() === (first.title || '').trim().toLowerCase() && (p.brand || '').trim().toLowerCase() === (first.brand || '').trim().toLowerCase() && p.category === first.category && (p.unit || '').toLowerCase() === (first.unit || '').toLowerCase());
+  const rows = products.map(p => `<tr><td>${escHtml(p.title || '')}</td><td>${escHtml(p.brand || '')}</td><td>${escHtml(p.pack_size || '')}</td><td>₹${Number(p.current_price).toLocaleString('en-IN')}</td><td>${sameComparableProduct && p.price_per_unit ? `₹${Number(p.price_per_unit).toLocaleString('en-IN')} / ${escHtml(p.unit || 'unit')}` : 'Not directly comparable'}</td></tr>`).join('');
+  const note = sameComparableProduct ? '' : '<p class="muted" style="font-size:12px;">Different products or units selected. Compare pack prices only; per-unit values are not directly comparable.</p>';
+  area.insertAdjacentHTML('afterbegin', `<div class="card" id="inputsComparePanel" role="region" aria-label="Selected product comparison" style="overflow-x:auto;margin-bottom:12px;"><strong>Product comparison</strong>${note}<table style="width:100%;margin-top:8px;text-align:left;font-size:12px;"><thead><tr><th>Product</th><th>Brand</th><th>Pack</th><th>Pack price</th><th>Price per unit</th></tr></thead><tbody>${rows}</tbody></table></div>`);
 }
 /* ================= MORE SERVICES ================= */
 function renderMoreList(){

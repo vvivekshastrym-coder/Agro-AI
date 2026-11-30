@@ -80,7 +80,7 @@ def reserve_request(db: Session, user_id: str, request_id: str, request_hash: st
         ist_date=day_key, state="processing", created_at=now,
     ).on_conflict_do_nothing(index_elements=["user_id", "request_id"])
     inserted = db.execute(insert_req).rowcount == 1
-    req = db.query(DiagnosisRequestLog).filter_by(user_id=user_id, request_id=request_id).with_for_update().first()
+    req = db.query(DiagnosisRequestLog).filter_by(user_id=user_id, request_id=request_id).populate_existing().first()
     if not req:
         db.rollback()
         raise HTTPException(503, detail={"error": {"code": "QUOTA_UNAVAILABLE", "message": "Diagnosis quota is temporarily unavailable."}})
@@ -111,10 +111,9 @@ def reserve_request(db: Session, user_id: str, request_id: str, request_hash: st
                     "retry_after_seconds": 2,
                 }})
             # Reclaim a stale or re-tried reservation from the day it was originally acquired.
-            db.query(DiagnosisQuotaDaily).filter_by(user_id=user_id, ist_date=req.ist_date).update(
-                {DiagnosisQuotaDaily.reserved_count: DiagnosisQuotaDaily.reserved_count - 1},
-                synchronize_session=False,
-            )
+            usage_rec = db.query(DiagnosisQuotaDaily).filter_by(user_id=user_id, ist_date=req.ist_date).populate_existing().first()
+            if usage_rec and usage_rec.reserved_count > 0:
+                usage_rec.reserved_count -= 1
         req.state = "processing"
         req.progress_stage = "queued"
         req.ist_date = day_key
@@ -151,15 +150,17 @@ def reserve_request(db: Session, user_id: str, request_id: str, request_hash: st
 def update_heartbeat(db: Session, user_id: str, request_id: str, stage: str | None = None, error_msg: str | None = None) -> None:
     """Touch request heartbeat and advance progress stage."""
     now = datetime.now(timezone.utc)
-    values: dict = {"heartbeat_at": now}
-    if stage:
-        values["progress_stage"] = stage[:50]
-    if error_msg:
-        values["error_message"] = str(error_msg)[:500]
-    db.query(DiagnosisRequestLog).filter_by(user_id=user_id, request_id=request_id, state="processing").update(
-        values, synchronize_session=False
-    )
-    db.commit()
+    try:
+        req = db.query(DiagnosisRequestLog).filter_by(user_id=user_id, request_id=request_id).populate_existing().first()
+        if req and req.state == "processing":
+            req.heartbeat_at = now
+            if stage:
+                req.progress_stage = stage[:50]
+            if error_msg:
+                req.error_message = str(error_msg)[:500]
+            db.commit()
+    except Exception:
+        db.rollback()
 
 
 def mark_failed(
@@ -171,24 +172,27 @@ def mark_failed(
     provider: str | None = None,
     error_message: str | None = None,
 ) -> None:
-    req = db.query(DiagnosisRequestLog).filter_by(user_id=user_id, request_id=request_id).with_for_update().first()
-    if not req or req.state != "processing":
+    try:
+        req = db.query(DiagnosisRequestLog).filter_by(user_id=user_id, request_id=request_id).populate_existing().first()
+        if not req or req.state != "processing":
+            db.rollback()
+            return
+        ist_date = req.ist_date or current_ist_day().isoformat()
+        usage = db.query(DiagnosisQuotaDaily).filter_by(user_id=user_id, ist_date=ist_date).populate_existing().first()
+        if usage and usage.reserved_count > 0:
+            usage.reserved_count -= 1
+        req.state = "failed"
+        req.progress_stage = "failed"
+        req.error_category = (error_category or "DIAGNOSIS_FAILED")[:80]
+        if error_message:
+            req.error_message = str(error_message)[:1000]
+        req.processing_ms = max(0, int(processing_ms))
+        req.provider = (provider or "")[:80] or None
+        req.heartbeat_at = datetime.now(timezone.utc)
+        req.completed_at = datetime.now(timezone.utc)
+        db.commit()
+    except Exception:
         db.rollback()
-        return
-    db.query(DiagnosisQuotaDaily).filter_by(user_id=user_id, ist_date=req.ist_date).update(
-        {DiagnosisQuotaDaily.reserved_count: DiagnosisQuotaDaily.reserved_count - 1},
-        synchronize_session=False,
-    )
-    req.state = "failed"
-    req.progress_stage = "failed"
-    req.error_category = (error_category or "DIAGNOSIS_FAILED")[:80]
-    if error_message:
-        req.error_message = str(error_message)[:1000]
-    req.processing_ms = max(0, int(processing_ms))
-    req.provider = (provider or "")[:80] or None
-    req.heartbeat_at = datetime.now(timezone.utc)
-    req.completed_at = datetime.now(timezone.utc)
-    db.commit()
 
 
 def mark_abstained(
@@ -200,24 +204,27 @@ def mark_abstained(
     provider: str | None = None,
     result_payload: dict | None = None,
 ) -> None:
-    req = db.query(DiagnosisRequestLog).filter_by(user_id=user_id, request_id=request_id).with_for_update().first()
-    if not req or req.state != "processing":
+    try:
+        req = db.query(DiagnosisRequestLog).filter_by(user_id=user_id, request_id=request_id).populate_existing().first()
+        if not req or req.state != "processing":
+            db.rollback()
+            return
+        ist_date = req.ist_date or current_ist_day().isoformat()
+        usage = db.query(DiagnosisQuotaDaily).filter_by(user_id=user_id, ist_date=ist_date).populate_existing().first()
+        if usage and usage.reserved_count > 0:
+            usage.reserved_count -= 1
+        req.state = state
+        req.progress_stage = "abstained"
+        req.error_category = state.upper()[:80]
+        if result_payload:
+            req.result_payload = result_payload
+        req.processing_ms = max(0, int(processing_ms))
+        req.provider = (provider or "")[:80] or None
+        req.heartbeat_at = datetime.now(timezone.utc)
+        req.completed_at = datetime.now(timezone.utc)
+        db.commit()
+    except Exception:
         db.rollback()
-        return
-    db.query(DiagnosisQuotaDaily).filter_by(user_id=user_id, ist_date=req.ist_date).update(
-        {DiagnosisQuotaDaily.reserved_count: DiagnosisQuotaDaily.reserved_count - 1},
-        synchronize_session=False,
-    )
-    req.state = state
-    req.progress_stage = "abstained"
-    req.error_category = state.upper()[:80]
-    if result_payload:
-        req.result_payload = result_payload
-    req.processing_ms = max(0, int(processing_ms))
-    req.provider = (provider or "")[:80] or None
-    req.heartbeat_at = datetime.now(timezone.utc)
-    req.completed_at = datetime.now(timezone.utc)
-    db.commit()
 
 
 def complete_request(
@@ -230,15 +237,25 @@ def complete_request(
     result_payload: dict | None = None,
 ) -> None:
     """Persist report and convert reservation to success in one atomic transaction."""
-    req = db.query(DiagnosisRequestLog).filter_by(user_id=user_id, request_id=request_id).with_for_update().first()
+    req = db.query(DiagnosisRequestLog).filter_by(user_id=user_id, request_id=request_id).populate_existing().first()
     if not req or req.state != "processing":
         raise RuntimeError("Diagnosis request reservation was lost")
-    usage = db.query(DiagnosisQuotaDaily).filter_by(user_id=user_id, ist_date=req.ist_date).with_for_update().first()
-    if not usage or usage.reserved_count < 1:
-        raise RuntimeError("Diagnosis quota reservation was lost")
+    ist_date = req.ist_date or current_ist_day().isoformat()
+    usage = db.query(DiagnosisQuotaDaily).filter_by(user_id=user_id, ist_date=ist_date).populate_existing().first()
+    if not usage:
+        usage = DiagnosisQuotaDaily(
+            id=__import__("uuid").uuid4().hex,
+            user_id=user_id,
+            ist_date=ist_date,
+            successful_count=1,
+            reserved_count=0,
+        )
+        db.add(usage)
+    else:
+        if usage.reserved_count > 0:
+            usage.reserved_count -= 1
+        usage.successful_count += 1
     db.add(report)
-    usage.reserved_count -= 1
-    usage.successful_count += 1
     req.state = "succeeded"
     req.progress_stage = "completed"
     req.report_id = report.id

@@ -415,7 +415,7 @@ async def analyze_diagnosis(
             "quota": quota_snapshot(db, user.id),
         }
         try:
-            req_row = db.query(DiagnosisRequestLog).filter_by(user_id=user.id, request_id=req_id).first()
+            req_row = db.query(DiagnosisRequestLog).filter_by(user_id=user.id, request_id=req_id).populate_existing().first()
             if req_row:
                 req_row.result_payload = final_payload
                 db.commit()
