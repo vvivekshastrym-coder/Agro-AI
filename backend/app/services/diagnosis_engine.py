@@ -27,8 +27,8 @@ from .answer_guard import DOSE
 logger = logging.getLogger(__name__)
 
 ENGINE_VERSION = "3.0-two-stage"
-VISION_TIMEOUT_SECONDS = 4.0
-CLOUD_VISION_MAX_BUDGET_SECONDS = 6.0
+VISION_TIMEOUT_SECONDS = 3.0
+CLOUD_VISION_MAX_BUDGET_SECONDS = 5.0
 
 CHEMICAL_GUIDANCE = {
     "en": "No verified chemical recommendation is available. Do not use any pesticide or fungicide based on this "
@@ -189,7 +189,7 @@ async def _call_providers(image_bytes: bytes, mime: str, prompt: str, user_text:
 
     gk = get_gemini_api_key()
     if gk and len(gk) > 10 and not gk.startswith("your-"):
-        for model in ("gemini-2.0-flash", "gemini-1.5-flash"):
+        for model in ("gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"):
             if time.monotonic() - call_start > CLOUD_VISION_MAX_BUDGET_SECONDS:
                 logger.info("Cloud vision budget (%.1fs) exceeded, falling back to local specialist", CLOUD_VISION_MAX_BUDGET_SECONDS)
                 break
@@ -201,8 +201,12 @@ async def _call_providers(image_bytes: bytes, mime: str, prompt: str, user_text:
                                          "responseMimeType": "application/json"},
                 }
                 async with httpx.AsyncClient(timeout=VISION_TIMEOUT_SECONDS) as c:
-                    r = await c.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                                     headers={"x-goog-api-key": gk}, json=payload)
+                    r = await c.post(
+                        f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                        params={"key": gk},
+                        headers={"x-goog-api-key": gk},
+                        json=payload,
+                    )
                 if r.status_code == 200:
                     txt = r.json().get("candidates", [{}])[0].get("content", {}).get("parts", [{}])[0].get("text", "")
                     parsed = _parse_json(txt)

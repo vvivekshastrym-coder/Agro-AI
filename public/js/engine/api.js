@@ -61,17 +61,6 @@
     return data;
   }
 
-  async function getDiagnosisStatus(requestId) {
-    const token = await getDiagnosisAuthToken();
-    const res = await fetch(`${BACKEND_BASE}/diagnosis/${encodeURIComponent(requestId)}/status`, {
-      headers: { Authorization: `Bearer ${token}` },
-      cache: 'no-store'
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw data.detail?.error || { message: 'Could not fetch diagnosis status.', code: 'STATUS_ERROR' };
-    return data;
-  }
-
   async function diagnoseCrop(file, cropHint = '', language = 'en', farmerId = 'default_farmer', requestId = crypto.randomUUID()) {
     const token = await getDiagnosisAuthToken();
     const formData = new FormData();
@@ -90,25 +79,7 @@
     if (!res.ok) {
       let errData = {};
       try { errData = await res.json(); } catch(e){}
-      const errObj = errData.detail?.error || { message: 'Failed to analyze crop image', code: 'DIAGNOSIS_ERROR', retryable: true };
-
-      if (res.status === 409 && errObj.code === 'DIAGNOSIS_REQUEST_IN_PROGRESS') {
-        for (let i = 0; i < 6; i++) {
-          await new Promise(r => setTimeout(r, 2000));
-          try {
-            const st = await getDiagnosisStatus(requestId);
-            if (st.result_available && st.result) {
-              return st.result;
-            }
-            if (st.state === 'failed') {
-              throw { message: st.error_message || 'Diagnosis failed. Please retry.', code: 'DIAGNOSIS_FAILED', retryable: true };
-            }
-          } catch (pollErr) {
-            if (pollErr.code === 'DIAGNOSIS_FAILED') throw pollErr;
-          }
-        }
-      }
-      throw errObj;
+      throw errData.detail?.error || { message: 'Failed to analyze crop image', code: 'DIAGNOSIS_ERROR', retryable: true };
     }
 
     return await res.json();
@@ -516,7 +487,6 @@
     // Diagnosis
     diagnoseCrop,
     getDiagnosisQuota,
-    getDiagnosisStatus,
     attachDiagnosisContext,
     // Agro GPT
     agroGptChat,

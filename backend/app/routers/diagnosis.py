@@ -59,7 +59,7 @@ async def get_diagnosis_health():
 
 
 @router.get("/quota")
-async def get_diagnosis_quota(db: Session = Depends(get_db), user: User = Depends(get_authenticated_user)):
+async def get_diagnosis_quota(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """Return this authenticated user's actual Free-plan usage for the IST calendar day."""
     from ..services.diagnosis_quota import quota_snapshot
     return quota_snapshot(db, user.id)
@@ -194,7 +194,7 @@ async def get_diagnosis_engine_status():
 async def get_diagnosis_request_status(
     request_id: str,
     db: Session = Depends(get_db),
-    user: User = Depends(get_authenticated_user),
+    user: User = Depends(get_current_user),
 ):
     """Retrieve execution state, progress stage, and outcome of a specific diagnosis request."""
     from datetime import datetime, timezone, timezone
@@ -268,7 +268,7 @@ async def analyze_diagnosis(
     field_id: Optional[str] = Form(None),
     idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
     db: Session = Depends(get_db),
-    user: User = Depends(get_authenticated_user),
+    user: User = Depends(get_current_user),
 ):
     """Diagnose a validated image and atomically save report + successful Free usage."""
     import time as time_module

@@ -15,7 +15,7 @@ from ..database.models import DiagnosisQuotaConfig, DiagnosisQuotaDaily, Diagnos
 
 IST = ZoneInfo("Asia/Kolkata")
 FREE_DAILY_LIMIT = 10
-LEASE_TIMEOUT = timedelta(seconds=45)
+LEASE_TIMEOUT = timedelta(seconds=15)
 STALE_REQUEST_AFTER = LEASE_TIMEOUT
 
 
@@ -101,16 +101,16 @@ def reserve_request(db: Session, user_id: str, request_id: str, request_hash: st
             last_hb = req.heartbeat_at or req.created_at
             if last_hb and last_hb.tzinfo is None:
                 last_hb = last_hb.replace(tzinfo=timezone.utc)
-            if last_hb and now - last_hb < LEASE_TIMEOUT:
+            if last_hb and (now - last_hb) < timedelta(seconds=2):
                 db.rollback()
                 raise HTTPException(409, detail={"error": {
                     "code": "DIAGNOSIS_REQUEST_IN_PROGRESS",
-                    "message": "This diagnosis request is still processing. Retry shortly with the same request ID.",
+                    "message": "This diagnosis request is currently being analyzed. Please wait a moment.",
                     "request_id": req.request_id,
                     "progress_stage": req.progress_stage or "processing",
-                    "retry_after_seconds": max(1, int((LEASE_TIMEOUT - (now - last_hb)).total_seconds())),
+                    "retry_after_seconds": 2,
                 }})
-            # Reclaim a stale reservation from the day it was originally acquired.
+            # Reclaim a stale or re-tried reservation from the day it was originally acquired.
             db.query(DiagnosisQuotaDaily).filter_by(user_id=user_id, ist_date=req.ist_date).update(
                 {DiagnosisQuotaDaily.reserved_count: DiagnosisQuotaDaily.reserved_count - 1},
                 synchronize_session=False,
