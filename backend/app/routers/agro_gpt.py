@@ -428,6 +428,9 @@ async def fetch_farmer_context(
                 "source_timestamp": weather_api["source_timestamp"],
             }
     except Exception as e:
+        # A failed SQL query leaves PostgreSQL's transaction aborted. Reset it so
+        # the RAG lookup and response persistence can continue with fallback context.
+        db.rollback()
         logger.warning(f"Could not load validated weather for farmer context: {e}")
 
     # 5. Hybrid RAG + Live Mandi API + Evidence Verification when answering a user question

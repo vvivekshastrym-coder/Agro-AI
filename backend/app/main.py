@@ -1,4 +1,4 @@
-from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect, HTTPException
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect, HTTPException, status
 from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -56,6 +56,8 @@ else:
         apply_diagnosis_quota_migration(engine)
         from .database.inputs_catalog_migration import apply_inputs_catalog_migration
         apply_inputs_catalog_migration(engine)
+        from .database.data_sources_migration import apply_data_sources_migration
+        apply_data_sources_migration(engine)
         if not os.getenv("VERCEL"):
             from .database.schema_sync import sync_missing_columns
             sync_missing_columns(engine, Base.metadata)
