@@ -70,7 +70,7 @@ jobs:
           cp "$APK_PATH" AgroAI-Release.apk
 
       - name: Upload Google Play Store Bundle (.aab)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: AgroAI-Google-Play-Store-Bundle-AAB
           path: |
@@ -78,7 +78,7 @@ jobs:
           retention-days: 90
 
       - name: Upload Android Direct Installer (.apk)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: AgroAI-Android-APK
           path: AgroAI-Release.apk
