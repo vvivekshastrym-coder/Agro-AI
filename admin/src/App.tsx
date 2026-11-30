@@ -19,6 +19,7 @@ import { DatasetIntelligenceCenter } from './pages/DatasetIntelligenceCenter';
 import { DroneOperations } from './pages/DroneOperations';
 import { ContactSubmissionsCenter } from './pages/ContactSubmissionsCenter';
 import { DiagnosisUsage } from './pages/DiagnosisUsage';
+import { InputsCatalog } from './pages/InputsCatalog';
 
 const AdminAppShell: React.FC = () => {
   const { user, profile, mfaRequired, loading } = useAdminAuth();
@@ -49,6 +50,8 @@ const AdminAppShell: React.FC = () => {
         return <AgroGPTControlCentre />;
       case 'diagnosis_usage':
         return <DiagnosisUsage />;
+      case 'inputs_catalog':
+        return <InputsCatalog />;
       case 'knowledge':
         return <KnowledgeBaseManager />;
       case 'datasets_intelligence':

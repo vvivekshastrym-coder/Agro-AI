@@ -5192,16 +5192,55 @@ async function runDiagnosis(cropConfirmed = false, isRetry = false){
     formData.append('language', currentLang);
     formData.append('farmer_id', (session && session.google && session.google.email) ? session.google.email : ((session && session.phone) ? session.phone : 'farmer_1'));
 
-    const diagHeaders = {};
+    let currentDiagReqId = window._currentDiagReqId;
+    if (!currentDiagReqId || isRetry) {
+      currentDiagReqId = 'diag_' + (window.crypto && crypto.randomUUID ? crypto.randomUUID().replace(/-/g, '') : Date.now().toString(36) + Math.random().toString(36).substring(2));
+      window._currentDiagReqId = currentDiagReqId;
+    }
+
+    const diagHeaders = { 'Idempotency-Key': currentDiagReqId };
     if (bearerToken) {
       diagHeaders['Authorization'] = 'Bearer ' + bearerToken;
     }
 
-    const response = await fetch('/api/diagnosis/analyze', {
+    let response = await fetch('/api/diagnosis/analyze', {
       method: 'POST',
       headers: diagHeaders,
       body: formData
     });
+
+    if (response.status === 409) {
+      const errPeek = await response.clone().json().catch(() => ({}));
+      if (errPeek?.detail?.error?.code === 'DIAGNOSIS_REQUEST_IN_PROGRESS') {
+        if (area) {
+          area.innerHTML = `
+            <div class="card" style="margin-top:16px;text-align:center;padding:24px 16px;">
+              <div style="font-size:32px;margin-bottom:10px;">⏳🌱</div>
+              <div style="font-weight:700;font-size:15px;margin-bottom:6px;color:var(--forest);">Analyzing leaf photograph…</div>
+              <div class="muted" style="font-size:13px;max-width:380px;margin:0 auto 14px;">Retrieving crop disease reference matches and verifying advisory...</div>
+            </div>`;
+        }
+        for (let p = 0; p < 6; p++) {
+          await new Promise(r => setTimeout(r, 2000));
+          try {
+            const pollRes = await fetch(`/api/diagnosis/${encodeURIComponent(currentDiagReqId)}/status`, {
+              headers: bearerToken ? { Authorization: 'Bearer ' + bearerToken } : {},
+              cache: 'no-store'
+            });
+            if (pollRes.ok) {
+              const pollData = await pollRes.json();
+              if (pollData.result_available && pollData.result) {
+                response = { ok: true, json: async () => pollData.result };
+                break;
+              }
+              if (pollData.state === 'failed') {
+                break;
+              }
+            }
+          } catch(e) {}
+        }
+      }
+    }
 
     if (response.ok) {
       const data = await response.json();

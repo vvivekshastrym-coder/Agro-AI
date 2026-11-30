@@ -1712,6 +1712,14 @@
         <button class="pill" style="cursor:pointer;" onclick="setInputsCategory('Seed', this)" id="inputsPillSeed">Seeds</button>
       </div>
 
+      <div class="card" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-bottom:12px;">
+        <input id="inputsSearch" type="search" maxlength="120" placeholder="Search product, brand or manufacturer" aria-label="Search agricultural products" onkeydown="if(event.key==='Enter')loadInputsProducts()">
+        <input id="inputsBrand" type="search" maxlength="100" placeholder="Brand" aria-label="Filter by brand" onkeydown="if(event.key==='Enter')loadInputsProducts()">
+        <input id="inputsLocation" type="search" maxlength="100" placeholder="District or state" aria-label="Filter by seller location" onkeydown="if(event.key==='Enter')loadInputsProducts()">
+        <select id="inputsSort" aria-label="Sort products" onchange="loadInputsProducts()"><option value="price">Price per unit</option><option value="relevance">Product name</option></select>
+        <button type="button" class="btn btn-outline" onclick="loadInputsProducts()">Search</button>
+      </div>
+
       <div id="inputsProductsArea"></div>
     </section>
 
@@ -5301,16 +5309,55 @@ async function runDiagnosis(cropConfirmed = false, isRetry = false){
     formData.append('language', currentLang);
     formData.append('farmer_id', (session && session.google && session.google.email) ? session.google.email : ((session && session.phone) ? session.phone : 'farmer_1'));
 
-    const diagHeaders = {};
+    let currentDiagReqId = window._currentDiagReqId;
+    if (!currentDiagReqId || isRetry) {
+      currentDiagReqId = 'diag_' + (window.crypto && crypto.randomUUID ? crypto.randomUUID().replace(/-/g, '') : Date.now().toString(36) + Math.random().toString(36).substring(2));
+      window._currentDiagReqId = currentDiagReqId;
+    }
+
+    const diagHeaders = { 'Idempotency-Key': currentDiagReqId };
     if (bearerToken) {
       diagHeaders['Authorization'] = 'Bearer ' + bearerToken;
     }
 
-    const response = await fetch('/api/diagnosis/analyze', {
+    let response = await fetch('/api/diagnosis/analyze', {
       method: 'POST',
       headers: diagHeaders,
       body: formData
     });
+
+    if (response.status === 409) {
+      const errPeek = await response.clone().json().catch(() => ({}));
+      if (errPeek?.detail?.error?.code === 'DIAGNOSIS_REQUEST_IN_PROGRESS') {
+        if (area) {
+          area.innerHTML = `
+            <div class="card" style="margin-top:16px;text-align:center;padding:24px 16px;">
+              <div style="font-size:32px;margin-bottom:10px;">⏳🌱</div>
+              <div style="font-weight:700;font-size:15px;margin-bottom:6px;color:var(--forest);">Analyzing leaf photograph…</div>
+              <div class="muted" style="font-size:13px;max-width:380px;margin:0 auto 14px;">Retrieving crop disease reference matches and verifying advisory...</div>
+            </div>`;
+        }
+        for (let p = 0; p < 6; p++) {
+          await new Promise(r => setTimeout(r, 2000));
+          try {
+            const pollRes = await fetch(`/api/diagnosis/${encodeURIComponent(currentDiagReqId)}/status`, {
+              headers: bearerToken ? { Authorization: 'Bearer ' + bearerToken } : {},
+              cache: 'no-store'
+            });
+            if (pollRes.ok) {
+              const pollData = await pollRes.json();
+              if (pollData.result_available && pollData.result) {
+                response = { ok: true, json: async () => pollData.result };
+                break;
+              }
+              if (pollData.state === 'failed') {
+                break;
+              }
+            }
+          } catch(e) {}
+        }
+      }
+    }
 
     if (response.ok) {
       const data = await response.json();
@@ -7454,6 +7501,10 @@ async function loadDroneOperators(){
 }
 
 let currentInputsCategory = '';
+let inputsRequestController = null;
+let inputsRequestSequence = 0;
+let inputsCompareSelection = new Set();
+let inputsVisibleProducts = new Map();
 function setInputsCategory(cat, btn){
   currentInputsCategory = cat;
   document.querySelectorAll('#inputsCatPills .pill').forEach(p => p.classList.remove('active'));
@@ -7465,31 +7516,49 @@ async function loadInputsProducts(cat){
   const area = document.getElementById('inputsProductsArea');
   if(!area) return;
   const category = cat !== undefined ? cat : currentInputsCategory;
-  area.setAttribute('aria-live', 'polite');
-  area.innerHTML = '<div class="card" role="status">Loading verified products…</div>';
+  inputsRequestController?.abort();
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 15000);
+  inputsRequestController = controller;
+  const sequence = ++inputsRequestSequence;
+  area.setAttribute('aria-live', 'polite');
+  area.setAttribute('aria-busy', 'true');
+  area.innerHTML = '<div class="card" role="status">Loading verified products…</div>';
+  const timeoutId = setTimeout(() => controller.abort('timeout'), 10000);
   const renderStatus = (message, isError = false) => {
+    if(sequence !== inputsRequestSequence) return;
+    area.setAttribute('aria-busy', 'false');
     area.innerHTML = `<div class="card" ${isError ? 'role="alert"' : 'role="status"'}><p class="muted">${message}</p><button type="button" class="btn btn-outline" onclick="loadInputsProducts()">Try again</button></div>`;
   };
   try {
-    const url = category ? `/api/market/inputs?category=${encodeURIComponent(category)}` : '/api/market/inputs';
+    const params = new URLSearchParams({page:'1', page_size:'20', sort:document.getElementById('inputsSort')?.value || 'price'});
+    if(category) params.set('category', category);
+    const query = document.getElementById('inputsSearch')?.value.trim();
+    const brand = document.getElementById('inputsBrand')?.value.trim();
+    const location = document.getElementById('inputsLocation')?.value.trim();
+    if(query) params.set('query', query);
+    if(brand) params.set('brand', brand);
+    if(location) params.set('location', location);
+    const url = `/api/market/inputs?${params.toString()}`;
     const res = await fetch(url, { signal: controller.signal });
+    if(sequence !== inputsRequestSequence) return;
     if(!res.ok){
       renderStatus('The product service is temporarily unavailable. No inquiry was sent.', true);
       return;
     }
     const data = await res.json();
+    if(sequence !== inputsRequestSequence) return;
     const products = Array.isArray(data) ? data : (data.products || []);
     if(!Array.isArray(products) || !products.length){
       renderStatus(`No verified products are listed${category ? ` in ${escHtml(category)}` : ''} yet. Try another category or check again later. No inquiry has been sent.`);
       return;
     }
+    products.forEach(product => inputsVisibleProducts.set(product.product_id, product));
     area.innerHTML = products.map(p => `
       <div class="card" style="margin-bottom:12px;">
         <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:6px;">
           <div>
             <div style="font-weight:700;font-size:15px;">${escHtml(p.title || 'Product')}</div>
+            <label class="muted" style="font-size:12px;"><input type="checkbox" data-product-id="${escHtml(p.product_id)}" ${inputsCompareSelection.has(p.product_id) ? 'checked' : ''} onchange="toggleInputsCompare(this.dataset.productId,this.checked)"> Compare</label>
             <div class="muted" style="font-size:12px;">${escHtml(p.brand || '')} · ${escHtml(p.pack_size || '')}</div>
           </div>
           ${p.discount_pct > 0 ? `<span class="pill pill-forest">${Number(p.discount_pct)}% OFF</span>` : ''}
@@ -7502,12 +7571,29 @@ async function loadInputsProducts(cat){
         <button type="button" class="btn btn-outline btn-block" disabled aria-disabled="true">Ordering unavailable</button>
       </div>
     `).join('');
+    renderInputsComparison();
   } catch(e){
+    if(sequence !== inputsRequestSequence) return;
     console.warn('Inputs fetch failed:', e);
     renderStatus(controller.signal.aborted ? 'The product request timed out. Please try again.' : 'Could not reach the product service. Please try again.', true);
   } finally {
     clearTimeout(timeoutId);
+    if(sequence === inputsRequestSequence) area.setAttribute('aria-busy', 'false');
   }
+}
+function toggleInputsCompare(productId, selected){
+  if(selected) inputsCompareSelection.add(productId); else inputsCompareSelection.delete(productId);
+  if(inputsCompareSelection.size > 4){ inputsCompareSelection.delete(productId); showToast('Compare up to four products at a time.'); loadInputsProducts(); return; }
+  renderInputsComparison();
+}
+function renderInputsComparison(){
+  const area = document.getElementById('inputsProductsArea');
+  if(!area) return;
+  area.querySelector('#inputsComparePanel')?.remove();
+  const products = [...inputsCompareSelection].map(id => inputsVisibleProducts.get(id)).filter(Boolean);
+  if(products.length < 2) return;
+  const rows = products.map(p => `<tr><td>${escHtml(p.title || '')}</td><td>${escHtml(p.brand || '')}</td><td>${escHtml(p.pack_size || '')}</td><td>₹${Number(p.current_price).toLocaleString('en-IN')}</td><td>${p.price_per_unit ? `₹${Number(p.price_per_unit).toLocaleString('en-IN')} / ${escHtml(p.unit || 'unit')}` : 'Not comparable'}</td></tr>`).join('');
+  area.insertAdjacentHTML('afterbegin', `<div class="card" id="inputsComparePanel" role="region" aria-label="Selected product comparison" style="overflow-x:auto;margin-bottom:12px;"><strong>Product comparison</strong><table style="width:100%;margin-top:8px;text-align:left;font-size:12px;"><thead><tr><th>Product</th><th>Brand</th><th>Pack</th><th>Pack price</th><th>Price per unit</th></tr></thead><tbody>${rows}</tbody></table></div>`);
 }
 /* ================= MORE SERVICES ================= */
 function renderMoreList(){

@@ -188,7 +188,7 @@ class DiagnosisQuotaDaily(Base):
 
 
 class DiagnosisRequestLog(Base):
-    """Idempotency and operational telemetry for diagnosis requests; no image/prompt data stored."""
+    """Idempotency, lifecycle state machine, and operational telemetry for diagnosis requests."""
     __tablename__ = 'diagnosis_request_logs'
     __table_args__ = (UniqueConstraint('user_id', 'request_id', name='uq_diagnosis_request_user_key'),)
 
@@ -197,12 +197,17 @@ class DiagnosisRequestLog(Base):
     request_id = Column(String(128), nullable=False)
     request_hash = Column(String(64), nullable=False)
     ist_date = Column(String(10), nullable=False, index=True)
-    state = Column(String(24), nullable=False, default='processing', index=True)
+    state = Column(String(24), nullable=False, default='processing', index=True)  # queued, processing, completed, succeeded, failed, cancelled, abstained
+    progress_stage = Column(String(50), nullable=True, default='queued')  # queued, validating, analyzing, verifying, saving, completed, failed
     report_id = Column(String, ForeignKey('diagnosis_reports.id', ondelete='SET NULL'), nullable=True)
     error_category = Column(String(80), nullable=True)
+    error_message = Column(Text, nullable=True)
+    result_payload = Column(JSON, nullable=True)
+    retry_count = Column(Integer, default=0, nullable=False)
     provider = Column(String(80), nullable=True)
     processing_ms = Column(Integer, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), index=True)
+    heartbeat_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=True)
     completed_at = Column(DateTime(timezone=True), nullable=True)
 
 
@@ -482,8 +487,8 @@ class MarketplaceSeller(Base):
     state = Column(String(100))
     lat = Column(Float)
     lon = Column(Float)
-    rating = Column(Float, default=4.8)
-    is_verified = Column(Boolean, default=True)
+    rating = Column(Float, nullable=True)
+    is_verified = Column(Boolean, default=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     products = relationship('MarketplaceProduct', back_populates='seller')
@@ -498,15 +503,27 @@ class MarketplaceProduct(Base):
     title = Column(String(200))
     category = Column(String(50))           # Fertilizer | Pesticide | Seed | Equipment
     brand = Column(String(100))
+    manufacturer = Column(String(150), nullable=True)
+    description = Column(Text, nullable=True)
     pack_size = Column(String(50))
-    pack_size_value = Column(Float, default=1.0) # Numerical size in kg/litre
-    mrp = Column(Float)
-    current_price = Column(Float)
-    in_stock = Column(Boolean, default=True)
+    pack_size_value = Column(Float, nullable=True) # Numerical size in kg/litre
+    unit = Column(String(16), nullable=True) # kg, g, litre, ml, seed, pack
+    mrp = Column(Float, nullable=True)
+    current_price = Column(Float, nullable=True)
+    currency = Column(String(3), nullable=False, default='INR')
+    verification_status = Column(String(20), nullable=False, default='pending') # pending | verified | rejected
+    is_verified = Column(Boolean, nullable=False, default=False)
+    verified_at = Column(DateTime(timezone=True), nullable=True)
+    price_status = Column(String(30), nullable=False, default='unverified') # unverified | seller_listed | manufacturer_listed | verified_current | stale | unavailable
+    price_verified_at = Column(DateTime(timezone=True), nullable=True)
+    source_url = Column(String(1000), nullable=True)
+    price_source_url = Column(String(1000), nullable=True)
+    registration_reference = Column(String(255), nullable=True)
+    in_stock = Column(Boolean, nullable=True)
     stock_count = Column(Integer, nullable=True)
-    delivery_charge = Column(Float, default=50.0)
-    delivery_estimate_days = Column(Integer, default=2)
-    data_source = Column(String(100), default='Direct Verified Partner API')
+    delivery_charge = Column(Float, nullable=True)
+    delivery_estimate_days = Column(Integer, nullable=True)
+    data_source = Column(String(255), nullable=True)
     last_updated = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
     seller = relationship('MarketplaceSeller', back_populates='products')

@@ -1,0 +1,22 @@
+-- Additive provenance and review fields for agricultural input listings.
+ALTER TABLE marketplace_sellers ALTER COLUMN is_verified SET DEFAULT FALSE;
+ALTER TABLE marketplace_products ADD COLUMN IF NOT EXISTS manufacturer VARCHAR(150);
+ALTER TABLE marketplace_products ADD COLUMN IF NOT EXISTS description TEXT;
+ALTER TABLE marketplace_products ADD COLUMN IF NOT EXISTS unit VARCHAR(16);
+ALTER TABLE marketplace_products ADD COLUMN IF NOT EXISTS currency VARCHAR(3) NOT NULL DEFAULT 'INR';
+ALTER TABLE marketplace_products ADD COLUMN IF NOT EXISTS verification_status VARCHAR(20) NOT NULL DEFAULT 'pending';
+ALTER TABLE marketplace_products ADD COLUMN IF NOT EXISTS is_verified BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE marketplace_products ADD COLUMN IF NOT EXISTS verified_at TIMESTAMPTZ;
+ALTER TABLE marketplace_products ADD COLUMN IF NOT EXISTS price_status VARCHAR(30) NOT NULL DEFAULT 'unverified';
+ALTER TABLE marketplace_products ADD COLUMN IF NOT EXISTS price_verified_at TIMESTAMPTZ;
+ALTER TABLE marketplace_products ADD COLUMN IF NOT EXISTS source_url VARCHAR(1000);
+ALTER TABLE marketplace_products ADD COLUMN IF NOT EXISTS price_source_url VARCHAR(1000);
+ALTER TABLE marketplace_products ADD COLUMN IF NOT EXISTS registration_reference VARCHAR(255);
+ALTER TABLE marketplace_products ALTER COLUMN pack_size_value DROP DEFAULT;
+ALTER TABLE marketplace_products ALTER COLUMN delivery_charge DROP DEFAULT;
+ALTER TABLE marketplace_products ALTER COLUMN delivery_estimate_days DROP DEFAULT;
+ALTER TABLE marketplace_products ALTER COLUMN in_stock DROP DEFAULT;
+ALTER TABLE marketplace_sellers ALTER COLUMN rating DROP DEFAULT;
+ALTER TABLE marketplace_products ALTER COLUMN data_source DROP DEFAULT;
+CREATE INDEX IF NOT EXISTS ix_marketplace_products_verified_price ON marketplace_products (is_verified, price_status, price_verified_at);
+CREATE INDEX IF NOT EXISTS ix_marketplace_products_seller_category ON marketplace_products (seller_id, category);

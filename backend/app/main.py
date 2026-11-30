@@ -53,6 +53,8 @@ else:
             logger.info("Drone Services database migration applied.")
         from .database.diagnosis_quota_migration import apply_diagnosis_quota_migration
         apply_diagnosis_quota_migration(engine)
+        from .database.inputs_catalog_migration import apply_inputs_catalog_migration
+        apply_inputs_catalog_migration(engine)
 
 # ─── Rate Limiter ─────────────────────────────────────────────
 limiter = Limiter(key_func=get_remote_address)

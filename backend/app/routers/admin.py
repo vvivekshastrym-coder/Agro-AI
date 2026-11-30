@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, status, Query, Request, R
 from sqlalchemy.orm import Session
 from sqlalchemy import func, or_
 from pydantic import BaseModel, Field
-from typing import Optional, List, Dict, Any
+from typing import Optional, List, Dict, Any, Literal
 import datetime
 import uuid
 import time
@@ -25,6 +25,7 @@ from ..database.models import (
     BroadcastItem, BroadcastType, BroadcastStatus, Farm, DiagnosisReport,
     DiagnosisQuotaConfig, DiagnosisQuotaDaily, DiagnosisRequestLog,
     MarketPrice, MandiMarket, MartSellerProfile, MartListing, MartOrder, ExcelImportJob,
+    MarketplaceProduct, MarketplaceSeller,
     AgroGPTUsageLog, AgroGPTFeedback, KnowledgeSource, AgroGPTMessage,
     AdminDepartment, AdminTeam, FeatureChangeRequest
 )
@@ -582,6 +583,31 @@ class RoleAssignRequest(BaseModel):
     permissions: Optional[Dict[str, List[str]]] = None
     is_active: bool = True
 
+class InputProductCreateRequest(BaseModel):
+    title: str = Field(..., min_length=2, max_length=200)
+    category: Literal["Seed", "Fertilizer", "Pesticide"]
+    brand: str = Field(..., min_length=1, max_length=100)
+    manufacturer: str = Field(..., min_length=1, max_length=150)
+    pack_size: str = Field(..., min_length=1, max_length=50)
+    pack_size_value: Optional[float] = Field(None, gt=0)
+    unit: Optional[str] = Field(None, max_length=16)
+    source_url: str = Field(..., min_length=8, max_length=1000)
+    registration_reference: Optional[str] = Field(None, max_length=255)
+    seller_name: str = Field(..., min_length=2, max_length=150)
+    seller_type: str = Field(..., min_length=2, max_length=50)
+    license_number: str = Field(..., min_length=2, max_length=100)
+    district: str = Field(..., min_length=2, max_length=100)
+    state: str = Field(..., min_length=2, max_length=100)
+
+class InputProductReviewRequest(BaseModel):
+    product_verified: bool
+    seller_verified: bool = False
+    price_status: Literal["unverified", "seller_listed", "manufacturer_listed", "verified_current", "unavailable", "stale"] = "unverified"
+    current_price: Optional[float] = Field(None, gt=0)
+    mrp: Optional[float] = Field(None, gt=0)
+    price_source_url: Optional[str] = Field(None, max_length=1000)
+    registration_reference: Optional[str] = Field(None, max_length=255)
+
 
 def _check_admin_login_rate_limit(key: str, db: Session, request: Request):
     now = time.time()
@@ -606,6 +632,131 @@ def _record_admin_login_failure(key: str):
 
 
 # ── AUTHENTICATION & ACCESS APPROVAL ROUTES ───────────────────────
+@router.get("/inputs-catalog")
+async def get_inputs_catalog_admin(
+    db: Session = Depends(get_db),
+    admin: AdminUser = Depends(require_admin(AdminUserRole.super_admin)),
+):
+    products = db.query(MarketplaceProduct).order_by(MarketplaceProduct.last_updated.desc()).limit(200).all()
+    now = datetime.datetime.now(datetime.timezone.utc)
+    total = db.query(MarketplaceProduct).count()
+    verified_products = db.query(MarketplaceProduct).filter(MarketplaceProduct.is_verified.is_(True)).count()
+    verified_prices = db.query(MarketplaceProduct).filter(MarketplaceProduct.price_status == "verified_current").count()
+    missing_prices = db.query(MarketplaceProduct).filter(
+        (MarketplaceProduct.current_price.is_(None)) | (MarketplaceProduct.price_status != "verified_current")
+    ).count()
+    stale_prices = db.query(MarketplaceProduct).filter(
+        MarketplaceProduct.price_status == "verified_current",
+        MarketplaceProduct.price_verified_at < now - datetime.timedelta(days=7),
+    ).count()
+    by_category = {
+        row[0] or "Uncategorized": row[1]
+        for row in db.query(MarketplaceProduct.category, func.count(MarketplaceProduct.id)).group_by(MarketplaceProduct.category).all()
+    }
+    duplicate_groups = db.query(
+        func.lower(MarketplaceProduct.title), func.lower(MarketplaceProduct.brand)
+    ).group_by(func.lower(MarketplaceProduct.title), func.lower(MarketplaceProduct.brand)).having(
+        func.count(MarketplaceProduct.id) > 1
+    ).count()
+    return {
+        "providers": [],
+        "provider_status": "No product-price provider is configured; no live feed is connected.",
+        "metrics": {"total": total, "by_category": by_category, "verified_products": verified_products,
+                    "verified_prices": verified_prices, "unverified_products": total - verified_products,
+                    "missing_prices": missing_prices, "stale_prices": stale_prices,
+                    "duplicate_groups": duplicate_groups},
+        "products": [{
+            "id": p.id, "title": p.title, "category": p.category, "brand": p.brand,
+            "manufacturer": p.manufacturer, "pack_size": p.pack_size,
+            "current_price": p.current_price, "price_status": p.price_status,
+            "verification_status": p.verification_status,
+            "price_verified_at": p.price_verified_at.isoformat() if p.price_verified_at else None,
+            "is_verified": bool(p.is_verified), "source_url": p.source_url,
+            "price_source_url": p.price_source_url, "registration_reference": p.registration_reference,
+            "seller": {"id": p.seller.id, "name": p.seller.name, "license_number": p.seller.license_number,
+                       "district": p.seller.district, "state": p.seller.state,
+                       "is_verified": bool(p.seller.is_verified)} if p.seller else None,
+        } for p in products],
+    }
+
+
+@router.post("/inputs-catalog/products", status_code=status.HTTP_201_CREATED)
+async def create_inputs_catalog_draft(
+    body: InputProductCreateRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    admin: AdminUser = Depends(require_admin(AdminUserRole.super_admin)),
+):
+    if not body.source_url.lower().startswith("https://"):
+        raise HTTPException(status_code=422, detail="Product source must use HTTPS.")
+    if body.category == "Pesticide" and not body.registration_reference:
+        raise HTTPException(status_code=422, detail="Pesticide registration reference is required before review.")
+    seller = MarketplaceSeller(
+        id=str(uuid.uuid4()), name=body.seller_name.strip(), seller_type=body.seller_type.strip(),
+        license_number=body.license_number.strip(), district=body.district.strip(), state=body.state.strip(),
+        is_verified=False,
+    )
+    product = MarketplaceProduct(
+        id=str(uuid.uuid4()), seller_id=seller.id, title=body.title.strip(), category=body.category,
+        brand=body.brand.strip(), manufacturer=body.manufacturer.strip(), pack_size=body.pack_size.strip(),
+        pack_size_value=body.pack_size_value, unit=body.unit, currency="INR", source_url=body.source_url,
+        registration_reference=body.registration_reference, verification_status="pending", is_verified=False, price_status="unverified",
+        data_source="Super Admin submitted; awaiting source review",
+    )
+    db.add_all([seller, product])
+    log_admin_action(db, admin, "create_inputs_product_draft", "marketplace_product", product.id,
+                     {"category": product.category, "seller_id": seller.id}, request)
+    return {"id": product.id, "status": "pending_review", "message": "Draft saved. It is hidden from farmers until product, seller, and price evidence are reviewed."}
+
+
+@router.patch("/inputs-catalog/products/{product_id}/review")
+async def review_inputs_catalog_product(
+    product_id: str,
+    body: InputProductReviewRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    admin: AdminUser = Depends(require_admin(AdminUserRole.super_admin)),
+):
+    product = db.query(MarketplaceProduct).filter_by(id=product_id).first()
+    if not product:
+        raise HTTPException(status_code=404, detail="Product record not found.")
+    seller = product.seller
+    if not seller:
+        raise HTTPException(status_code=409, detail="A seller record is required before this product can be reviewed.")
+    if body.seller_verified and not (seller.license_number or "").strip():
+        raise HTTPException(status_code=422, detail="A seller license number is required before verifying the seller.")
+    if body.product_verified:
+        if not (product.source_url or "").lower().startswith("https://"):
+            raise HTTPException(status_code=422, detail="A secure product source is required before approval.")
+        if product.category == "Pesticide" and not (body.registration_reference or product.registration_reference):
+            raise HTTPException(status_code=422, detail="Verify and record the pesticide registration reference before approval.")
+    effective_seller_verified = body.seller_verified or bool(seller.is_verified)
+    if body.price_status == "verified_current":
+        if not (body.product_verified or product.is_verified) or not effective_seller_verified:
+            raise HTTPException(status_code=409, detail="Verify both the product and seller before verifying a price.")
+        if body.current_price is None or not (body.price_source_url or "").lower().startswith("https://"):
+            raise HTTPException(status_code=422, detail="A positive current price and HTTPS price evidence URL are required.")
+    if body.seller_verified:
+        seller.is_verified = True
+    product.is_verified = body.product_verified
+    product.verification_status = "verified" if body.product_verified else "rejected"
+    product.verified_at = datetime.datetime.now(datetime.timezone.utc) if body.product_verified else None
+    product.price_status = body.price_status
+    product.registration_reference = body.registration_reference or product.registration_reference
+    if body.current_price is not None:
+        product.current_price = body.current_price
+    if body.mrp is not None:
+        product.mrp = body.mrp
+    if body.price_source_url is not None:
+        product.price_source_url = body.price_source_url
+    product.price_verified_at = datetime.datetime.now(datetime.timezone.utc) if body.price_status == "verified_current" else None
+    log_admin_action(db, admin, "review_inputs_product", "marketplace_product", product.id,
+                     {"product_verified": body.product_verified, "seller_verified": bool(seller.is_verified),
+                      "price_status": product.price_status}, request)
+    return {"id": product.id, "is_verified": bool(product.is_verified), "seller_verified": bool(seller.is_verified),
+            "price_status": product.price_status, "price_verified_at": product.price_verified_at.isoformat() if product.price_verified_at else None}
+
+
 @router.get("/diagnosis-usage")
 @router.get("/diagnosis/usage")
 @router.get("/diagnosis/config")
@@ -733,6 +884,119 @@ async def get_diagnosis_user_usage(
                       "error_category": item.error_category, "provider": item.provider,
                       "processing_ms": item.processing_ms, "created_at": item.created_at.isoformat() if item.created_at else None,
                       "report_id": item.report_id} for item in requests],
+    }
+
+
+@router.get("/diagnosis/jobs")
+async def get_diagnosis_jobs_admin(
+    limit: int = 50,
+    db: Session = Depends(get_db),
+    admin: AdminUser = Depends(require_admin(AdminUserRole.super_admin)),
+):
+    """Super Admin telemetry for diagnosis job states, heartbeats, and stuck processing detection."""
+    from datetime import datetime, timezone
+    from ..services.diagnosis_quota import LEASE_TIMEOUT
+
+    now = datetime.now(timezone.utc)
+    all_logs = db.query(DiagnosisRequestLog).order_by(DiagnosisRequestLog.created_at.desc()).limit(limit).all()
+
+    state_counts = {}
+    stuck_jobs = []
+    for log in all_logs:
+        st = log.state or "unknown"
+        state_counts[st] = state_counts.get(st, 0) + 1
+        if log.state in ("processing", "queued"):
+            last_hb = log.heartbeat_at or log.created_at
+            if last_hb and last_hb.tzinfo is None:
+                last_hb = last_hb.replace(tzinfo=timezone.utc)
+            elapsed = (now - last_hb).total_seconds() if last_hb else 999.0
+            if elapsed >= LEASE_TIMEOUT.total_seconds():
+                stuck_jobs.append({
+                    "request_id": log.request_id,
+                    "user_id": log.user_id,
+                    "state": log.state,
+                    "progress_stage": log.progress_stage,
+                    "created_at": log.created_at.isoformat() if log.created_at else None,
+                    "last_heartbeat_at": last_hb.isoformat() if last_hb else None,
+                    "elapsed_seconds": round(elapsed, 1),
+                    "is_stale": True,
+                })
+
+    return {
+        "status": "ok",
+        "lease_timeout_seconds": LEASE_TIMEOUT.total_seconds(),
+        "state_counts": state_counts,
+        "stuck_jobs_count": len(stuck_jobs),
+        "stuck_jobs": stuck_jobs,
+        "recent_jobs": [
+            {
+                "request_id": l.request_id,
+                "user_id": l.user_id,
+                "state": l.state,
+                "progress_stage": l.progress_stage,
+                "retry_count": l.retry_count,
+                "error_category": l.error_category,
+                "provider": l.provider,
+                "processing_ms": l.processing_ms,
+                "created_at": l.created_at.isoformat() if l.created_at else None,
+                "completed_at": l.completed_at.isoformat() if l.completed_at else None,
+            }
+            for l in all_logs[:30]
+        ],
+    }
+
+
+@router.post("/diagnosis/recover-stuck")
+async def recover_stuck_diagnosis_jobs_admin(
+    db: Session = Depends(get_db),
+    admin: AdminUser = Depends(require_admin(AdminUserRole.super_admin)),
+):
+    """Super Admin action to auto-recover all dead/stuck diagnosis jobs exceeding lease timeout."""
+    from datetime import datetime, timezone
+    from ..services.diagnosis_quota import LEASE_TIMEOUT
+
+    now = datetime.now(timezone.utc)
+    cutoff = now - LEASE_TIMEOUT
+    stuck = db.query(DiagnosisRequestLog).filter(
+        DiagnosisRequestLog.state.in_(["processing", "queued"]),
+        DiagnosisRequestLog.created_at <= cutoff,
+    ).with_for_update().all()
+
+    recovered_ids = []
+    for job in stuck:
+        last_hb = job.heartbeat_at or job.created_at
+        if last_hb and last_hb.tzinfo is None:
+            last_hb = last_hb.replace(tzinfo=timezone.utc)
+        if last_hb and (now - last_hb) >= LEASE_TIMEOUT:
+            # Reclaim reservation
+            db.query(DiagnosisQuotaDaily).filter_by(user_id=job.user_id, ist_date=job.ist_date).update(
+                {DiagnosisQuotaDaily.reserved_count: DiagnosisQuotaDaily.reserved_count - 1},
+                synchronize_session=False,
+            )
+            job.state = "failed"
+            job.progress_stage = "failed"
+            job.error_category = "RECOVERED_BY_ADMIN"
+            job.error_message = "Stuck job recovered and quota reservation released by Super Admin."
+            job.completed_at = now
+            recovered_ids.append(job.request_id)
+
+    if recovered_ids:
+        audit = AdminAuditLog(
+            id=__import__("uuid").uuid4().hex,
+            actor_id=admin.user_id if hasattr(admin, "user_id") else admin.id,
+            actor_role=admin.role.value if hasattr(admin.role, "value") else str(admin.role),
+            action="diagnosis_recover_stuck_jobs",
+            target_entity="diagnosis_request_logs",
+            details={"recovered_count": len(recovered_ids), "request_ids": recovered_ids[:20]},
+        )
+        db.add(audit)
+        db.commit()
+
+    return {
+        "status": "ok",
+        "recovered_count": len(recovered_ids),
+        "recovered_request_ids": recovered_ids,
+        "message": f"Successfully recovered {len(recovered_ids)} stuck diagnosis jobs and released their quota reservations.",
     }
 
 

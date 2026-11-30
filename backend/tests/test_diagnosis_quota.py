@@ -174,3 +174,107 @@ def test_super_admin_can_configure_limit_and_audit_the_change():
     with SessionLocal() as db:
         config = db.query(DiagnosisQuotaConfig).filter_by(plan_key="free").one()
         assert config.daily_limit == 10
+
+
+def test_lease_timeout_recovery_reclaims_reservation_and_allows_retry():
+    from datetime import timedelta
+    from app.database.models import DiagnosisRequestLog
+
+    uid = _user_id()
+    digest = request_digest(b"plant image", "Tomato", "en")
+    req_id = f"stale-req-{uuid.uuid4().hex[:8]}"
+
+    with SessionLocal() as db:
+        reserve_request(db, uid, req_id, digest)
+        # Simulate stalled/interrupted request by backdating heartbeat
+        past = datetime.now(timezone.utc) - timedelta(seconds=60)
+        db.query(DiagnosisRequestLog).filter_by(user_id=uid, request_id=req_id).update({
+            "created_at": past,
+            "heartbeat_at": past,
+            "progress_stage": "analyzing",
+        })
+        db.commit()
+
+        # Retry with the same request ID should auto-recover, not block with 409
+        status, replay = reserve_request(db, uid, req_id, digest)
+        assert status == "reserved"
+        assert replay is None
+
+        # Verify retry count was incremented and stage reset
+        row = db.query(DiagnosisRequestLog).filter_by(user_id=uid, request_id=req_id).first()
+        assert row.retry_count >= 1
+        assert row.state == "processing"
+
+
+def test_diagnosis_request_status_endpoint():
+    uid = _user_id()
+    email = f"{uid}@example.com"
+    digest = request_digest(b"sample leaf", "Wheat", "en")
+    req_id = f"stat-req-{uuid.uuid4().hex[:8]}"
+
+    with SessionLocal() as db:
+        reserve_request(db, uid, req_id, digest)
+
+    now = int(time.time())
+    token = jwt.encode({
+        "sub": uid, "email": email, "iss": "agro-ai-local", "aud": "authenticated",
+        "role": "farmer", "sv": 1,
+        "iat": now, "exp": now + 3600,
+    }, deps.GUEST_SESSION_SECRET, algorithm="HS256")
+    headers = {"Authorization": f"Bearer {token}"}
+    client = TestClient(app)
+
+    res = client.get(f"/api/diagnosis/{req_id}/status", headers=headers)
+    assert res.status_code == 200
+    data = res.json()
+    assert data["request_id"] == req_id
+    assert data["state"] == "processing"
+    assert "quota" in data
+    assert data["quota"]["daily_limit"] == 10
+
+
+def test_admin_recover_stuck_diagnosis_jobs():
+    from datetime import timedelta
+    from app.database.models import DiagnosisRequestLog
+
+    uid = _user_id()
+    email = f"{uid}@example.com"
+    req_id = f"admin-stuck-{uuid.uuid4().hex[:8]}"
+    digest = request_digest(b"dead leaf", "Cotton", "en")
+
+    with SessionLocal() as db:
+        reserve_request(db, uid, req_id, digest)
+        past = datetime.now(timezone.utc) - timedelta(seconds=90)
+        db.query(DiagnosisRequestLog).filter_by(user_id=uid, request_id=req_id).update({
+            "created_at": past,
+            "heartbeat_at": past,
+        })
+        db.add(AdminUser(
+            id=str(uuid.uuid4()), user_id=uid, role=AdminUserRole.super_admin,
+            hierarchy_level="SUPER_ADMIN_HEAD", is_active=True, mfa_enforced=True, session_version=1,
+        ))
+        db.commit()
+
+    now = int(time.time())
+    token = jwt.encode({
+        "sub": uid, "email": email, "iss": "agro-ai-local", "aud": "authenticated",
+        "role": "super_admin", "sv": 1, "aal": "aal2", "mfa_verified": True,
+        "iat": now, "exp": now + 3600,
+    }, deps.GUEST_SESSION_SECRET, algorithm="HS256")
+    headers = {"Authorization": f"Bearer {token}"}
+    client = TestClient(app)
+
+    jobs_res = client.get("/api/admin/diagnosis/jobs", headers=headers)
+    assert jobs_res.status_code == 200
+    assert any(j["request_id"] == req_id for j in jobs_res.json()["stuck_jobs"])
+
+    rec_res = client.post("/api/admin/diagnosis/recover-stuck", headers=headers)
+    assert rec_res.status_code == 200
+    assert rec_res.json()["recovered_count"] >= 1
+    assert req_id in rec_res.json()["recovered_request_ids"]
+
+    # Verify state in DB
+    with SessionLocal() as db:
+        row = db.query(DiagnosisRequestLog).filter_by(user_id=uid, request_id=req_id).first()
+        assert row.state == "failed"
+        assert row.error_category == "RECOVERED_BY_ADMIN"

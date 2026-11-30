@@ -19,7 +19,8 @@ import {
   Building2,
   Database,
   Plane,
-  Mail
+  Mail,
+  PackageCheck
 } from 'lucide-react';
 
 interface NavItem {
@@ -42,6 +43,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'departments', moduleKey: 'overview', label: 'Departments & Teams', icon: <Building2 size={18} />, roles: ['super_admin', 'admin', 'supervisor', 'staff'] },
   { id: 'agrogpt', moduleKey: 'overview', label: 'AgroGPT Control', icon: <Bot size={18} />, roles: ['super_admin', 'admin', 'analyst'] },
   { id: 'diagnosis_usage', moduleKey: 'overview', label: 'Diagnosis Usage', icon: <Activity size={18} />, roles: ['super_admin'] },
+  { id: 'inputs_catalog', moduleKey: 'overview', label: 'Inputs Data', icon: <PackageCheck size={18} />, roles: ['super_admin'] },
   { id: 'knowledge', moduleKey: 'overview', label: 'Knowledge Library', icon: <BookOpen size={18} />, roles: ['super_admin', 'admin', 'content_manager', 'analyst'] },
   { id: 'datasets_intelligence', moduleKey: 'overview', label: 'Datasets & AI Verify', icon: <Database size={18} />, roles: ['super_admin', 'admin', 'content_manager', 'analyst'] },
   { id: 'drone_operations', moduleKey: 'drone_operations', label: 'Drone Operations', icon: <Plane size={18} />, roles: ['super_admin'] },

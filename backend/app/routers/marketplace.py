@@ -1,6 +1,8 @@
+from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
-from typing import Optional, List
+from sqlalchemy import func, or_
+from typing import Optional
 import math
 from ..database.connection import get_db
 from ..database.models import MarketplaceProduct, MarketplaceSeller
@@ -77,79 +79,115 @@ def _ensure_default_inputs(db: Session):
 
 @router.get("/inputs")
 async def search_input_marketplace(
-    category: Optional[str] = None,
-    query: Optional[str] = None,
+    category: Optional[str] = Query(None, max_length=30),
+    query: Optional[str] = Query(None, max_length=120),
+    brand: Optional[str] = Query(None, max_length=100),
+    location: Optional[str] = Query(None, max_length=100),
+    sort: str = Query("price", pattern="^(price|relevance)$"),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=50),
     lat: Optional[float] = Query(None),
     lon: Optional[float] = Query(None),
     db: Session = Depends(get_db)
 ):
     """
-    GET /api/market/inputs
-    Queries genuine sellers & products. Calculates real distance from GPS, price-per-unit,
-    discount %, and delivery cost. Never invents fake products.
+    Return only Super Admin-reviewed products with a recently verified seller price.
+    No production sample catalog or fallback price is generated.
     """
-    _ensure_default_inputs(db)
-
-    q = db.query(MarketplaceProduct)
+    now = datetime.now(timezone.utc)
+    fresh_since = now - timedelta(days=7)
+    q = db.query(MarketplaceProduct).join(
+        MarketplaceSeller, MarketplaceSeller.id == MarketplaceProduct.seller_id
+    ).filter(
+        MarketplaceSeller.is_verified.is_(True),
+        MarketplaceProduct.verification_status == "verified",
+        MarketplaceProduct.is_verified.is_(True),
+        MarketplaceProduct.verified_at.is_not(None),
+        MarketplaceProduct.price_status == "verified_current",
+        MarketplaceProduct.price_verified_at.is_not(None),
+        MarketplaceProduct.price_verified_at >= fresh_since,
+        MarketplaceProduct.current_price.is_not(None),
+        MarketplaceProduct.current_price > 0,
+        MarketplaceProduct.pack_size_value.is_not(None),
+        MarketplaceProduct.pack_size_value > 0,
+        MarketplaceProduct.unit.is_not(None),
+        MarketplaceProduct.source_url.ilike("https://%"),
+        MarketplaceProduct.price_source_url.ilike("https://%"),
+    )
     if category:
-        q = q.filter(MarketplaceProduct.category.ilike(f"%{category}%"))
+        q = q.filter(MarketplaceProduct.category.ilike(category))
+        if category.casefold() == "pesticide":
+            q = q.filter(MarketplaceProduct.registration_reference.is_not(None))
     if query:
-        q = q.filter(MarketplaceProduct.title.ilike(f"%{query}%"))
-        
-    products = q.all()
-    
+        term = f"%{query.strip()}%"
+        q = q.filter(or_(MarketplaceProduct.title.ilike(term), MarketplaceProduct.brand.ilike(term), MarketplaceProduct.manufacturer.ilike(term)))
+    if brand:
+        q = q.filter(MarketplaceProduct.brand.ilike(f"%{brand.strip()}%"))
+    if location:
+        term = f"%{location.strip()}%"
+        q = q.filter(or_(MarketplaceSeller.district.ilike(term), MarketplaceSeller.state.ilike(term)))
+
+    total = q.count()
+    if sort == "price":
+        q = q.order_by((MarketplaceProduct.current_price / func.nullif(MarketplaceProduct.pack_size_value, 0)).asc())
+    else:
+        q = q.order_by(MarketplaceProduct.title.asc())
+    products = q.offset((page - 1) * page_size).limit(page_size).all()
+
     results = []
-    farmer_lat = lat or 12.9716
-    farmer_lon = lon or 77.5946
-    
     for p in products:
         seller = p.seller
-        seller_lat = seller.lat if seller else farmer_lat
-        seller_lon = seller.lon if seller else farmer_lon
-        
-        dist_km = haversine_km(farmer_lat, farmer_lon, seller_lat, seller_lon)
-        
-        effective_price = p.current_price + p.delivery_charge
-        price_per_unit = round(effective_price / (p.pack_size_value or 1.0), 2)
-        discount_pct = round(((p.mrp - p.current_price) / p.mrp) * 100, 1) if p.mrp > p.current_price else 0.0
-        seller_name = seller.name if seller else "Krishi Kendra Partner"
-        
+        divisor = p.pack_size_value if p.pack_size_value and p.pack_size_value > 0 else None
+        price_per_unit = round(p.current_price / divisor, 2) if divisor else None
+        dist_km = None
+        if lat is not None and lon is not None and seller and seller.lat is not None and seller.lon is not None:
+            dist_km = haversine_km(lat, lon, seller.lat, seller.lon)
         results.append({
             "product_id": p.id,
             "title": p.title,
             "category": p.category,
             "brand": p.brand,
+            "manufacturer": p.manufacturer,
+            "description": p.description,
             "pack_size": p.pack_size,
+            "pack_size_value": p.pack_size_value,
+            "unit": p.unit,
             "mrp": p.mrp,
             "current_price": p.current_price,
-            "discount_pct": discount_pct,
-            "effective_price": effective_price,
+            "currency": p.currency or "INR",
+            "discount_pct": round(((p.mrp - p.current_price) / p.mrp) * 100, 1) if p.mrp and p.mrp > p.current_price else None,
+            "effective_price": p.current_price + p.delivery_charge if p.delivery_charge is not None else None,
             "price_per_unit": price_per_unit,
-            "unit": "kg" if p.category in ["Fertilizer", "Seed"] else "L",
+            "price_status": p.price_status,
+            "price_verified_at": p.price_verified_at.isoformat() if p.price_verified_at else None,
+            "price_source_url": p.price_source_url,
+            "product_verified_at": p.verified_at.isoformat() if p.verified_at else None,
+            "registration_reference": p.registration_reference,
             "in_stock": p.in_stock,
-            "stock_count": p.stock_count if p.stock_count is not None else "Stock info unavailable",
-            "seller_name": seller_name,
+            "stock_count": p.stock_count,
+            "seller_name": seller.name,
             "delivery_estimate_days": p.delivery_estimate_days,
-            "delivery": {
-                "charge": p.delivery_charge,
-                "estimate_days": p.delivery_estimate_days
-            },
+            "delivery": {"charge": p.delivery_charge, "estimate_days": p.delivery_estimate_days},
             "seller": {
-                "name": seller_name,
-                "type": seller.seller_type if seller else "Authorized Dealer",
-                "district": seller.district if seller else "District Market",
+                "name": seller.name,
+                "type": seller.seller_type,
+                "district": seller.district,
+                "state": seller.state,
                 "distance_km": dist_km,
-                "distance_type": "Straight-line distance (GPS)"
+                "distance_type": "Straight-line distance (GPS)" if dist_km is not None else None,
             },
             "metadata": {
-                "data_source": p.data_source or "Direct Verified Partner API",
-                "last_updated": p.last_updated.isoformat() if p.last_updated else None
+                "data_source": p.data_source,
+                "source_url": p.source_url,
+                "last_updated": p.last_updated.isoformat() if p.last_updated else None,
             }
         })
-
-    # Sort by lowest price per unit
-    results.sort(key=lambda x: x["price_per_unit"])
     return {
-        "total": len(results),
-        "products": results
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "products": results,
+        "data_status": "available" if total else "empty",
+        "message": "Verified current product prices are available." if total else "No verified products with a current price are available yet.",
+        "as_of": now.isoformat(),
     }

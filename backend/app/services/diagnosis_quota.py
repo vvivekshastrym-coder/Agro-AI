@@ -15,7 +15,8 @@ from ..database.models import DiagnosisQuotaConfig, DiagnosisQuotaDaily, Diagnos
 
 IST = ZoneInfo("Asia/Kolkata")
 FREE_DAILY_LIMIT = 10
-STALE_REQUEST_AFTER = timedelta(minutes=20)
+LEASE_TIMEOUT = timedelta(seconds=45)
+STALE_REQUEST_AFTER = LEASE_TIMEOUT
 
 
 def current_ist_day(now: datetime | None = None) -> date:
@@ -87,28 +88,43 @@ def reserve_request(db: Session, user_id: str, request_id: str, request_hash: st
         if req.request_hash != request_hash:
             db.rollback()
             raise HTTPException(409, detail={"error": {"code": "IDEMPOTENCY_KEY_REUSED", "message": "This request ID was already used for a different photo."}})
-        if req.state == "succeeded" and req.report_id:
-            report = db.query(DiagnosisReport).filter_by(id=req.report_id, farmer_id=user_id).first()
-            if report:
+        if req.state in ("succeeded", "completed"):
+            if req.result_payload:
                 db.rollback()
-                return "replay", _report_payload(report, req.request_id)
-        if req.state == "processing":
-            started = req.created_at
-            if started and started.tzinfo is None:
-                started = started.replace(tzinfo=timezone.utc)
-            if started and now - started < STALE_REQUEST_AFTER:
+                return "replay", req.result_payload
+            if req.report_id:
+                report = db.query(DiagnosisReport).filter_by(id=req.report_id, farmer_id=user_id).first()
+                if report:
+                    db.rollback()
+                    return "replay", _report_payload(report, req.request_id)
+        if req.state in ("processing", "queued"):
+            last_hb = req.heartbeat_at or req.created_at
+            if last_hb and last_hb.tzinfo is None:
+                last_hb = last_hb.replace(tzinfo=timezone.utc)
+            if last_hb and now - last_hb < LEASE_TIMEOUT:
                 db.rollback()
-                raise HTTPException(409, detail={"error": {"code": "DIAGNOSIS_REQUEST_IN_PROGRESS", "message": "This diagnosis request is still processing. Retry shortly with the same request ID."}})
+                raise HTTPException(409, detail={"error": {
+                    "code": "DIAGNOSIS_REQUEST_IN_PROGRESS",
+                    "message": "This diagnosis request is still processing. Retry shortly with the same request ID.",
+                    "request_id": req.request_id,
+                    "progress_stage": req.progress_stage or "processing",
+                    "retry_after_seconds": max(1, int((LEASE_TIMEOUT - (now - last_hb)).total_seconds())),
+                }})
             # Reclaim a stale reservation from the day it was originally acquired.
             db.query(DiagnosisQuotaDaily).filter_by(user_id=user_id, ist_date=req.ist_date).update(
                 {DiagnosisQuotaDaily.reserved_count: DiagnosisQuotaDaily.reserved_count - 1},
                 synchronize_session=False,
             )
         req.state = "processing"
+        req.progress_stage = "queued"
         req.ist_date = day_key
         req.error_category = None
+        req.error_message = None
+        req.result_payload = None
         req.completed_at = None
         req.created_at = now
+        req.heartbeat_at = now
+        req.retry_count = (req.retry_count or 0) + 1
 
     usage_insert = _dialect_insert(db, DiagnosisQuotaDaily).values(
         id=__import__("uuid").uuid4().hex, user_id=user_id, ist_date=day_key,
@@ -132,7 +148,29 @@ def reserve_request(db: Session, user_id: str, request_id: str, request_hash: st
     return "reserved", None
 
 
-def mark_failed(db: Session, user_id: str, request_id: str, error_category: str, processing_ms: int, provider: str | None = None) -> None:
+def update_heartbeat(db: Session, user_id: str, request_id: str, stage: str | None = None, error_msg: str | None = None) -> None:
+    """Touch request heartbeat and advance progress stage."""
+    now = datetime.now(timezone.utc)
+    values: dict = {"heartbeat_at": now}
+    if stage:
+        values["progress_stage"] = stage[:50]
+    if error_msg:
+        values["error_message"] = str(error_msg)[:500]
+    db.query(DiagnosisRequestLog).filter_by(user_id=user_id, request_id=request_id, state="processing").update(
+        values, synchronize_session=False
+    )
+    db.commit()
+
+
+def mark_failed(
+    db: Session,
+    user_id: str,
+    request_id: str,
+    error_category: str,
+    processing_ms: int,
+    provider: str | None = None,
+    error_message: str | None = None,
+) -> None:
     req = db.query(DiagnosisRequestLog).filter_by(user_id=user_id, request_id=request_id).with_for_update().first()
     if not req or req.state != "processing":
         db.rollback()
@@ -142,14 +180,26 @@ def mark_failed(db: Session, user_id: str, request_id: str, error_category: str,
         synchronize_session=False,
     )
     req.state = "failed"
+    req.progress_stage = "failed"
     req.error_category = (error_category or "DIAGNOSIS_FAILED")[:80]
+    if error_message:
+        req.error_message = str(error_message)[:1000]
     req.processing_ms = max(0, int(processing_ms))
     req.provider = (provider or "")[:80] or None
+    req.heartbeat_at = datetime.now(timezone.utc)
     req.completed_at = datetime.now(timezone.utc)
     db.commit()
 
 
-def mark_abstained(db: Session, user_id: str, request_id: str, state: str, processing_ms: int, provider: str | None = None) -> None:
+def mark_abstained(
+    db: Session,
+    user_id: str,
+    request_id: str,
+    state: str,
+    processing_ms: int,
+    provider: str | None = None,
+    result_payload: dict | None = None,
+) -> None:
     req = db.query(DiagnosisRequestLog).filter_by(user_id=user_id, request_id=request_id).with_for_update().first()
     if not req or req.state != "processing":
         db.rollback()
@@ -159,14 +209,26 @@ def mark_abstained(db: Session, user_id: str, request_id: str, state: str, proce
         synchronize_session=False,
     )
     req.state = state
+    req.progress_stage = "abstained"
     req.error_category = state.upper()[:80]
+    if result_payload:
+        req.result_payload = result_payload
     req.processing_ms = max(0, int(processing_ms))
     req.provider = (provider or "")[:80] or None
+    req.heartbeat_at = datetime.now(timezone.utc)
     req.completed_at = datetime.now(timezone.utc)
     db.commit()
 
 
-def complete_request(db: Session, user_id: str, request_id: str, report: DiagnosisReport, processing_ms: int, provider: str | None = None) -> None:
+def complete_request(
+    db: Session,
+    user_id: str,
+    request_id: str,
+    report: DiagnosisReport,
+    processing_ms: int,
+    provider: str | None = None,
+    result_payload: dict | None = None,
+) -> None:
     """Persist report and convert reservation to success in one atomic transaction."""
     req = db.query(DiagnosisRequestLog).filter_by(user_id=user_id, request_id=request_id).with_for_update().first()
     if not req or req.state != "processing":
@@ -178,9 +240,13 @@ def complete_request(db: Session, user_id: str, request_id: str, report: Diagnos
     usage.reserved_count -= 1
     usage.successful_count += 1
     req.state = "succeeded"
+    req.progress_stage = "completed"
     req.report_id = report.id
+    if result_payload:
+        req.result_payload = result_payload
     req.processing_ms = max(0, int(processing_ms))
     req.provider = (provider or "")[:80] or None
+    req.heartbeat_at = datetime.now(timezone.utc)
     req.completed_at = datetime.now(timezone.utc)
     db.commit()
     db.refresh(report)

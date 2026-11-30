@@ -59,6 +59,22 @@ export async function getDiagnosisQuota(): Promise<DiagnosisQuota> {
   return data as DiagnosisQuota;
 }
 
+export async function getDiagnosisStatus(requestId: string): Promise<any> {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session?.access_token) throw new Error("Sign in to check diagnosis status.");
+
+  const apiBase = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || "https://www.agroai.live").replace(/\/+$/, "");
+  const response = await fetch(`${apiBase}/api/diagnosis/${encodeURIComponent(requestId)}/status`, {
+    headers: { Authorization: `Bearer ${session.access_token}` },
+    cache: "no-store",
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data?.detail?.error?.message || "Could not fetch diagnosis status.");
+  }
+  return data;
+}
+
 export async function diagnoseLeaf(imageBase64: string, mediaType: string, cropHint: string, language: string, requestId: string): Promise<LeafDiagnosisResult> {
   const { data: { session } } = await supabase.auth.getSession();
   if (!session?.access_token) throw new Error("Sign in to analyze a plant photo.");
@@ -79,6 +95,26 @@ export async function diagnoseLeaf(imageBase64: string, mediaType: string, cropH
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
+    const errCode = data?.detail?.error?.code;
+    if (response.status === 409 && errCode === "DIAGNOSIS_REQUEST_IN_PROGRESS") {
+      // Auto-poll status up to 6 times (12 seconds)
+      for (let attempt = 0; attempt < 6; attempt++) {
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+        try {
+          const st = await getDiagnosisStatus(requestId);
+          if (st.result_available && st.result) {
+            return st.result as LeafDiagnosisResult;
+          }
+          if (st.state === "failed") {
+            throw new Error(st.error_message || "Diagnosis could not be completed. Please retry.");
+          }
+        } catch (pollErr: any) {
+          if (pollErr.message && !pollErr.message.includes("status")) {
+            throw pollErr;
+          }
+        }
+      }
+    }
     const message = data?.detail?.error?.message || data?.detail?.message || "Diagnosis service is unavailable. Please retry.";
     throw new Error(message);
   }

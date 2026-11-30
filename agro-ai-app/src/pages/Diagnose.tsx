@@ -115,7 +115,22 @@ export default function Diagnose() {
           </button>
         </div>
 
-        {error && <div className="mt-4 text-sm text-red-700 lg:col-span-2">{error}</div>}
+        {error && (
+          <div className="mt-4 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-700 lg:col-span-2">
+            <p className="font-semibold">⚠️ {isKannada ? "ವಿಶ್ಲೇಷಣೆ ದೋಷ" : isHindi ? "विश्लेषण त्रुटि" : "Analysis Error"}</p>
+            <p className="mt-1 text-xs text-red-600">{error}</p>
+            <button
+              onClick={() => {
+                requestIdRef.current = crypto.randomUUID();
+                analyze();
+              }}
+              disabled={loading}
+              className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-forest px-4 py-2 text-xs font-semibold text-white hover:bg-forest/90"
+            >
+              🔄 {isKannada ? "ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ" : isHindi ? "फिर कोशिश करें" : "Retry"}
+            </button>
+          </div>
+        )}
 
         {result && <div className="mt-4 lg:col-start-2 lg:row-start-1 lg:mt-0">
           {diagnosisReady ? <>

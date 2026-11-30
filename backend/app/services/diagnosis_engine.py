@@ -27,7 +27,8 @@ from .answer_guard import DOSE
 logger = logging.getLogger(__name__)
 
 ENGINE_VERSION = "3.0-two-stage"
-VISION_TIMEOUT_SECONDS = 30.0
+VISION_TIMEOUT_SECONDS = 4.0
+CLOUD_VISION_MAX_BUDGET_SECONDS = 6.0
 
 CHEMICAL_GUIDANCE = {
     "en": "No verified chemical recommendation is available. Do not use any pesticide or fungicide based on this "
@@ -181,12 +182,17 @@ def _parse_json(raw_text: str) -> Optional[dict]:
 
 
 async def _call_providers(image_bytes: bytes, mime: str, prompt: str, user_text: str) -> Tuple[Optional[dict], Optional[str]]:
+    import time
     from .ai_service import get_gemini_api_key, get_openai_api_key, get_anthropic_api_key
     b64 = base64.b64encode(image_bytes).decode("utf-8")
+    call_start = time.monotonic()
 
     gk = get_gemini_api_key()
     if gk and len(gk) > 10 and not gk.startswith("your-"):
-        for model in ("gemini-2.0-flash", "gemini-1.5-flash", "gemini-2.5-flash"):
+        for model in ("gemini-2.0-flash", "gemini-1.5-flash"):
+            if time.monotonic() - call_start > CLOUD_VISION_MAX_BUDGET_SECONDS:
+                logger.info("Cloud vision budget (%.1fs) exceeded, falling back to local specialist", CLOUD_VISION_MAX_BUDGET_SECONDS)
+                break
             try:
                 payload = {
                     "contents": [{"parts": [{"text": prompt + "\n" + user_text},
@@ -204,8 +210,14 @@ async def _call_providers(image_bytes: bytes, mime: str, prompt: str, user_text:
                         return parsed, f"{model} (Google AI Studio)"
                 else:
                     logger.warning("Gemini vision %s returned HTTP %s", model, r.status_code)
+                    if r.status_code in (400, 401, 403, 404, 429):
+                        # Auth failure, model missing, or quota exhausted: do not retry other Gemini models
+                        break
             except Exception as exc:
                 logger.warning("Gemini vision %s failed: %s", model, type(exc).__name__)
+
+    if time.monotonic() - call_start > CLOUD_VISION_MAX_BUDGET_SECONDS:
+        return None, None
 
     ok = get_openai_api_key()
     if ok and len(ok) > 10:
@@ -231,6 +243,9 @@ async def _call_providers(image_bytes: bytes, mime: str, prompt: str, user_text:
                 logger.warning("OpenAI vision returned HTTP %s", r.status_code)
         except Exception as exc:
             logger.warning("OpenAI vision failed: %s", type(exc).__name__)
+
+    if time.monotonic() - call_start > CLOUD_VISION_MAX_BUDGET_SECONDS:
+        return None, None
 
     ak = get_anthropic_api_key()
     if ak and len(ak) > 10:
