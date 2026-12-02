@@ -103,11 +103,18 @@ def ensure_vehicle_types(db: Session) -> None:
 
 
 def vehicle_types(db: Session, active_only: bool = True) -> List[DriverVehicleType]:
-    ensure_vehicle_types(db)
-    q = db.query(DriverVehicleType)
-    if active_only:
-        q = q.filter(DriverVehicleType.is_active.is_(True))
-    return q.order_by(DriverVehicleType.sort_order, DriverVehicleType.label).all()
+    try:
+        ensure_vehicle_types(db)
+        q = db.query(DriverVehicleType)
+        if active_only:
+            q = q.filter(DriverVehicleType.is_active.is_(True))
+        return q.order_by(DriverVehicleType.sort_order, DriverVehicleType.label).all()
+    except Exception:
+        db.rollback()
+        return [
+            DriverVehicleType(key=key, label=label, requires_fitness=fit, requires_permit=permit, sort_order=sort, is_active=True)
+            for key, label, fit, permit, sort in DEFAULT_VEHICLE_TYPES
+        ]
 
 
 def vehicle_type_map(db: Session) -> Dict[str, DriverVehicleType]:
@@ -117,7 +124,11 @@ def vehicle_type_map(db: Session) -> Dict[str, DriverVehicleType]:
 # ── Booking flag (switch without a deploy) ──────────────────────────────────
 def booking_settings(db: Session) -> Dict[str, Any]:
     import os
-    row = db.query(PlatformFeature).filter(PlatformFeature.key == BOOKING_FLAG_KEY).first()
+    try:
+        row = db.query(PlatformFeature).filter(PlatformFeature.key == BOOKING_FLAG_KEY).first()
+    except Exception:
+        db.rollback()
+        row = None
     cfg = (row.config or {}) if row else {}
     url = cfg.get("play_store_url") or os.getenv("PLAY_STORE_URL") or None
     return {
