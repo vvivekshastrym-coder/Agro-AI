@@ -61,13 +61,16 @@ else:
         apply_inputs_catalog_migration(engine)
         from .database.data_sources_migration import apply_data_sources_migration
         apply_data_sources_migration(engine)
-        from .database.partners_and_mart_migration import apply_partners_and_mart_migration
-        apply_partners_and_mart_migration(engine)
         if not os.getenv("VERCEL"):
             from .database.schema_sync import sync_missing_columns
             sync_missing_columns(engine, Base.metadata)
     except Exception as _pg_err:
         logger.warning("PostgreSQL schema initialization notice: %s", _pg_err)
+    try:
+        from .database.partners_and_mart_migration import apply_partners_and_mart_migration
+        apply_partners_and_mart_migration(engine)
+    except Exception as _pm_err:
+        logger.warning("Partners & Mart PostgreSQL migration notice: %s", _pm_err)
 
 # ─── Rate Limiter ─────────────────────────────────────────────
 limiter = Limiter(key_func=get_remote_address)
