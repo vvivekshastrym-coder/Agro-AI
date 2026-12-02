@@ -2,10 +2,10 @@
 (Phases 1-3) tables and additive columns on managed PostgreSQL / Supabase deployments.
 """
 import logging
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine, inspect, text
 
 logger = logging.getLogger(__name__)
-MIGRATION_NAME = "partners_and_mart_v1"
+MIGRATION_NAME = "partners_and_mart_v2"
 
 
 def apply_partners_and_mart_migration(engine: Engine) -> bool:
@@ -17,7 +17,7 @@ def apply_partners_and_mart_migration(engine: Engine) -> bool:
     from .schema_sync import sync_missing_columns
 
     with engine.begin() as conn:
-        conn.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": "agro-ai-partners-mart-v1"})
+        conn.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": "agro-ai-partners-mart-v2"})
         conn.exec_driver_sql(
             "CREATE TABLE IF NOT EXISTS drone_schema_migrations ("
             "name VARCHAR(120) PRIMARY KEY, applied_at TIMESTAMPTZ DEFAULT NOW())"
@@ -29,8 +29,18 @@ def apply_partners_and_mart_migration(engine: Engine) -> bool:
         if already:
             return False
 
-    # Create any missing tables (checkfirst=True by default) and sync additive columns
-    Base.metadata.create_all(bind=engine)
+    # Create each missing table in its own isolated transaction so one legacy constraint
+    # never aborts the entire PostgreSQL DDL batch.
+    existing = set(inspect(engine).get_table_names())
+    for table in Base.metadata.sorted_tables:
+        if table.name in existing:
+            continue
+        try:
+            table.create(bind=engine, checkfirst=True)
+        except Exception as tbl_err:
+            logger.warning("Isolated table.create skipped %s: %s", table.name, tbl_err)
+
+    # Sync additive columns in isolated per-column transactions
     sync_missing_columns(engine, Base.metadata)
 
     with engine.begin() as conn:

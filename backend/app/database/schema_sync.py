@@ -35,23 +35,29 @@ def sync_missing_columns(engine: Engine, metadata) -> list:
     added = []
     insp = inspect(engine)
     existing_tables = set(insp.get_table_names())
-    with engine.begin() as conn:
-        for table in metadata.sorted_tables:
-            if table.name not in existing_tables:
-                continue
+    for table in metadata.sorted_tables:
+        if table.name not in existing_tables:
+            continue
+        try:
             present = {c["name"] for c in insp.get_columns(table.name)}
-            for col in table.columns:
-                if col.name in present:
-                    continue
-                default = _default_sql(col, engine.dialect.name)
-                if not col.nullable and default is None:
-                    logger.warning("Schema sync: cannot auto-add NOT NULL column %s.%s without a default", table.name, col.name)
-                    continue
-                ddl = f'ALTER TABLE "{table.name}" ADD COLUMN "{col.name}" {col.type.compile(dialect=engine.dialect)}'
-                if default is not None:
-                    ddl += f" DEFAULT {default}"
-                conn.execute(text(ddl))
+        except Exception:
+            continue
+        for col in table.columns:
+            if col.name in present:
+                continue
+            default = _default_sql(col, engine.dialect.name)
+            if not col.nullable and default is None:
+                logger.warning("Schema sync: cannot auto-add NOT NULL column %s.%s without a default", table.name, col.name)
+                continue
+            ddl = f'ALTER TABLE "{table.name}" ADD COLUMN IF NOT EXISTS "{col.name}" {col.type.compile(dialect=engine.dialect)}' if engine.dialect.name == "postgresql" else f'ALTER TABLE "{table.name}" ADD COLUMN "{col.name}" {col.type.compile(dialect=engine.dialect)}'
+            if default is not None:
+                ddl += f" DEFAULT {default}"
+            try:
+                with engine.begin() as conn:
+                    conn.execute(text(ddl))
                 added.append(f"{table.name}.{col.name}")
+            except Exception as col_err:
+                logger.warning("Schema sync skipped %s.%s: %s", table.name, col.name, col_err)
     if added:
         logger.info("Schema sync added columns: %s", ", ".join(added))
     return added
