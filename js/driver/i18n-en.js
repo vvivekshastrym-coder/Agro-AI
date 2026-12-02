@@ -163,7 +163,7 @@
     'status.delete_account': 'Delete my whole Agro AI account',
     'status.checklist': 'Documents and details',
     'status.timeline': 'History',
-    'status.approved_note': 'You are verified. Booking access will open after the Agro AI Logistics app launches.',
+    'status.approved_note': 'You are approved. Booking opportunities will open once the Agro AI Logistics app launches.',
     'status.notify': 'Notify me when the app launches',
     'status.notified': 'We will notify you at launch.',
     'status.notifications': 'Updates',

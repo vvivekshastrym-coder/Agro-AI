@@ -236,7 +236,7 @@ export default function Login() {
     <div className="min-h-screen w-full min-w-0 overflow-x-clip bg-cream lg:grid lg:grid-cols-[1.05fr_1fr]">
       <aside className="hidden flex-col justify-center bg-gradient-to-br from-forest to-forest-deep p-12 text-white xl:p-16 lg:flex">
         <div className="mx-auto w-full max-w-xl">
-          <div className="mb-10 flex items-center gap-3 text-2xl font-bold"><span className="text-4xl">🌾</span> Agro AI</div>
+          <div className="mb-10 flex items-center gap-3 text-2xl font-bold"><AgroLogo className="h-10 w-10 rounded-full border border-white/30 object-cover" /> Agro AI</div>
           <h1 className="font-display text-4xl font-bold leading-tight xl:text-5xl">The AI team every farmer deserves.</h1>
           <p className="mt-5 max-w-lg text-lg text-white/80">Practical guidance for every season, in the language you speak.</p>
           <ul className="mt-10 space-y-4 text-base text-white/90">
@@ -250,9 +250,7 @@ export default function Login() {
       {/* Top Header with Language Selector */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-full bg-forest text-white flex items-center justify-center text-sm font-bold shadow-sm">
-            🌾
-          </div>
+          <AgroLogo className="w-8 h-8 rounded-full border border-forest/20 object-cover shadow-sm" />
           <span className="font-display text-lg font-bold text-forest">Agro AI</span>
         </div>
 

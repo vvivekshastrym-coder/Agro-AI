@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useAuth } from "../lib/useAuth";
 import { useApp } from "../lib/AppContext";
 import { getDictionary } from "../lib/i18n";
+import { AgroLogo } from "../components/AgroLogo";
 import {
   FarmerProfile,
   Farm,
@@ -392,7 +393,7 @@ export default function Onboarding() {
   return (
     <div className="min-h-screen bg-cream flex flex-col lg:grid lg:grid-cols-[380px_minmax(0,1fr)]">
       <aside className="hidden flex-col justify-center bg-gradient-to-br from-forest to-forest-deep p-10 text-white lg:flex xl:p-14">
-        <div className="font-display text-2xl font-bold">🌾 Agro AI</div>
+        <div className="flex items-center gap-3 font-display text-2xl font-bold"><AgroLogo className="h-10 w-10 rounded-full border border-white/30 object-cover" /> Agro AI</div>
         <h2 className="mt-10 font-display text-3xl font-bold leading-tight">The AI team every farmer deserves.</h2>
         <p className="mt-4 text-sm leading-relaxed text-white/80">Set up your farm once to get guidance tailored to your crops and location.</p>
       </aside>

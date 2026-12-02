@@ -1,5 +1,5 @@
 // Agro AI Service Worker for Offline Farming Support
-const CACHE_NAME = 'agroai-v17-kannada-fix';
+const CACHE_NAME = 'agroai-v18-custom-logo';
 const ASSETS = [
   './',
   './index.html',
@@ -21,9 +21,9 @@ const ASSETS = [
   './js/pages/weather.js',
   './js/pages/market.js',
   './js/pages/more.js',
-  './icons/agro-ai-logo.png',
-  './icons/icon-192x192.png',
-  './icons/icon-512x512.png'
+  './icons/agro-ai-logo-v2.png',
+  './icons/icon-192x192-v3.png',
+  './icons/icon-512x512-v3.png'
 ];
 
 // Install Event
