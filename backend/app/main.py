@@ -61,6 +61,8 @@ else:
         apply_inputs_catalog_migration(engine)
         from .database.data_sources_migration import apply_data_sources_migration
         apply_data_sources_migration(engine)
+        from .database.partners_and_mart_migration import apply_partners_and_mart_migration
+        apply_partners_and_mart_migration(engine)
         if not os.getenv("VERCEL"):
             from .database.schema_sync import sync_missing_columns
             sync_missing_columns(engine, Base.metadata)

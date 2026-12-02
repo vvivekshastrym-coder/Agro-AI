@@ -13,12 +13,14 @@ from sqlalchemy.engine import Engine
 logger = logging.getLogger(__name__)
 
 
-def _default_sql(col):
+def _default_sql(col, dialect_name: str = "sqlite"):
     d = col.default
     if d is None or not getattr(d, "is_scalar", False):
         return None
     v = d.arg
     if isinstance(v, bool):
+        if dialect_name == "postgresql":
+            return "TRUE" if v else "FALSE"
         return "1" if v else "0"
     if isinstance(v, (int, float)):
         return str(v)
@@ -41,7 +43,7 @@ def sync_missing_columns(engine: Engine, metadata) -> list:
             for col in table.columns:
                 if col.name in present:
                     continue
-                default = _default_sql(col)
+                default = _default_sql(col, engine.dialect.name)
                 if not col.nullable and default is None:
                     logger.warning("Schema sync: cannot auto-add NOT NULL column %s.%s without a default", table.name, col.name)
                     continue
