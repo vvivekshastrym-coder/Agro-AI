@@ -22,6 +22,9 @@ from .auth import feature_access
 from .services.markets import markets_router
 
 logging.basicConfig(level=logging.INFO)
+# httpx logs full request URLs at INFO, which would expose API keys and OTPs in query/path.
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
 logger = logging.getLogger(__name__)
 
 # ─── DB Table Creation ────────────────────────────────────────
@@ -125,6 +128,10 @@ if not _is_prod:
     )
 _allowed_raw = os.getenv("ALLOWED_ORIGINS", _default_origins)
 ALLOWED_ORIGINS = [orig.strip() for orig in _allowed_raw.split(",") if orig.strip()]
+# The installed Android/iOS app (Capacitor WebView) always calls the API from these origins.
+# Keep them even when ALLOWED_ORIGINS is overridden, or every app request fails with "Failed to fetch".
+_APP_WEBVIEW_ORIGINS = ("https://localhost", "capacitor://localhost", "ionic://localhost")
+ALLOWED_ORIGINS += [o for o in _APP_WEBVIEW_ORIGINS if o not in ALLOWED_ORIGINS]
 
 app.add_middleware(
     CORSMiddleware,
@@ -283,6 +290,9 @@ app.include_router(diagnosis.router,   prefix='/api/diagnosis',   tags=['Leaf Di
 app.include_router(agro_gpt.router,    prefix='/api/agro-gpt',    tags=['Agro GPT'])
 app.include_router(agro_gpt.router,    prefix='/api/agrogpt',     tags=['Agro GPT Alias'])
 app.include_router(datasets_internal.router, prefix='/api/internal/datasets', tags=['Internal Datasets'])
+from .routers import company_partners as company_partners_router, admin_company_partners as admin_company_partners_router
+app.include_router(company_partners_router.router, prefix='/api/logistics/company-application', tags=['Transport Company Partners'])  # before logistics.router
+app.include_router(admin_company_partners_router.router, prefix='/api/admin/logistics/companies', tags=['Transport Company Partners Admin'])  # before admin.router
 app.include_router(logistics.router,   prefix='/api/logistics',   tags=['Logistics'])
 app.include_router(marketplace.router, prefix='/api/market',      tags=['Input Marketplace'])
 app.include_router(drone.router,       prefix='/api/drone',       tags=['Drone Scout'])
@@ -292,10 +302,21 @@ app.include_router(markets_router,     prefix='/api/markets',     tags=['Real-Ti
 app.include_router(weather.router,     prefix='/api/weather',     tags=['Weather'])
 app.include_router(agri.router,        prefix='/api/agri',        tags=['Agriculture'])
 app.include_router(satellite.router,   prefix='/api/satellite',   tags=['Satellite'])
-from .routers import drivers as drivers_router, admin_drivers as admin_drivers_router
+from .routers import drivers as drivers_router, admin_drivers as admin_drivers_router, admin_mandi as admin_mandi_router, logistics_maps as logistics_maps_router, app_access as app_access_router, admin_logistics_maps as admin_logistics_maps_router
+app.include_router(admin_mandi_router.router, prefix='/api/admin/mandi', tags=['Mandi Management Admin'])  # before admin.router
+app.include_router(admin_logistics_maps_router.router, prefix='/api/admin/logistics-maps', tags=['Logistics Maps Super Admin'])  # before admin.router
+app.include_router(logistics_maps_router.router, prefix='/api/maps', tags=['Logistics Maps'])
+app.include_router(app_access_router.router, prefix='/api/access', tags=['App Access & Waitlist'])
 app.include_router(admin_drivers_router.router, prefix='/api/admin/drivers', tags=['Driver Network Admin'])  # before admin.router
 app.include_router(admin_drivers_router.internal_router, prefix='/api/internal/drivers', tags=['Driver Network Jobs'])
 app.include_router(drivers_router.router, prefix='/api/drivers', tags=['Driver Network'])
+from .routers import mart_v1 as mart_v1_router, admin_mart_v1 as admin_mart_v1_router
+app.include_router(admin_mart_v1_router.router, prefix='/api/admin/mart/v1', tags=['Agro AI Mart Admin (Phase 1)'])  # before admin.router
+app.include_router(mart_v1_router.router, prefix='/api/mart/v1', tags=['Agro AI Mart (Phase 1)'])  # before mart.router
+from .routers import mart_v1_orders as mart_v1_orders_router, admin_mart_v1_orders as admin_mart_v1_orders_router
+app.include_router(admin_mart_v1_orders_router.router, prefix='/api/admin/mart/v1', tags=['Agro AI Mart Admin (Phase 2)'])
+app.include_router(admin_mart_v1_orders_router.internal_router, prefix='/api/internal/mart', tags=['Agro AI Mart Jobs'])
+app.include_router(mart_v1_orders_router.router, prefix='/api/mart/v1', tags=['Agro AI Mart (Phase 2)'])
 app.include_router(admin.router,       prefix='/api/admin',       tags=['Admin Console'])
 app.include_router(plans.router,       prefix='/api/plans',       tags=['Subscription Plans'])
 app.include_router(payments.router,    prefix='/api/payments',    tags=['Payments'])
@@ -548,6 +569,24 @@ async def serve_terms_conditions():
     raise HTTPException(status_code=404, detail="Terms & Conditions not found")
 
 
+@app.get("/driver-partner-terms", include_in_schema=False)
+async def serve_driver_partner_terms():
+    """Placeholder Driver Partner terms (draft pending legal review)."""
+    f = os.path.join(project_root, "driver-partner-terms.html")
+    if os.path.isfile(f):
+        return FileResponse(f)
+    raise HTTPException(status_code=404, detail="Page not found")
+
+
+@app.get("/login", include_in_schema=False)
+async def serve_login():
+    """Login screen of the web app (/login?as=driver preselects the Driver variant)."""
+    f = os.path.join(project_root, "index.html")
+    if os.path.isfile(f):
+        return FileResponse(f, headers={"Cache-Control": "no-store"})
+    raise HTTPException(status_code=404, detail="Page not found")
+
+
 @app.get("/cookies", include_in_schema=False)
 async def serve_cookie_policy():
     cookies_file = os.path.join(project_root, "cookies.html")
@@ -562,6 +601,19 @@ async def serve_robots_txt():
     if os.path.isfile(robots_file):
         return FileResponse(robots_file, media_type="text/plain")
     raise HTTPException(status_code=404, detail="robots.txt not found")
+
+
+@app.get("/llms.txt", include_in_schema=False)
+async def serve_llms_txt():
+    llms_file = os.path.join(project_root, "llms.txt")
+    if os.path.isfile(llms_file):
+        return FileResponse(llms_file, media_type="text/plain; charset=utf-8")
+    raise HTTPException(status_code=404, detail="llms.txt not found")
+
+
+@app.get("/llm.txt", include_in_schema=False)
+async def redirect_llm_txt():
+    return RedirectResponse(url="/llms.txt", status_code=301)
 
 
 @app.get("/sitemap.xml", include_in_schema=False)
@@ -627,14 +679,29 @@ async def serve_delete_account_page():
 
 @app.get("/logistics/driver-registration", include_in_schema=False)
 @app.get("/logistics/partner-registration", include_in_schema=False)
-async def serve_logistics_registration_page():
-    for candidate in (
-        os.path.join(project_root, "logistics-driver-registration.html"),
-        os.path.join(project_root, "public", "logistics-driver-registration.html"),
-    ):
+@app.get("/logistics-driver-registration", include_in_schema=False)
+async def redirect_old_logistics_registration():
+    """The old one-shot form was retired; registration now lives under /logistics."""
+    return RedirectResponse(url="/logistics", status_code=308)
+
+
+@app.get("/logistics/register/driver", include_in_schema=False)
+async def serve_logistics_driver_registration():
+    """Individual drivers use the Driver Network wizard (drive.html opens its wizard on this path)."""
+    for candidate in (os.path.join(project_root, "public", "drive.html"), os.path.join(project_root, "drive.html")):
         if os.path.isfile(candidate):
-            return FileResponse(candidate)
-    raise HTTPException(status_code=404, detail="Logistics registration page not found")
+            return FileResponse(candidate, headers={"Cache-Control": "no-store"})
+    raise HTTPException(status_code=404, detail="Page not found")
+
+
+@app.get("/logistics", include_in_schema=False)
+@app.get("/logistics/{sub_path:path}", include_in_schema=False)
+async def serve_logistics_partner_pages(sub_path: str = ""):
+    """Logistics overview, company wizard, partner login and application status (one static page)."""
+    for candidate in (os.path.join(project_root, "public", "logistics.html"), os.path.join(project_root, "logistics.html")):
+        if os.path.isfile(candidate):
+            return FileResponse(candidate, headers={"Cache-Control": "no-store"})
+    raise HTTPException(status_code=404, detail="Page not found")
 
 
 # NOTE: no public /uploads mount. KYC/partner documents live in private storage and are

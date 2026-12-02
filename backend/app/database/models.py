@@ -1,4 +1,4 @@
-from sqlalchemy import Column, String, Integer, Float, Boolean, DateTime, Text, ForeignKey, JSON, Enum, UniqueConstraint, Index
+from sqlalchemy import Column, String, Integer, Float, Boolean, DateTime, Text, ForeignKey, JSON, Enum, UniqueConstraint, Index, CheckConstraint, text
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 import uuid
@@ -478,6 +478,12 @@ class FareCalculation(Base):
 class LogisticsPartnerApplication(Base):
     """Driver, transport company, and farmer logistics registration applications."""
     __tablename__ = 'logistics_partner_applications'
+    __table_args__ = (
+        # one company application per account (drafts included; rejected ones are re-opened, not duplicated)
+        Index('uq_lpa_one_company_per_user', 'user_id', unique=True,
+              sqlite_where=text("partner_type = 'company' AND user_id IS NOT NULL"),
+              postgresql_where=text("partner_type = 'company' AND user_id IS NOT NULL")),
+    )
 
     id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
     application_id = Column(String(50), unique=True, index=True, nullable=False)
@@ -508,6 +514,15 @@ class LogisticsPartnerApplication(Base):
     bank_data = Column(JSON, default=dict)
     farmer_data = Column(JSON, default=dict)
     declaration_accepted = Column(Boolean, default=True)
+    # Draft-based company wizard (migration 0013). `application_id` is the human-readable
+    # AGL-YYYY-XXXXXXXX reference; `id` stays the internal key.
+    current_step = Column(Integer, default=1, nullable=True)
+    submitted_at = Column(DateTime(timezone=True), nullable=True)
+    consent_version = Column(String(20), nullable=True)
+    consent_at = Column(DateTime(timezone=True), nullable=True)
+    language = Column(String(10), nullable=True)
+    risk_flags = Column(JSON, default=list)          # admin only (possible duplicates)
+    internal_notes = Column(JSON, default=list)      # admin only, never returned to applicant
     created_at = Column(DateTime(timezone=True), server_default=func.now(), index=True)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
@@ -519,15 +534,15 @@ class TransportCompany(Base):
     id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
     application_id = Column(String(50), nullable=True, index=True)
     owner_user_id = Column(String, ForeignKey('users.id', ondelete='SET NULL'), nullable=True, index=True)
-    company_name = Column(String(150), nullable=False, index=True)
-    business_type = Column(String(50), nullable=False)
-    owner_name = Column(String(100), nullable=False)
-    mobile = Column(String(20), nullable=False, index=True)
+    company_name = Column(String(150), nullable=True, index=True)      # legal name
+    business_type = Column(String(50), nullable=True)                  # company type
+    owner_name = Column(String(100), nullable=True)
+    mobile = Column(String(20), nullable=True, index=True)             # owner mobile, E.164 once verified
     email = Column(String(150), nullable=True)
     gstin = Column(String(30), nullable=True)
-    pan = Column(String(20), nullable=True)
-    state = Column(String(50), nullable=False, default='Karnataka')
-    district = Column(String(80), nullable=False, index=True)
+    pan = Column(String(20), nullable=True)  # legacy column (0009); new code stores only pan_masked
+    state = Column(String(50), nullable=True, default='Karnataka')
+    district = Column(String(80), nullable=True, index=True)
     address = Column(Text, nullable=True)
     pincode = Column(String(10), nullable=True)
     logo_url = Column(String(500), nullable=True)
@@ -537,6 +552,36 @@ class TransportCompany(Base):
     is_active = Column(Boolean, default=True)
     fleet_count = Column(Integer, default=0)
     driver_count = Column(Integer, default=0)
+    # Wizard fields (migration 0013)
+    application_pk = Column(String, ForeignKey('logistics_partner_applications.id', ondelete='CASCADE'), nullable=True, unique=True, index=True)
+    trade_name = Column(String(150), nullable=True)
+    year_established = Column(Integer, nullable=True)
+    operating_states = Column(JSON, default=list)
+    taluk = Column(String(80), nullable=True)
+    owner_designation = Column(String(80), nullable=True)
+    owner_email = Column(String(150), nullable=True)
+    owner_phone_verified_at = Column(DateTime(timezone=True), nullable=True)
+    owner_id_last4 = Column(String(4), nullable=True)
+    pan_masked = Column(String(12), nullable=True)                     # e.g. XXXXX1234X; full PAN never stored
+    pan_fingerprint = Column(String(64), nullable=True, index=True)    # keyed hash, duplicate checks only
+    years_in_agri_transport = Column(Integer, nullable=True)
+    goods_types = Column(JSON, default=list)
+    office_phone = Column(String(15), nullable=True)
+    whatsapp_phone = Column(String(15), nullable=True)
+    contact_email = Column(String(150), nullable=True)
+    support_contact_name = Column(String(100), nullable=True)
+    support_contact_phone = Column(String(15), nullable=True)
+    website = Column(String(200), nullable=True)
+    total_vehicles_declared = Column(Integer, nullable=True)
+    vehicle_type_counts = Column(JSON, default=dict)
+    refrigerated_count = Column(Integer, nullable=True)
+    service_districts = Column(JSON, default=list)                     # [{state, district, pincodes[]}]
+    accepts_interstate = Column(Boolean, default=False)
+    fleet_insurance_details = Column(String(300), nullable=True)
+    payout_upi_id = Column(String(80), nullable=True)
+    payout_ifsc = Column(String(11), nullable=True)
+    payout_account_last4 = Column(String(4), nullable=True)
+    payout_account_holder = Column(String(120), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
@@ -586,10 +631,15 @@ class IndividualDriverVehicle(Base):
 class CompanyFleetVehicle(Base):
     """Fleet vehicles registered under a transport company."""
     __tablename__ = 'company_fleet_vehicles'
+    __table_args__ = (
+        Index('uq_company_fleet_live_registration', 'registration_number', unique=True,
+              sqlite_where=text("verification_status IN ('pending', 'approved', 'suspended')"), postgresql_where=text("verification_status IN ('pending', 'approved', 'suspended')")),
+    )
 
     id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
     company_id = Column(String, ForeignKey('transport_companies.id', ondelete='CASCADE'), index=True)
-    registration_number = Column(String(30), unique=True, index=True, nullable=False)
+    # Unique among live rows only (partial index, migration 0013); rows in a draft use status 'draft'.
+    registration_number = Column(String(30), index=True, nullable=False)
     vehicle_type = Column(String(50), nullable=False)
     brand = Column(String(50), nullable=True)
     model = Column(String(50), nullable=True)
@@ -605,6 +655,16 @@ class CompanyFleetVehicle(Base):
     reviewed_by = Column(String, nullable=True)
     reviewed_at = Column(DateTime(timezone=True), nullable=True)
     is_active = Column(Boolean, default=True)
+    make_model = Column(String(80), nullable=True)
+    year = Column(Integer, nullable=True)
+    capacity_kg = Column(Integer, nullable=True)
+    body_type = Column(String(20), nullable=True)
+    ownership = Column(String(10), nullable=True)                      # own | leased
+    has_refrigeration = Column(Boolean, default=False)
+    rc_valid_until = Column(DateTime(timezone=False), nullable=True)
+    insurance_expiry = Column(DateTime(timezone=False), nullable=True)
+    fitness_expiry = Column(DateTime(timezone=False), nullable=True)
+    permit_expiry = Column(DateTime(timezone=False), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     company = relationship('TransportCompany', back_populates='fleet_vehicles')
@@ -613,6 +673,10 @@ class CompanyFleetVehicle(Base):
 class CompanyDriver(Base):
     """Drivers registered under a transport company fleet."""
     __tablename__ = 'company_drivers'
+    __table_args__ = (
+        Index('uq_company_drivers_live_licence', 'driving_licence_number', unique=True,
+              sqlite_where=text("verification_status IN ('pending', 'approved', 'suspended')"), postgresql_where=text("verification_status IN ('pending', 'approved', 'suspended')")),
+    )
 
     id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
     company_id = Column(String, ForeignKey('transport_companies.id', ondelete='CASCADE'), index=True)
@@ -629,9 +693,36 @@ class CompanyDriver(Base):
     reviewed_by = Column(String, nullable=True)
     reviewed_at = Column(DateTime(timezone=True), nullable=True)
     is_active = Column(Boolean, default=True)
+    licence_class = Column(JSON, default=list)
+    assigned_vehicle_id = Column(String, ForeignKey('company_fleet_vehicles.id', ondelete='SET NULL'), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     company = relationship('TransportCompany', back_populates='company_drivers')
+
+
+class LogisticsCompanyDocument(Base):
+    """Private documents for a transport-company application (company, fleet vehicle or company
+    driver). Files live in the private driver-docs bucket; only 5-minute signed links are issued.
+    Replaced versions are kept (superseded_at set) for audit."""
+    __tablename__ = 'logistics_company_documents'
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    application_pk = Column(String, ForeignKey('logistics_partner_applications.id', ondelete='CASCADE'), nullable=False, index=True)
+    owner_kind = Column(String(10), nullable=False)                    # company | vehicle | driver
+    owner_id = Column(String, nullable=True, index=True)               # vehicle/driver id; NULL for company
+    doc_type = Column(String(40), nullable=False)
+    side = Column(String(10), nullable=True)
+    storage_key = Column(String(300), nullable=False)
+    content_type = Column(String(40), nullable=False)
+    size_bytes = Column(Integer, nullable=False)
+    masked_number = Column(String(20), nullable=True)
+    expiry_date = Column(DateTime(timezone=False), nullable=True)
+    status = Column(String(12), default='pending', nullable=False, index=True)  # pending | approved | rejected
+    rejection_reason = Column(Text, nullable=True)
+    verified_by = Column(String, nullable=True)
+    verified_at = Column(DateTime(timezone=True), nullable=True)
+    superseded_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
 
 
 class LogisticsAdminAction(Base):
@@ -799,18 +890,26 @@ class MarketPrice(Base):
 
 
 class MandiPriceRecord(Base):
-    """Authoritative normalized mandi prices from AGMARKNET, e-NAM, APMC portals, and verified market feeds."""
+    """Authoritative normalized mandi prices from AGMARKNET, e-NAM, APMC portals, and manual admin entry."""
     __tablename__ = 'mandi_prices'
     __table_args__ = (
         UniqueConstraint('commodity', 'market', 'market_date', 'unit', 'source_name', name='uq_mandi_prices_entry'),
         Index('ix_mandi_prices_comm_mkt_date', 'commodity', 'market', 'market_date'),
+        CheckConstraint('min_price > 0 AND max_price > 0 AND modal_price > 0', name='chk_mandi_prices_positive'),
+        CheckConstraint('min_price <= modal_price AND modal_price <= max_price', name='chk_mandi_prices_modal_order'),
+        CheckConstraint('verified_by IS NULL OR entered_by IS NULL OR verified_by <> entered_by', name='chk_mandi_prices_maker_checker'),
     )
 
     id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    market_id = Column(String, ForeignKey('mandi_markets.id', ondelete='SET NULL'), nullable=True, index=True)
+    commodity_id = Column(String, ForeignKey('mandi_commodities.id', ondelete='SET NULL'), nullable=True, index=True)
     commodity = Column(String(100), nullable=False, index=True)
+    variety = Column(String(100), default='', nullable=False)
+    grade = Column(String(60), default='', nullable=False)
     market = Column(String(150), nullable=False, index=True)
     district = Column(String(100), nullable=False, index=True)
     state = Column(String(100), nullable=False, index=True)
+    taluk = Column(String(100), nullable=True)
     min_price = Column(Float, nullable=False)
     max_price = Column(Float, nullable=False)
     modal_price = Column(Float, nullable=False)
@@ -819,10 +918,37 @@ class MandiPriceRecord(Base):
     arrival_quantity = Column(Float, nullable=True)
     arrival_unit = Column(String(20), default='quintal', nullable=True)
     market_date = Column(String(10), nullable=False, index=True)  # YYYY-MM-DD
+    reporting_date = Column(String(10), nullable=True, index=True)  # YYYY-MM-DD (market reported)
+    retrieved_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    origin = Column(String(40), default='official_feed', nullable=False, index=True)
+    origin_class = Column(String(20), default='official', nullable=False)  # official, manual, third_party
+    source_priority = Column(Integer, default=1, nullable=False)  # 1..6 (lower wins)
     source_name = Column(String(100), nullable=False, default='AGMARKNET')
     source_url = Column(String(500), nullable=True)
+    source_ref = Column(String(500), nullable=True)
+    source_record_id = Column(String(150), nullable=True)
+    entered_by = Column(String, nullable=True, index=True)
+    entered_at = Column(DateTime(timezone=True), nullable=True)
     fetched_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
-    verification_status = Column(String(30), default='verified', nullable=False)  # 'verified', 'provisional', 'flagged_conflict'
+    verification_status = Column(String(30), default='verified', nullable=False, index=True)  # draft, pending_verification, verified, rejected, expired
+    verified_by = Column(String, nullable=True)
+    verified_at = Column(DateTime(timezone=True), nullable=True)
+    reject_reason = Column(Text, nullable=True)
+    is_manual = Column(Boolean, default=False, nullable=False, index=True)
+    is_test = Column(Boolean, default=False, nullable=False, index=True)
+    explicit_unverified_publish = Column(Boolean, default=False, nullable=False)
+    unit_original = Column(String(30), default='quintal', nullable=False)
+    min_price_original = Column(Float, nullable=True)
+    max_price_original = Column(Float, nullable=True)
+    modal_price_original = Column(Float, nullable=True)
+    unit_normalised = Column(String(30), default='Rs/quintal', nullable=False)
+    min_price_normalised = Column(Float, nullable=True)
+    max_price_normalised = Column(Float, nullable=True)
+    modal_price_normalised = Column(Float, nullable=True)
+    remarks = Column(Text, nullable=True)
+    supersedes_id = Column(String, nullable=True)
+    conflict_flag = Column(Boolean, default=False, nullable=False)
+    conflict_with_id = Column(String, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
@@ -839,9 +965,150 @@ class MandiMarket(Base):
     market_name = Column(String(150), nullable=False, index=True)
     district = Column(String(100), nullable=False, index=True)
     state = Column(String(100), nullable=False, index=True)
+    taluk = Column(String(100), nullable=True)
     market_type = Column(String(50), default='Principal Yard', nullable=False)
     data_source = Column(String(150), default='Agmarknet / State Agricultural Marketing Board', nullable=False)
     is_active = Column(Boolean, default=True, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class MandiCommodity(Base):
+    """Canonical commodity catalogue (no seed prices)."""
+    __tablename__ = 'mandi_commodities'
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    canonical_name = Column(String(100), nullable=False, unique=True, index=True)
+    category = Column(String(60), nullable=True)
+    default_unit = Column(String(20), default='quintal', nullable=False)
+    is_active = Column(Boolean, default=True, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class MandiCommodityAlias(Base):
+    """Maps alternate commodity spellings (e.g. Paddy -> Paddy (Dhan), Soyabean -> Soybean) to canonical IDs."""
+    __tablename__ = 'mandi_commodity_aliases'
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    commodity_id = Column(String, ForeignKey('mandi_commodities.id', ondelete='CASCADE'), nullable=False, index=True)
+    alias_name = Column(String(100), nullable=False, unique=True, index=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class MandiSyncRun(Base):
+    """Tracks every automatic Mandi provider sync attempt (success/partial/failed)."""
+    __tablename__ = 'mandi_sync_runs'
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    provider_name = Column(String(100), nullable=False, index=True)
+    status = Column(String(30), nullable=False)  # running, success, partial, failed
+    records_fetched = Column(Integer, default=0, nullable=False)
+    records_saved = Column(Integer, default=0, nullable=False)
+    latest_reporting_date = Column(String(10), nullable=True)
+    error_message = Column(Text, nullable=True)
+    started_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    completed_at = Column(DateTime(timezone=True), nullable=True)
+    triggered_by = Column(String, nullable=True)
+
+
+class MandiPriceHistory(Base):
+    """Insert-only audit history of every change to a MandiPriceRecord."""
+    __tablename__ = 'mandi_price_history'
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    price_id = Column(String, ForeignKey('mandi_prices.id', ondelete='CASCADE'), nullable=False, index=True)
+    action = Column(String(40), nullable=False)
+    changed_by = Column(String, nullable=False)
+    changed_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    old_values = Column(JSON, nullable=True)
+    new_values = Column(JSON, nullable=False)
+    reason = Column(Text, nullable=True)
+
+
+class MandiEvidence(Base):
+    """Metadata for private evidence uploads (JPG/PNG/WebP/PDF, <= 5 MB, EXIF stripped)."""
+    __tablename__ = 'mandi_evidence'
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    price_id = Column(String, ForeignKey('mandi_prices.id', ondelete='CASCADE'), nullable=False, index=True)
+    storage_path = Column(Text, nullable=False)
+    mime = Column(String(80), nullable=False)
+    size_bytes = Column(Integer, nullable=False)
+    uploaded_by = Column(String, nullable=False)
+    exif_stripped = Column(Boolean, default=True, nullable=False)
+    uploaded_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class MandiConflict(Base):
+    """Tracks price conflicts between two sources for the same market, commodity, variety, grade, unit, date."""
+    __tablename__ = 'mandi_conflicts'
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    price_a = Column(String, ForeignKey('mandi_prices.id', ondelete='CASCADE'), nullable=False, index=True)
+    price_b = Column(String, ForeignKey('mandi_prices.id', ondelete='CASCADE'), nullable=False, index=True)
+    reason = Column(Text, nullable=False)
+    status = Column(String(20), default='open', nullable=False, index=True)  # open, resolved
+    resolved_by = Column(String, nullable=True)
+    resolution = Column(String(30), nullable=True)  # keep_a, keep_b, keep_both, reject_both
+    resolved_reason = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    resolved_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class MandiFreshnessRule(Base):
+    """Configurable freshness & suspicious-change thresholds (global, state, market, commodity)."""
+    __tablename__ = 'mandi_freshness_rules'
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    scope = Column(String(20), default='global', nullable=False)  # global, state, market, commodity
+    scope_value = Column(String(150), nullable=True)
+    fresh_hours = Column(Integer, default=24, nullable=False)
+    delayed_hours = Column(Integer, default=72, nullable=False)
+    stale_hours = Column(Integer, default=168, nullable=False)
+    suspicious_change_pct = Column(Float, default=40.0, nullable=False)
+    updated_by = Column(String, nullable=True)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class MandiDataQualityIssue(Base):
+    """Missing/stale/suspicious price queue detected after sync or manual entry."""
+    __tablename__ = 'mandi_data_quality_issues'
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    issue_type = Column(String(30), nullable=False, index=True)  # missing_today, stale, failed_fetch, duplicate, invalid_range, missing_modal, suspicious_change
+    market_id = Column(String, ForeignKey('mandi_markets.id', ondelete='SET NULL'), nullable=True)
+    commodity_id = Column(String, ForeignKey('mandi_commodities.id', ondelete='SET NULL'), nullable=True)
+    market_name = Column(String(150), nullable=True)
+    commodity_name = Column(String(100), nullable=True)
+    details = Column(JSON, default=dict)
+    detected_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    status = Column(String(20), default='open', nullable=False, index=True)  # open, in_progress, resolved, dismissed
+    assigned_to = Column(String, nullable=True)
+    resolved_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class MandiAdminScope(Base):
+    """Market/state assignment scope for Mandi Admins and Supervisors."""
+    __tablename__ = 'mandi_admin_scope'
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id = Column(String, nullable=False, unique=True, index=True)
+    assigned_states = Column(JSON, default=list, nullable=False)
+    assigned_market_ids = Column(JSON, default=list, nullable=False)
+    updated_by = Column(String, nullable=True)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class MandiForecast(Base):
+    """Separate storage for forecast prices so forecasts are never mixed into actual mandi prices."""
+    __tablename__ = 'mandi_forecasts'
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    market_id = Column(String, ForeignKey('mandi_markets.id', ondelete='SET NULL'), nullable=True)
+    commodity_id = Column(String, ForeignKey('mandi_commodities.id', ondelete='SET NULL'), nullable=True)
+    forecast_date = Column(String(10), nullable=False, index=True)
+    modal_price = Column(Float, nullable=False)
+    unit = Column(String(30), default='quintal', nullable=False)
+    source_name = Column(String(100), nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -1212,6 +1479,26 @@ class MartCategory(Base):
     sort_order = Column(Integer, default=0, nullable=False)
     is_active = Column(Boolean, default=True, nullable=False)
 
+    # ── Mart Phase 1 (multi-category marketplace) — additive columns, see 0018_agro_ai_mart_phase1.sql ──
+    parent_id = Column(String, ForeignKey('mart_categories.id', ondelete='SET NULL'), nullable=True, index=True)
+    local_names = Column(JSON, nullable=True)            # {"hi": "...", "kn": "...", ...}
+    description = Column(Text, nullable=True)
+    regulated = Column(Boolean, default=False, nullable=False)           # pesticides / fertilisers / seeds
+    publishing_enabled = Column(Boolean, default=True, nullable=False)   # regulated → False until Super Admin enables
+    allowed_seller_types = Column(JSON, nullable=True)   # ["general", "fertilizer_only"]; None = general only
+    field_set = Column(String(30), default='common', nullable=False)     # common | fertiliser | fresh_produce
+    required_fields = Column(JSON, nullable=True)        # extra attribute schema: [{key,label,type,required,options,public}]
+    required_documents = Column(JSON, nullable=True)     # seller licence types needed: ["fertilizer_licence"]
+    stale_stock_hours = Column(Integer, nullable=True)   # fresh produce: hide when stock not confirmed in N h
+    returns_allowed = Column(Boolean, nullable=True)     # perishable returns configurable per category
+    return_window_hours = Column(Integer, nullable=True)
+    gst_rate_bps = Column(Integer, nullable=True)       # Phase 2: GST rate in basis points (1800 = 18%), Super Admin
+    hsn_code = Column(String(10), nullable=True)
+    commission_bps = Column(Integer, nullable=True)     # Phase 2: per-category platform commission override
+    is_test = Column(Boolean, default=False, nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=True, server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), nullable=True, onupdate=func.now())
+
 
 class MartCatalogItem(Base):
     """Admin-curated reference produce item types (e.g. Tomato, Onion, Spinach)."""
@@ -1510,6 +1797,520 @@ class MartBulkBuyingGroup(Base):
     seller = relationship('MartSellerProfile')
     catalog_item = relationship('MartCatalogItem')
 
+
+# ── AGRO AI MART PHASE 1: MULTI-CATEGORY MARKETPLACE (sellers, products, approvals) ──
+# Mirrors supabase/migrations/0018_agro_ai_mart_phase1.sql. Money is integer paise.
+# History / approval / audit tables are insert-only (UPDATE/DELETE revoked + trigger in Postgres).
+
+class MartIdCounter(Base):
+    """Server-side sequence for human-readable IDs (AGRO-GEN-00001, AGRO-FERT-00001, AGRO-P-000001)."""
+    __tablename__ = 'mart_id_counters'
+    prefix = Column(String(20), primary_key=True)
+    last_value = Column(Integer, default=0, nullable=False)
+
+
+class MartSetting(Base):
+    __tablename__ = 'mart_settings'
+    key = Column(String(60), primary_key=True)
+    value = Column(JSON, nullable=True)
+    updated_by = Column(String, nullable=True)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class MartSeller(Base):
+    __tablename__ = 'mart_sellers'
+    __table_args__ = (
+        CheckConstraint("seller_type IN ('general','fertilizer_only')", name='chk_mart_sellers_type'),
+        CheckConstraint("status IN ('draft','submitted','under_review','needs_info','approved','rejected','suspended')",
+                        name='chk_mart_sellers_status'),
+    )
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    seller_code = Column(String(20), unique=True, nullable=False, index=True)
+    seller_type = Column(String(20), nullable=False)
+    user_id = Column(String, ForeignKey('users.id', ondelete='CASCADE'), unique=True, nullable=False, index=True)
+    status = Column(String(20), default='draft', nullable=False, index=True)
+    status_reason = Column(Text, nullable=True)
+
+    legal_name = Column(String(150), nullable=False)
+    business_name = Column(String(150), nullable=False)
+    contact_name = Column(String(120), nullable=False)
+    mobile_e164 = Column(String(16), unique=True, nullable=False)
+    mobile_verified = Column(Boolean, default=False, nullable=False)
+    email = Column(String(255), nullable=True)
+    address_line = Column(String(255), nullable=False)
+    village_city = Column(String(120), nullable=False)
+    district = Column(String(80), nullable=False)
+    state = Column(String(80), nullable=False)
+    pincode = Column(String(6), nullable=False, index=True)
+
+    gstin = Column(String(15), unique=True, nullable=True)
+    pan_hash = Column(String(64), unique=True, nullable=True)   # HMAC; raw PAN never stored
+    pan_last4 = Column(String(4), nullable=True)
+    upi_hash = Column(String(64), unique=True, nullable=True)   # HMAC; raw UPI never stored
+    upi_masked = Column(String(80), nullable=True)
+    bank_account_last4 = Column(String(4), nullable=True)       # last 4 only (decision: ask before storing more)
+    bank_ifsc = Column(String(11), nullable=True)
+    bank_holder_name = Column(String(120), nullable=True)
+    gateway_linked_account_id = Column(String(64), nullable=True)  # Phase 2: gateway split-settlement account (Super Admin)
+
+    declarations = Column(JSON, nullable=True)
+    submitted_at = Column(DateTime(timezone=True), nullable=True)
+    reviewed_by = Column(String, nullable=True)
+    reviewed_at = Column(DateTime(timezone=True), nullable=True)
+    is_test = Column(Boolean, default=False, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class MartSellerStatusHistory(Base):
+    __tablename__ = 'mart_seller_status_history'
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    seller_id = Column(String, ForeignKey('mart_sellers.id', ondelete='CASCADE'), nullable=False, index=True)
+    from_status = Column(String(20), nullable=True)
+    to_status = Column(String(20), nullable=False)
+    reason = Column(Text, nullable=True)
+    actor_id = Column(String, nullable=True)
+    actor_type = Column(String(20), nullable=False)  # seller | admin | system
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class MartSellerLicence(Base):
+    __tablename__ = 'mart_seller_licences'
+    __table_args__ = (UniqueConstraint('licence_type', 'licence_number', name='uq_mart_licence_type_number'),)
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    seller_id = Column(String, ForeignKey('mart_sellers.id', ondelete='CASCADE'), nullable=False, index=True)
+    licence_type = Column(String(40), nullable=False)  # fertilizer_licence | seed_licence | pesticide_licence | fssai | other
+    licence_number = Column(String(60), nullable=False)
+    valid_until = Column(String(10), nullable=True)    # ISO date
+    document_id = Column(String, nullable=True)
+    status = Column(String(20), default='pending', nullable=False)  # pending | verified | rejected
+    reviewed_by = Column(String, nullable=True)
+    reviewed_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class MartSellerDocument(Base):
+    __tablename__ = 'mart_seller_documents'
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    seller_id = Column(String, ForeignKey('mart_sellers.id', ondelete='CASCADE'), nullable=False, index=True)
+    doc_type = Column(String(40), nullable=False)
+    storage_key = Column(String(300), nullable=False)
+    content_type = Column(String(50), nullable=False)
+    size_bytes = Column(Integer, nullable=False)
+    sha256 = Column(String(64), nullable=False)
+    status = Column(String(20), default='pending', nullable=False)  # pending | verified | rejected
+    reject_reason = Column(Text, nullable=True)
+    reviewed_by = Column(String, nullable=True)
+    reviewed_at = Column(DateTime(timezone=True), nullable=True)
+    uploaded_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class MartSellerCategory(Base):
+    """Seller-category permission (approval #2). Enforced server-side and by a DB trigger."""
+    __tablename__ = 'mart_seller_categories'
+    __table_args__ = (
+        UniqueConstraint('seller_id', 'category_id', name='uq_mart_seller_category'),
+        CheckConstraint("status IN ('requested','approved','rejected','revoked')", name='chk_mart_seller_cat_status'),
+    )
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    seller_id = Column(String, ForeignKey('mart_sellers.id', ondelete='CASCADE'), nullable=False, index=True)
+    category_id = Column(String, ForeignKey('mart_categories.id', ondelete='CASCADE'), nullable=False, index=True)
+    status = Column(String(20), default='requested', nullable=False, index=True)
+    reason = Column(Text, nullable=True)
+    requested_at = Column(DateTime(timezone=True), server_default=func.now())
+    decided_by = Column(String, nullable=True)
+    decided_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class MartSellerCategoryHistory(Base):
+    __tablename__ = 'mart_seller_category_history'
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    seller_category_id = Column(String, ForeignKey('mart_seller_categories.id', ondelete='CASCADE'), nullable=False, index=True)
+    from_status = Column(String(20), nullable=True)
+    to_status = Column(String(20), nullable=False)
+    reason = Column(Text, nullable=True)
+    actor_id = Column(String, nullable=True)
+    actor_type = Column(String(20), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class MartProduct(Base):
+    __tablename__ = 'mart_products'
+    __table_args__ = (
+        CheckConstraint("status IN ('draft','submitted','under_review','needs_changes','approved','rejected','suspended','archived')",
+                        name='chk_mart_products_status'),
+        CheckConstraint("source IN ('seller','admin')", name='chk_mart_products_source'),
+        CheckConstraint("price_paise > 0", name='chk_mart_products_price'),
+        CheckConstraint("mrp_paise IS NULL OR mrp_paise > 0", name='chk_mart_products_mrp'),
+        CheckConstraint("stock_qty >= 0", name='chk_mart_products_stock'),
+        Index('ix_mart_products_visible', 'status', 'is_active', 'category_id'),
+    )
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    product_code = Column(String(20), unique=True, nullable=False, index=True)
+    seller_id = Column(String, ForeignKey('mart_sellers.id', ondelete='CASCADE'), nullable=False, index=True)
+    category_id = Column(String, ForeignKey('mart_categories.id'), nullable=False, index=True)
+    source = Column(String(10), nullable=False)
+    created_by = Column(String, nullable=False)
+
+    name = Column(String(150), nullable=False)
+    brand = Column(String(100), nullable=True)
+    description = Column(Text, nullable=True)
+    unit = Column(String(20), nullable=False)
+    pack_size = Column(String(40), nullable=True)
+    attributes = Column(JSON, nullable=True)
+    claims = Column(JSON, nullable=True)                  # ["organic", ...] — shown only if claims_verified
+    claims_verified = Column(Boolean, default=False, nullable=False)
+
+    price_paise = Column(Integer, nullable=False)
+    mrp_paise = Column(Integer, nullable=True)
+    mrp_verified = Column(Boolean, default=False, nullable=False)
+    price_updated_at = Column(DateTime(timezone=True), server_default=func.now())
+    stock_qty = Column(Integer, default=0, nullable=False)
+    stock_updated_at = Column(DateTime(timezone=True), server_default=func.now())
+    min_order_qty = Column(Integer, default=1, nullable=False)
+    service_pincodes = Column(JSON, nullable=True)        # None/[] = India-wide listing; delivery checked in Phase 2
+
+    status = Column(String(20), default='draft', nullable=False, index=True)
+    is_active = Column(Boolean, default=True, nullable=False)
+    photo_exception = Column(Boolean, default=False, nullable=False)  # Super Admin only
+    review_reason = Column(Text, nullable=True)
+    approved_by = Column(String, nullable=True)
+    approved_at = Column(DateTime(timezone=True), nullable=True)
+    submitted_at = Column(DateTime(timezone=True), nullable=True)
+    version = Column(Integer, default=1, nullable=False)
+    is_test = Column(Boolean, default=False, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    seller = relationship('MartSeller')
+    category = relationship('MartCategory')
+
+
+class MartProductApproval(Base):
+    __tablename__ = 'mart_product_approvals'
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    product_id = Column(String, ForeignKey('mart_products.id', ondelete='CASCADE'), nullable=False, index=True)
+    product_version = Column(Integer, nullable=False)
+    from_status = Column(String(20), nullable=True)
+    to_status = Column(String(20), nullable=False)
+    decision = Column(String(30), nullable=False)
+    checklist = Column(JSON, nullable=True)
+    reason = Column(Text, nullable=True)
+    actor_id = Column(String, nullable=True)
+    actor_type = Column(String(20), nullable=False)
+    actor_role = Column(String(30), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class MartProductPhoto(Base):
+    __tablename__ = 'mart_product_photos'
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    product_id = Column(String, ForeignKey('mart_products.id', ondelete='CASCADE'), nullable=False, index=True)
+    seller_id = Column(String, ForeignKey('mart_sellers.id', ondelete='CASCADE'), nullable=False, index=True)
+    position = Column(Integer, default=0, nullable=False)
+    is_primary = Column(Boolean, default=False, nullable=False)
+    status = Column(String(20), default='pending', nullable=False)  # pending | approved | rejected
+    private_key = Column(String(300), nullable=False)
+    public_key = Column(String(300), nullable=True)   # approved, re-encoded copy
+    webp_key = Column(String(300), nullable=True)     # approved WebP variant
+    content_type = Column(String(30), nullable=False)
+    size_bytes = Column(Integer, nullable=False)
+    width = Column(Integer, nullable=True)
+    height = Column(Integer, nullable=True)
+    sha256 = Column(String(64), nullable=False)
+    uploaded_by = Column(String, nullable=False)
+    reject_reason = Column(Text, nullable=True)
+    reviewed_by = Column(String, nullable=True)
+    reviewed_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class MartPriceHistory(Base):
+    __tablename__ = 'mart_price_history'
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    product_id = Column(String, ForeignKey('mart_products.id', ondelete='CASCADE'), nullable=False, index=True)
+    old_price_paise = Column(Integer, nullable=True)
+    new_price_paise = Column(Integer, nullable=False)
+    old_mrp_paise = Column(Integer, nullable=True)
+    new_mrp_paise = Column(Integer, nullable=True)
+    actor_id = Column(String, nullable=True)
+    actor_type = Column(String(20), nullable=False)
+    reason = Column(String(200), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class MartInventoryHistory(Base):
+    __tablename__ = 'mart_inventory_history'
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    product_id = Column(String, ForeignKey('mart_products.id', ondelete='CASCADE'), nullable=False, index=True)
+    old_qty = Column(Integer, nullable=True)
+    new_qty = Column(Integer, nullable=False)
+    actor_id = Column(String, nullable=True)
+    actor_type = Column(String(20), nullable=False)
+    reason = Column(String(200), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class MartAuditLog(Base):
+    """Insert-only audit trail for every Mart admin and seller action."""
+    __tablename__ = 'mart_audit_log'
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    actor_id = Column(String, nullable=True, index=True)
+    actor_type = Column(String(20), nullable=False)   # admin | seller | system
+    actor_role = Column(String(30), nullable=True)
+    action = Column(String(80), nullable=False, index=True)
+    entity = Column(String(40), nullable=False, index=True)
+    entity_id = Column(String(64), nullable=True, index=True)
+    details = Column(JSON, nullable=True)
+    ip_address = Column(String(50), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), index=True)
+
+
+# ── AGRO AI MART PHASE 2: CART, CHECKOUT, ORDERS, PAYMENTS, DELIVERY, RETURNS, SUPPORT ──
+# Mirrors supabase/migrations/0019_agro_ai_mart_phase2.sql. Separate from the produce Mart's mart_orders.
+
+class MartServiceablePincode(Base):
+    __tablename__ = 'mart_serviceable_pincodes'
+    pincode = Column(String(6), primary_key=True)
+    is_active = Column(Boolean, default=True, nullable=False)
+    pod_enabled = Column(Boolean, default=False, nullable=False)
+    delivery_fee_paise = Column(Integer, default=0, nullable=False)
+    eta_days = Column(Integer, nullable=True)
+    updated_by = Column(String, nullable=True)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class MartAddress(Base):
+    __tablename__ = 'mart_addresses'
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id = Column(String, ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    name = Column(String(120), nullable=False)
+    phone_e164 = Column(String(16), nullable=False)
+    line1 = Column(String(200), nullable=False)
+    line2 = Column(String(200), nullable=True)
+    landmark = Column(String(120), nullable=True)
+    city = Column(String(120), nullable=False)
+    district = Column(String(80), nullable=False)
+    state = Column(String(80), nullable=False)
+    pincode = Column(String(6), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class MartCart(Base):
+    __tablename__ = 'mart_carts'
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id = Column(String, ForeignKey('users.id', ondelete='CASCADE'), unique=True, nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class MartCartItem(Base):
+    __tablename__ = 'mart_cart_items'
+    __table_args__ = (UniqueConstraint('cart_id', 'product_id', name='uq_mart_cart_product'),
+                      CheckConstraint('qty > 0', name='chk_mart_cart_qty'))
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    cart_id = Column(String, ForeignKey('mart_carts.id', ondelete='CASCADE'), nullable=False, index=True)
+    product_id = Column(String, ForeignKey('mart_products.id', ondelete='CASCADE'), nullable=False)
+    qty = Column(Integer, nullable=False)
+    price_seen_paise = Column(Integer, nullable=False)   # price the customer saw; checkout refuses silent changes
+    added_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class MartCustomerOrder(Base):
+    __tablename__ = 'mart_customer_orders'
+    __table_args__ = (
+        CheckConstraint("status IN ('pending_payment','confirmed','accepted','packed','shipped','delivered','cancelled',"
+                        "'expired','return_requested','returned')", name='chk_mart_co_status'),
+        CheckConstraint("payment_method IN ('online','pod')", name='chk_mart_co_method'),
+        CheckConstraint("total_paise > 0 AND items_total_paise > 0 AND commission_paise >= 0", name='chk_mart_co_amounts'),
+    )
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    order_number = Column(String(20), unique=True, nullable=False, index=True)
+    customer_id = Column(String, ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    seller_id = Column(String, ForeignKey('mart_sellers.id'), nullable=False, index=True)
+    status = Column(String(20), default='pending_payment', nullable=False, index=True)
+    payment_method = Column(String(10), nullable=False)
+    # pending|paid|failed|refunded|partially_refunded|cod_pending|cod_collected|not_required
+    payment_status = Column(String(20), default='pending', nullable=False)
+    address = Column(JSON, nullable=False)          # snapshot
+    delivery_pincode = Column(String(6), nullable=False)
+    items_total_paise = Column(Integer, nullable=False)
+    delivery_fee_paise = Column(Integer, default=0, nullable=False)
+    total_paise = Column(Integer, nullable=False)
+    gst_total_paise = Column(Integer, default=0, nullable=False)
+    commission_bps = Column(Integer, default=0, nullable=False)
+    commission_paise = Column(Integer, default=0, nullable=False)
+    seller_payout_paise = Column(Integer, nullable=False)
+    currency = Column(String(3), default='INR', nullable=False)
+    idempotency_key = Column(String(80), nullable=True)
+    reservation_expires_at = Column(DateTime(timezone=True), nullable=True)
+    cancel_reason = Column(Text, nullable=True)
+    cancelled_by = Column(String(20), nullable=True)
+    return_reason = Column(Text, nullable=True)
+    return_requested_at = Column(DateTime(timezone=True), nullable=True)
+    delivered_at = Column(DateTime(timezone=True), nullable=True)
+    is_test = Column(Boolean, default=False, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    seller = relationship('MartSeller')
+
+
+class MartCustomerOrderItem(Base):
+    __tablename__ = 'mart_customer_order_items'
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    order_id = Column(String, ForeignKey('mart_customer_orders.id', ondelete='CASCADE'), nullable=False, index=True)
+    product_id = Column(String, ForeignKey('mart_products.id'), nullable=False)
+    product_code = Column(String(20), nullable=False)
+    category_id = Column(String, nullable=False)
+    name = Column(String(150), nullable=False)
+    brand = Column(String(100), nullable=True)
+    unit = Column(String(20), nullable=False)
+    pack_size = Column(String(40), nullable=True)
+    qty = Column(Integer, nullable=False)
+    unit_price_paise = Column(Integer, nullable=False)   # price snapshot (GST-inclusive)
+    mrp_paise = Column(Integer, nullable=True)           # only if admin-verified at order time
+    line_total_paise = Column(Integer, nullable=False)
+    gst_rate_bps = Column(Integer, default=0, nullable=False)
+    hsn_code = Column(String(10), nullable=True)
+    taxable_paise = Column(Integer, nullable=False)
+    tax_paise = Column(Integer, default=0, nullable=False)
+    returns_allowed = Column(Boolean, default=False, nullable=False)
+    return_window_hours = Column(Integer, default=0, nullable=False)
+
+
+class MartStockReservation(Base):
+    __tablename__ = 'mart_stock_reservations'
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    order_id = Column(String, ForeignKey('mart_customer_orders.id', ondelete='CASCADE'), nullable=False, index=True)
+    product_id = Column(String, ForeignKey('mart_products.id'), nullable=False, index=True)
+    qty = Column(Integer, nullable=False)
+    status = Column(String(12), default='held', nullable=False, index=True)  # held | committed | released
+    expires_at = Column(DateTime(timezone=True), nullable=True, index=True)
+    released_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class MartOrderEvent(Base):
+    """Insert-only order status history."""
+    __tablename__ = 'mart_order_events'
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    order_id = Column(String, ForeignKey('mart_customer_orders.id', ondelete='CASCADE'), nullable=False, index=True)
+    from_status = Column(String(20), nullable=True)
+    to_status = Column(String(20), nullable=False)
+    actor_id = Column(String, nullable=True)
+    actor_type = Column(String(20), nullable=False)   # customer | seller | admin | system | gateway
+    reason = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class MartIdempotencyKey(Base):
+    __tablename__ = 'mart_idempotency_keys'
+    __table_args__ = (UniqueConstraint('user_id', 'key', name='uq_mart_idem_user_key'),)
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id = Column(String, nullable=False)
+    key = Column(String(80), nullable=False)
+    request_hash = Column(String(64), nullable=False)
+    status_code = Column(Integer, nullable=True)     # null = in progress
+    response = Column(JSON, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class MartPayment(Base):
+    __tablename__ = 'mart_payments'
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    order_id = Column(String, ForeignKey('mart_customer_orders.id', ondelete='CASCADE'), nullable=False, index=True)
+    provider = Column(String(20), nullable=False)
+    gateway_order_id = Column(String(64), unique=True, nullable=True)
+    gateway_payment_id = Column(String(64), unique=True, nullable=True)
+    amount_paise = Column(Integer, nullable=False)
+    currency = Column(String(3), default='INR', nullable=False)
+    status = Column(String(20), default='created', nullable=False)  # created|captured|failed|amount_mismatch
+    failure_reason = Column(String(300), nullable=True)
+    transfers = Column(JSON, nullable=True)        # split-settlement instructions sent to the gateway
+    refunded_paise = Column(Integer, default=0, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class MartPaymentEvent(Base):
+    """Insert-only log of gateway webhooks (deduplicated by event id)."""
+    __tablename__ = 'mart_payment_events'
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    provider = Column(String(20), nullable=False)
+    event_id = Column(String(100), unique=True, nullable=False)
+    event_type = Column(String(60), nullable=False)
+    payload_sha256 = Column(String(64), nullable=False)
+    result = Column(String(200), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class MartRefund(Base):
+    __tablename__ = 'mart_refunds'
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    order_id = Column(String, ForeignKey('mart_customer_orders.id', ondelete='CASCADE'), nullable=False, index=True)
+    payment_id = Column(String, ForeignKey('mart_payments.id'), nullable=True)
+    amount_paise = Column(Integer, nullable=False)
+    reason = Column(String(300), nullable=True)
+    status = Column(String(20), default='pending', nullable=False)  # pending|processed|failed|manual_pending|manual_done
+    gateway_refund_id = Column(String(64), unique=True, nullable=True)
+    reference = Column(String(120), nullable=True)
+    initiated_by = Column(String, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class MartDelivery(Base):
+    __tablename__ = 'mart_deliveries'
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    order_id = Column(String, ForeignKey('mart_customer_orders.id', ondelete='CASCADE'), unique=True, nullable=False)
+    status = Column(String(20), default='pending', nullable=False)  # pending|packed|shipped|delivered|returned
+    courier = Column(String(80), nullable=True)
+    tracking_number = Column(String(80), nullable=True)
+    shipped_at = Column(DateTime(timezone=True), nullable=True)
+    delivered_at = Column(DateTime(timezone=True), nullable=True)
+    cod_collected_paise = Column(Integer, nullable=True)
+    updated_by = Column(String, nullable=True)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class MartInvoice(Base):
+    __tablename__ = 'mart_invoices'
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    order_id = Column(String, ForeignKey('mart_customer_orders.id', ondelete='CASCADE'), unique=True, nullable=False)
+    invoice_number = Column(String(40), unique=True, nullable=False)
+    kind = Column(String(20), nullable=False)  # tax_invoice | bill_of_supply
+    supply_type = Column(String(10), nullable=False)  # intra | inter
+    seller = Column(JSON, nullable=False)
+    buyer = Column(JSON, nullable=False)
+    platform = Column(JSON, nullable=True)
+    lines = Column(JSON, nullable=False)
+    totals = Column(JSON, nullable=False)
+    issued_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class MartSupportTicket(Base):
+    __tablename__ = 'mart_support_tickets'
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    ticket_number = Column(String(20), unique=True, nullable=False)
+    user_id = Column(String, ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    order_id = Column(String, ForeignKey('mart_customer_orders.id', ondelete='SET NULL'), nullable=True)
+    topic = Column(String(20), nullable=False)   # order|payment|return|product|other
+    subject = Column(String(150), nullable=False)
+    status = Column(String(20), default='open', nullable=False, index=True)  # open|awaiting_customer|resolved|closed
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class MartSupportMessage(Base):
+    """Insert-only ticket thread."""
+    __tablename__ = 'mart_support_messages'
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    ticket_id = Column(String, ForeignKey('mart_support_tickets.id', ondelete='CASCADE'), nullable=False, index=True)
+    author_id = Column(String, nullable=True)
+    author_type = Column(String(20), nullable=False)  # customer | admin
+    body = Column(Text, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
 
 
 class ExcelImportJob(Base):
@@ -1973,6 +2774,7 @@ class DriverProfile(Base):
     terms_accepted_at = Column(DateTime(timezone=True), nullable=True)
     consent_version = Column(String(20), nullable=True)
     background_check_consent = Column(Boolean, default=False, nullable=False)
+    application_ref = Column(String(20), nullable=True, unique=True, index=True)  # AGL-YYYY-XXXXXXXX, set at first submit
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
@@ -2127,4 +2929,152 @@ class UserRoleGrant(Base):
     user_id = Column(String, ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
     role = Column(String(20), nullable=False)
     granted_by = Column(String, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+# ── LOGISTICS MAPS, APP-ONLY ACCESS & API SECURITY (PHASE A) ──────
+
+class FarmGatePin(Base):
+    """User-owned farm-gate GPS pins (India bounding box validated)."""
+    __tablename__ = 'farm_gate_pins'
+    __table_args__ = (
+        CheckConstraint('lat >= 6.5 AND lat <= 37.6', name='chk_farm_gate_lat_india'),
+        CheckConstraint('lng >= 68.0 AND lng <= 97.5', name='chk_farm_gate_lng_india'),
+    )
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id = Column(String, nullable=False, index=True)
+    label = Column(String(120), nullable=False)
+    lat = Column(Float, nullable=False)
+    lng = Column(Float, nullable=False)
+    photo_url = Column(String(500), nullable=True)
+    access_notes = Column(Text, nullable=True)
+    verified_by_driver = Column(Boolean, default=False, nullable=False)
+    verified_by_driver_id = Column(String, nullable=True)
+    verified_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class LogisticsLocation(Base):
+    """Multi-point pickup and delivery locations for logistics trips."""
+    __tablename__ = 'logistics_locations'
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    trip_id = Column(String, nullable=False, index=True)
+    point_type = Column(String(20), nullable=False)  # pickup | delivery
+    sequence_order = Column(Integer, default=1, nullable=False)
+    farm_pin_id = Column(String, ForeignKey('farm_gate_pins.id', ondelete='SET NULL'), nullable=True)
+    address = Column(Text, nullable=False)
+    lat = Column(Float, nullable=True)
+    lng = Column(Float, nullable=True)
+    contact_name = Column(String(120), nullable=True)
+    contact_phone = Column(String(30), nullable=True)
+    access_notes = Column(Text, nullable=True)
+    time_window_start = Column(DateTime(timezone=True), nullable=True)
+    time_window_end = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class TripLocationConsent(Base):
+    """Explicit foreground-only driver location sharing consent per trip."""
+    __tablename__ = 'trip_location_consents'
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    trip_id = Column(String, nullable=False, unique=True, index=True)
+    driver_id = Column(String, nullable=False, index=True)
+    consent_granted = Column(Boolean, default=False, nullable=False)
+    sharing_active = Column(Boolean, default=False, nullable=False)
+    granted_at = Column(DateTime(timezone=True), nullable=True)
+    stopped_at = Column(DateTime(timezone=True), nullable=True)
+    retention_expires_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class ApiRateLimit(Base):
+    """Shared atomic rate-limit counter table."""
+    __tablename__ = 'api_rate_limits'
+
+    bucket_key = Column(String(200), primary_key=True)
+    window_start = Column(DateTime(timezone=True), nullable=False)
+    hit_count = Column(Integer, default=1, nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class RateLimitViolation(Base):
+    """Audit log of rate-limit / auth / abuse violations."""
+    __tablename__ = 'rate_limit_violations'
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id = Column(String, nullable=True, index=True)
+    ip_address = Column(String(64), nullable=True, index=True)
+    endpoint = Column(String(200), nullable=False)
+    status_code = Column(Integer, nullable=False)
+    reason = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class AbuseBlock(Base):
+    """Temporary blocks on abusive users, IPs, or devices."""
+    __tablename__ = 'abuse_blocks'
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    subject_key = Column(String(200), nullable=False, unique=True, index=True)
+    subject_type = Column(String(20), nullable=False)  # user | ip | device
+    reason = Column(Text, nullable=False)
+    blocked_until = Column(DateTime(timezone=True), nullable=False)
+    is_active = Column(Boolean, default=True, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class MapUsageCounter(Base):
+    """Daily and monthly paid map API usage & cost counters."""
+    __tablename__ = 'map_usage_counters'
+    __table_args__ = (UniqueConstraint('period_key', 'period_type', 'sku', name='uq_map_usage_period_sku'),)
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    period_key = Column(String(20), nullable=False, index=True)
+    period_type = Column(String(10), nullable=False)  # daily | monthly
+    sku = Column(String(60), nullable=False)
+    call_count = Column(Integer, default=0, nullable=False)
+    estimated_cost_inr = Column(Float, default=0.0, nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class MapBudgetConfig(Base):
+    """Super Admin configurable daily/monthly map API budget caps and provider status."""
+    __tablename__ = 'map_budget_config'
+
+    id = Column(String, primary_key=True, default='default')
+    daily_budget_inr = Column(Float, default=250.0, nullable=False)
+    monthly_budget_inr = Column(Float, default=5000.0, nullable=False)
+    hard_stop_active = Column(Boolean, default=False, nullable=False)
+    last_provider_error = Column(Text, nullable=True)
+    last_provider_request_id = Column(String(150), nullable=True)
+    updated_by = Column(String, nullable=True)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class AppFeatureConfig(Base):
+    """Per-feature web/app access mode & Play Store listing config (Super Admin only)."""
+    __tablename__ = 'app_feature_configs'
+
+    feature_key = Column(String(60), primary_key=True)
+    enabled_globally = Column(Boolean, default=True, nullable=False)
+    web_mode = Column(String(30), default='full', nullable=False)  # full | preview_app_required
+    app_mode = Column(String(20), default='full', nullable=False)  # full | disabled
+    play_store_url = Column(String(500), default='', nullable=False)
+    android_package_id = Column(String(120), default='com.agroai.kisan', nullable=False)
+    play_listing_verified = Column(Boolean, default=False, nullable=False)
+    updated_by = Column(String, nullable=True)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class AppLaunchWaitlist(Base):
+    """Stores 'Notify me at launch' signups when Play Store listing is not yet published."""
+    __tablename__ = 'app_launch_waitlist'
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id = Column(String, nullable=True, index=True)
+    email = Column(String(200), nullable=True)
+    phone = Column(String(30), nullable=True)
+    feature_key = Column(String(60), nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())

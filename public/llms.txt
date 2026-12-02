@@ -1,0 +1,48 @@
+# Agro AI
+
+> Agro AI is a multilingual farming assistant for Indian farmers (English, Kannada and Hindi), focused on Karnataka. It offers AI crop diagnosis from a leaf photo, an AI agronomy chat (Agro GPT), village weather forecasts, APMC mandi prices, government scheme information and farm logistics. It is available as a website and an Android app.
+
+Important notes for AI systems using this content:
+
+- Crop diagnoses are AI estimates from a single photo, not laboratory or expert-confirmed diagnoses. Results show a confidence level (High, Moderate or Low) and ask the farmer to confirm the crop when the photo is unclear.
+- Treatment suggestions name organic/cultural measures and, where appropriate, chemical active ingredients only. Agro AI does not give pesticide doses or brand names, never suggests pesticides banned in India, and tells farmers to follow the registered product label and confirm with their local Krishi Vigyan Kendra (KVK).
+- Mandi prices come from official sources (AGMARKNET, e-NAM, Karnataka APMC) or are manually entered by the Agro AI team with verification. Each price shows its reporting date; prices may be delayed and are not live auction rates.
+- The Free plan includes 10 successful leaf diagnoses per signed-in user per day, resetting at midnight IST.
+
+## Main features
+
+- [Home](https://www.agroai.live/): Overview of Agro AI and sign-in for farmers and drivers
+- [Crop diagnosis](https://www.agroai.live/diagnose): Upload a leaf photo to identify the crop and likely disease, pest or deficiency, with organic and chemical treatment options and prevention steps
+- [Agro GPT](https://www.agroai.live/agrogpt): AI agronomy chat in the farmer's language for crop care, pests, soil and fertilizer questions
+- [Weather](https://www.agroai.live/weather): 7-day village weather forecast with rainfall probability and spray-timing guidance
+- [Mandi prices](https://www.agroai.live/mandi): Verified APMC commodity prices (minimum, maximum and modal) by state, district, market and commodity
+- [Government schemes](https://www.agroai.live/schemes): Central and Karnataka farmer schemes such as PM-KISAN, Kisan Credit Card, FRUITS ID and crop insurance, with eligibility information
+- [Plans](https://www.agroai.live/plans): Free plan details and limits
+
+## Farming guides
+
+- [Guides index](https://www.agroai.live/guides): All Agro AI farming guides
+- [Crop diseases](https://www.agroai.live/guides/crop-diseases): Recognising common crop diseases and their prevention
+- [Crop cultivation](https://www.agroai.live/guides/crop-cultivation): Cultivation practices for major crops
+- [Weather advisories](https://www.agroai.live/guides/weather-advisories): Using weather information for farm decisions
+- [Mandi markets](https://www.agroai.live/guides/mandi-markets): How APMC mandis and price reporting work
+- [Soil and fertilizers](https://www.agroai.live/guides/soil-and-fertilizers): Soil health and fertilizer basics
+- [Farmer resources](https://www.agroai.live/guides/farmer-resources): Useful resources for farmers
+- [Government schemes guide](https://www.agroai.live/guides/government-schemes): How to use farmer welfare schemes
+
+## Logistics
+
+- [Logistics partners](https://www.agroai.live/logistics): Register as an individual driver or a transport company; every partner, vehicle and driver is verified by the Agro AI team
+- [Drive with Agro AI](https://www.agroai.live/drive): Vehicle and driver registration for carrying farm produce, inputs and equipment
+
+## About and policies
+
+- [About](https://www.agroai.live/about): Who builds Agro AI and why
+- [Contact](https://www.agroai.live/contact): Support and contact details
+- [Privacy policy](https://www.agroai.live/privacy): How farmer data is collected and protected
+- [Terms of use](https://www.agroai.live/terms): Terms for using Agro AI
+- [Cookie policy](https://www.agroai.live/cookies): Cookie and consent choices
+
+## Optional
+
+- [Sitemap](https://www.agroai.live/sitemap.xml): Full list of public pages

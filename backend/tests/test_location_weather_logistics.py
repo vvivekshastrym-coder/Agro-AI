@@ -26,6 +26,10 @@ from app.database.models import (
     VerificationStatus,
 )
 from app.routers import weather, logistics
+from app.services import map_provider
+from app.services.map_provider import MapResult
+from app.services.security_rate_limiter import ensure_phase_a_schema
+from app.database.models import AppFeatureConfig
 
 _KEY = ec.generate_private_key(ec.SECP256R1())
 
@@ -67,6 +71,39 @@ class _MockHttpResponse:
 
     def json(self):
         return self._payload
+
+
+class _FakeRouteProvider:
+    """Stands in for services.map_provider; routes(...) -> (distance_km, duration_min) or None."""
+    def __init__(self, routes):
+        self._routes = routes
+
+    def route(self, origin_lat, origin_lng, dest_lat, dest_lng, vehicle_type=None):
+        out = self._routes(origin_lat, origin_lng, dest_lat, dest_lng)
+        if out is None:
+            return MapResult(available=False, reason="Provider timeout", provider="google")
+        km, mins = out
+        return MapResult(available=True, provider="google", distance_km=km, duration_min=mins, polyline="mock_poly")
+
+
+def _use_route_provider(monkeypatch, routes):
+    monkeypatch.setattr(map_provider, "get_map_provider", lambda db=None: _FakeRouteProvider(routes))
+
+
+def _enable_app_logistics_booking():
+    """Logistics booking is app-only and globally off by default; turn it on for app clients."""
+    db = SessionLocal()
+    try:
+        ensure_phase_a_schema(db)
+        cfg = db.query(AppFeatureConfig).filter(AppFeatureConfig.feature_key == "logistics_booking").first()
+        cfg.enabled_globally = True
+        cfg.app_mode = "full"
+        db.commit()
+    finally:
+        db.close()
+
+
+APP_CLIENT = {"x-client-platform": "android"}
 
 
 # ============================================================================
@@ -651,17 +688,7 @@ def test_23_use_current_location_as_pickup_and_manual_destination(monkeypatch):
     route calculation uses GPS origin coordinates and searched destination coordinates,
     and labels customer tracking mode as one_time_origin_selection_only.
     """
-    class _OsrmMockClient:
-        def __init__(self, *a, **k): pass
-        async def __aenter__(self): return self
-        async def __aexit__(self, *a): return False
-        async def get(self, url):
-            return _MockHttpResponse(200, {
-                "code": "Ok",
-                "routes": [{"distance": 44800.0, "duration": 2940.0, "geometry": "mock_poly"}],
-            })
-
-    monkeypatch.setattr(logistics.httpx, "AsyncClient", _OsrmMockClient)
+    _use_route_provider(monkeypatch, lambda *a: (44.8, 49))
 
     res = client.post("/api/logistics/route", json={
         "pickup_address": "Hosahalli, Mandya, Karnataka",
@@ -686,17 +713,8 @@ def test_24_manually_search_both_origin_and_destination_without_gps(monkeypatch)
     Scenario 24: Manually search both origin and destination ->
     logistics route and vehicle search work without requiring device location permission.
     """
-    class _OsrmMockClient:
-        def __init__(self, *a, **k): pass
-        async def __aenter__(self): return self
-        async def __aexit__(self, *a): return False
-        async def get(self, url):
-            return _MockHttpResponse(200, {
-                "code": "Ok",
-                "routes": [{"distance": 68500.0, "duration": 4200.0, "geometry": "poly2"}],
-            })
-
-    monkeypatch.setattr(logistics.httpx, "AsyncClient", _OsrmMockClient)
+    _use_route_provider(monkeypatch, lambda *a: (68.5, 70))
+    _enable_app_logistics_booking()
 
     uid = str(uuid.uuid4())
     client.get("/api/auth/me", headers=auth(uid))
@@ -704,7 +722,7 @@ def test_24_manually_search_both_origin_and_destination_without_gps(monkeypatch)
     p_loc = client.get("/api/logistics/locations/search?q=Maddur").json()["results"][0]
     d_loc = client.get("/api/logistics/locations/search?q=Yeshwanthpur").json()["results"][0]
 
-    s_res = client.post("/api/logistics/search", headers=auth(uid), json={
+    s_res = client.post("/api/logistics/search", headers={**auth(uid), **APP_CLIENT}, json={
         "pickup_address": p_loc["display_name"],
         "pickup_lat": p_loc["lat"],
         "pickup_lon": p_loc["lon"],
@@ -750,9 +768,10 @@ def test_26_same_origin_and_destination_rejected_clearly():
     assert r_route.status_code == 400
     assert "same location" in r_route.json()["detail"].lower()
 
+    _enable_app_logistics_booking()
     uid = str(uuid.uuid4())
     client.get("/api/auth/me", headers=auth(uid))
-    r_search = client.post("/api/logistics/search", headers=auth(uid), json={
+    r_search = client.post("/api/logistics/search", headers={**auth(uid), **APP_CLIENT}, json={
         "pickup_address": "Mandya",
         "pickup_lat": 12.5223,
         "pickup_lon": 76.8975,
@@ -770,15 +789,7 @@ def test_27_routing_provider_failure_reports_error_without_fabricated_distance(m
     Scenario 27: Routing/distance provider failure ->
     clear error state (available=False, reason='routing_unavailable'), no fabricated distance or ETA.
     """
-    class _BrokenRoutingClient:
-        def __init__(self, *a, **k): pass
-        async def __aenter__(self): return self
-        async def __aexit__(self, *a): return False
-        async def get(self, url):
-            raise RuntimeError("Routing server down")
-
-    monkeypatch.setattr(logistics, "GOOGLE_MAPS_API_KEY", "")
-    monkeypatch.setattr(logistics.httpx, "AsyncClient", _BrokenRoutingClient)
+    _use_route_provider(monkeypatch, lambda *a: None)
 
     res = client.post("/api/logistics/route", json={
         "pickup_address": "Mandya",
@@ -802,16 +813,8 @@ def test_28_change_origin_after_route_calculation_recalculates_fresh_route(monke
     Scenario 28: Change origin after route calculation ->
     route recalculates; stale route data is not shown for the new origin.
     """
-    class _DistProportionalClient:
-        def __init__(self, *a, **k): pass
-        async def __aenter__(self): return self
-        async def __aexit__(self, *a): return False
-        async def get(self, url):
-            if "77.0439,12.5842" in url:  # Maddur
-                return _MockHttpResponse(200, {"code": "Ok", "routes": [{"distance": 62000.0, "duration": 3600.0}]})
-            return _MockHttpResponse(200, {"code": "Ok", "routes": [{"distance": 42000.0, "duration": 2500.0}]})
-
-    monkeypatch.setattr(logistics.httpx, "AsyncClient", _DistProportionalClient)
+    # Maddur origin (lon 77.0439) gets a longer route than Mandya.
+    _use_route_provider(monkeypatch, lambda olat, olng, dlat, dlng: (62.0, 60) if abs(olng - 77.0439) < 1e-6 else (42.0, 42))
 
     r1 = client.post("/api/logistics/route", json={
         "pickup_address": "Mandya", "pickup_lat": 12.5223, "pickup_lon": 76.8975,

@@ -13,6 +13,7 @@ import {
   Megaphone,
   FileSpreadsheet,
   ShoppingBag,
+  Store,
   Bot,
   BookOpen,
   Activity,
@@ -22,7 +23,8 @@ import {
   Plane,
   Mail,
   PackageCheck,
-  Truck
+  Truck,
+  TrendingUp
 } from 'lucide-react';
 
 interface NavItem {
@@ -48,12 +50,15 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'inputs_catalog', moduleKey: 'overview', label: 'Inputs Data', icon: <PackageCheck size={18} />, roles: ['super_admin'] },
   { id: 'knowledge', moduleKey: 'overview', label: 'Knowledge Library', icon: <BookOpen size={18} />, roles: ['super_admin', 'admin', 'content_manager', 'analyst'] },
   { id: 'datasets_intelligence', moduleKey: 'overview', label: 'Datasets & AI Verify', icon: <Database size={18} />, roles: ['super_admin', 'admin', 'content_manager', 'analyst'] },
+  { id: 'mandi_management', moduleKey: 'overview', label: 'Mandi Management', icon: <TrendingUp size={18} />, roles: ['super_admin', 'admin', 'supervisor', 'staff'] },
+  { id: 'logistics_maps', moduleKey: 'overview', label: 'Logistics Maps & Access', icon: <Truck size={18} />, roles: ['super_admin'] },
   { id: 'drone_operations', moduleKey: 'drone_operations', label: 'Drone Operations', icon: <Plane size={18} />, roles: ['super_admin'] },
   { id: 'logistics_partners', moduleKey: 'overview', label: 'Logistics Partners', icon: <Truck size={18} />, roles: ['super_admin', 'admin', 'staff'] },
   { id: 'driver_applications', moduleKey: 'overview', label: 'Driver Applications', icon: <IdCard size={18} />, roles: ['super_admin', 'admin', 'supervisor', 'support_agent'] },
   { id: 'data_integrity', moduleKey: 'overview', label: 'Data Integrity', icon: <Database size={18} />, roles: ['super_admin', 'admin', 'analyst'] },
   { id: 'system_health', moduleKey: 'overview', label: 'System & Security', icon: <Activity size={18} />, roles: ['super_admin', 'admin', 'analyst'] },
   { id: 'mart', moduleKey: 'mart', label: 'Agro AI Mart', icon: <ShoppingBag size={18} />, roles: ['super_admin', 'admin', 'staff', 'plan_manager', 'payment_manager', 'support_agent', 'content_manager', 'listing_reviewer', 'seller_reviewer', 'analyst'] },
+  { id: 'mart_marketplace', moduleKey: 'mart', label: 'Mart Marketplace', icon: <Store size={18} />, roles: ['super_admin', 'admin', 'supervisor', 'staff', 'seller_reviewer', 'listing_reviewer', 'support_agent', 'analyst'] },
   { id: 'broadcasts', moduleKey: 'posts_offers', label: 'Posts & Offers', icon: <Megaphone size={18} />, roles: ['super_admin', 'admin', 'staff', 'content_manager', 'plan_manager', 'support_agent', 'analyst'] },
   { id: 'farmer_exports', moduleKey: 'excel_registry', label: 'Excel Data Registry', icon: <FileSpreadsheet size={18} />, roles: ['super_admin', 'admin', 'staff', 'support_agent', 'content_manager', 'analyst', 'plan_manager'] },
   { id: 'users', moduleKey: 'users_roles', label: 'Users & Roles', icon: <Users size={18} />, roles: ['super_admin', 'admin', 'support_agent', 'analyst'] },

@@ -1,10 +1,11 @@
 import { supabase } from "./supabaseClient";
 
 /**
- * All AI calls go through Supabase Edge Functions so the Anthropic API key
- * never reaches the browser. Each function reads ANTHROPIC_API_KEY from
- * Supabase secrets (see the functions under supabase/functions and the README).
+ * AI calls go through the Agro AI backend (same service the website uses), so provider keys
+ * never reach the device and the app and website give the same answers.
  */
+
+let agroChatConversationId: string | null = null;
 
 export async function agroChat(
   message: string,
@@ -12,11 +13,29 @@ export async function agroChat(
   location: string,
   farmSummary?: string
 ) {
-  const { data, error } = await supabase.functions.invoke("agro-chat", {
-    body: { message, language, location, farmSummary }
+  void farmSummary; // the backend loads the farmer's own profile/farm context server-side
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session?.access_token) throw new Error("Sign in to chat with Agro GPT.");
+  const lang = (language || "").toLowerCase();
+  const languageCode = lang.startsWith("kn") || lang.startsWith("kannada") ? "kn" : lang.startsWith("hi") ? "hi" : "en";
+  const apiBase = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || "https://www.agroai.live").replace(/\/+$/, "");
+  const response = await fetch(`${apiBase}/api/agro-gpt/chat`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${session.access_token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      message,
+      language: languageCode,
+      conversation_id: agroChatConversationId,
+      context: { location },
+    }),
+    cache: "no-store",
   });
-  if (error) throw error;
-  return data.reply as string;
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data?.detail?.error?.message || data?.detail?.message || "Agro GPT is unavailable right now. Please try again.");
+  }
+  if (data.conversation_id) agroChatConversationId = data.conversation_id;
+  return (data.reply || data.response || "") as string;
 }
 
 export type LeafDiagnosisResult = {
@@ -31,6 +50,8 @@ export type LeafDiagnosisResult = {
   evidence?: string[];
   alternatives?: Array<{ name: string; why?: string }>;
   organic_treatment?: string[];
+  chemical_treatment?: string[];
+  chemical_guidance?: string;
   prevention?: string[];
   plant_identification?: { identification_confidence?: string; crop?: string | null; farmer_hint?: string | null };
   report?: string;

@@ -7,6 +7,7 @@ const ITEMS = [
   { icon: "🌾", label: "Mandi Market", tier: "Must-have · live", to: "/market" },
   { icon: "🐛", label: "Pest Radar", tier: "Must-have · live", to: "/pest-radar" },
   { icon: "🛒", label: "Inputs Compare", tier: "Verified listings", to: "/inputs", desc: "Agri-shop price comparison for seeds, fertilizer and pesticide — cheapest vendor, savings %, dosage advice." },
+  { icon: "🛍️", label: "Agro AI Mart", tier: "Verified sellers · browse", to: "/mart" },
   { icon: "🚚", label: "Logistics", tier: "Growth", desc: "“Ola for trucks” — harvest transport matching with pickup village, destination mandi, tonnage and ETA." },
   { icon: "💳", label: "Credit Score", tier: "Growth", desc: "Credit scoring for unbanked farmers using crop history, satellite NDVI and mandi sales." },
   { icon: "🚁", label: "Drone Services", tier: "Mobile app · approved providers", to: "/drone-services" },

@@ -69,7 +69,7 @@ BODY_TYPES = ("open", "closed", "refrigerated", "tipper")
 
 DRIVER_DOC_TYPES = ("profile_photo", "driving_licence", "aadhaar_masked", "pan", "bank_proof", "police_verification", "other")
 VEHICLE_DOC_TYPES = ("rc", "insurance", "fitness", "permit", "vehicle_photo")
-DOC_SIDES = {"driving_licence": ("front", "back"), "vehicle_photo": ("front", "side")}
+DOC_SIDES = {"driving_licence": ("front", "back"), "vehicle_photo": ("front", "back", "side", "loading")}
 DOC_TYPES_WITH_EXPIRY = {"driving_licence", "insurance", "fitness", "permit"}
 
 APPROVAL_CHECKLIST = [
@@ -160,9 +160,8 @@ def required_doc_slots(db: Session, profile: DriverProfile, bundle: Dict[str, An
         slots += [
             ("rc", v.id, None, f"RC — {name}"),
             ("insurance", v.id, None, f"Insurance — {name}"),
-            ("vehicle_photo", v.id, "front", f"Vehicle photo (front) — {name}"),
-            ("vehicle_photo", v.id, "side", f"Vehicle photo (side) — {name}"),
         ]
+        slots += [("vehicle_photo", v.id, side, f"Vehicle photo ({side}) — {name}") for side in DOC_SIDES["vehicle_photo"]]
         t = tmap.get(v.vehicle_type)
         if t is None or t.requires_fitness:
             slots.append(("fitness", v.id, None, f"Fitness certificate — {name}"))
@@ -258,6 +257,47 @@ def compute_duplicates(db: Session, profile: DriverProfile, bundle: Optional[Dic
     return flags
 
 
+LIVE_DRIVER_STATUSES = ("submitted", "under_review", "needs_info", "approved", "suspended")
+DUPLICATE_MESSAGE = ("An application with these details already exists. Please sign in to your existing "
+                     "application or contact support.")
+
+
+def blocking_conflicts(db: Session, profile: DriverProfile, bundle: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+    """Same verified phone, licence or vehicle number in another LIVE application (driver or
+    transport company). These block submission; drafts and rejected applications never count."""
+    from ..database.models import CompanyDriver, CompanyFleetVehicle, TransportCompany
+    b = bundle or load_bundle(db, profile)
+    live = db.query(DriverProfile).filter(DriverProfile.id != profile.id, DriverProfile.status.in_(LIVE_DRIVER_STATUSES))
+    out: List[Dict[str, Any]] = []
+    ref = lambda o: o.application_ref or o.id  # noqa: E731
+    if profile.phone:
+        out += [{"type": "duplicate_phone", "kind": "driver", "conflicts_with": ref(o)}
+                for o in live.filter(DriverProfile.phone == profile.phone).all()]
+    if profile.licence_number:
+        out += [{"type": "duplicate_licence", "kind": "driver", "conflicts_with": ref(o)}
+                for o in live.filter(DriverProfile.licence_number == profile.licence_number).all()]
+        out += [{"type": "duplicate_licence", "kind": "company", "conflicts_with": c.application_id}
+                for _, c in db.query(CompanyDriver, TransportCompany)
+                .join(TransportCompany, TransportCompany.id == CompanyDriver.company_id)
+                .filter(CompanyDriver.driving_licence_number == profile.licence_number,
+                        CompanyDriver.verification_status.in_(("pending", "approved", "suspended"))).all()]
+    live_ids = [o.id for o in live.all()]
+    for v in b["vehicles"]:
+        if live_ids:
+            for ov in db.query(DriverVehicle).filter(DriverVehicle.registration_number == v.registration_number,
+                                                     DriverVehicle.driver_id.in_(live_ids)).all():
+                o = db.query(DriverProfile).filter(DriverProfile.id == ov.driver_id).first()
+                out.append({"type": "duplicate_vehicle", "kind": "driver", "value": v.registration_number,
+                            "conflicts_with": ref(o) if o else ov.driver_id})
+        out += [{"type": "duplicate_vehicle", "kind": "company", "value": v.registration_number,
+                 "conflicts_with": c.application_id}
+                for _, c in db.query(CompanyFleetVehicle, TransportCompany)
+                .join(TransportCompany, TransportCompany.id == CompanyFleetVehicle.company_id)
+                .filter(CompanyFleetVehicle.registration_number == v.registration_number,
+                        CompanyFleetVehicle.verification_status.in_(("pending", "approved", "suspended"))).all()]
+    return out
+
+
 # ── Notifications & audit ────────────────────────────────────────────────────
 def notify(db: Session, user_id: str, kind: str, title: str, body: Optional[str] = None) -> None:
     """In-app notification. SMS/WhatsApp are not sent in Phase 1 (no provider wired for status messages)."""
@@ -318,7 +358,7 @@ def serialize_for_driver(db: Session, profile: DriverProfile) -> Dict[str, Any]:
     bank = b["bank"]
     return {
         "profile": {
-            "id": profile.id, "full_name": profile.full_name, "phone": profile.phone,
+            "id": profile.id, "application_ref": profile.application_ref, "full_name": profile.full_name, "phone": profile.phone,
             "phone_verified": bool(profile.phone_verified), "alt_phone": profile.alt_phone,
             "date_of_birth": _d(profile.date_of_birth), "gender": profile.gender,
             "address_line": profile.address_line, "village_or_area": profile.village_or_area,

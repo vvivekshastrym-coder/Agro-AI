@@ -99,9 +99,14 @@ def sniff_and_clean(raw: bytes) -> CleanFile:
     return CleanFile(data, kind[1], kind[2])
 
 
-def build_key(user_id: str, doc_type: str, ext: str) -> str:
+def build_key(user_id: str, doc_type: str, ext: str, application_ref: Optional[str] = None) -> str:
+    """{user_id}/[{application_ref}/]{doc_type}/{uuid}.{ext} — first folder is always the owner's
+    user id, which the bucket's owner policies check."""
     safe_user = "".join(c for c in user_id if c.isalnum() or c in "-_")[:80] or "unknown"
     safe_type = "".join(c for c in doc_type if c.isalnum() or c == "_")[:30]
+    if application_ref:
+        safe_app = "".join(c for c in application_ref if c.isalnum() or c == "-")[:30]
+        return f"{safe_user}/{safe_app}/{safe_type}/{uuid.uuid4().hex}.{ext}"
     return f"{safe_user}/{safe_type}/{uuid.uuid4().hex}.{ext}"
 
 

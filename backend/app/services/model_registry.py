@@ -22,11 +22,11 @@ class ModelSpec:
 
 
 REGISTRY: Dict[str, ModelSpec] = {
-    "gemini_flash": ModelSpec("gemini", "gemini-2.5-flash", ["text", "vision", "streaming", "multilingual"],
+    "gemini_flash": ModelSpec("gemini", "gemini-flash-latest", ["text", "vision", "streaming", "multilingual"],
                               1_000_000, "low", ["openai_mini", "claude_haiku"]),
     "openai_mini": ModelSpec("openai", "gpt-4o-mini", ["text", "vision", "tools", "streaming"],
                              128_000, "low", ["claude_haiku"]),
-    "claude_haiku": ModelSpec("anthropic", "claude-3-5-haiku-20241022", ["text", "tools"],
+    "claude_haiku": ModelSpec("anthropic", "claude-haiku-5-5", ["text", "tools"],
                               200_000, "low", []),
 }
 

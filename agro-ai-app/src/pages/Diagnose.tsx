@@ -26,16 +26,19 @@ export default function Diagnose() {
     title: "ಸಸ್ಯ ಆರೋಗ್ಯ ಪರಿಶೀಲನೆ", upload: "ನಿಜವಾದ ಸಸ್ಯ ಅಥವಾ ಎಲೆಯ ಸ್ಪಷ್ಟ ಫೋಟೋ ತೆಗೆದುಕೊಳ್ಳಿ / ಅಪ್‌ಲೋಡ್ ಮಾಡಿ",
     ready: "ಫೋಟೋ ಸಿದ್ಧವಾಗಿದೆ — ಬೆಳೆ ಆಯ್ಕೆಮಾಡಿ ಪರಿಶೀಲಿಸಿ", crop: "ಬೆಳೆ (ಐಚ್ಛಿಕ)", analyze: "ಪರಿಶೀಲಿಸಿ", loading: "ಪರಿಶೀಲಿಸಲಾಗುತ್ತಿದೆ…",
     newPhoto: "ದಯವಿಟ್ಟು ನಿಜವಾದ ಸಸ್ಯ ಅಥವಾ ಬಾಧಿತ ಎಲೆಯ ಸ್ಪಷ್ಟ ಫೋಟೋ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ.", disease: "ಸಂಭಾವ್ಯ ಸಮಸ್ಯೆ", evidence: "ಚಿತ್ರದಲ್ಲಿ ಕಂಡ ಲಕ್ಷಣಗಳು",
+    organic: "ಸಾವಯವ / ನೈಸರ್ಗಿಕ ಪರಿಹಾರ", chemical: "ರಾಸಾಯನಿಕ ಪರಿಹಾರ", prevention: "ತಡೆಗಟ್ಟುವಿಕೆ", noChemical: "ಈ ಸಮಸ್ಯೆಗೆ ರಾಸಾಯನಿಕ ಸಿಂಪಡಣೆ ಅಗತ್ಯವಿಲ್ಲ ಅಥವಾ ಖಚಿತವಾಗಿಲ್ಲ.",
     disclaimer: "ಒಂದು ಫೋಟೋ ಆಧಾರಿತ AI ಅಂದಾಜು; ತಜ್ಞರ ದೃಢೀಕರಣವಲ್ಲ."
   } : isHindi ? {
     title: "पौधे की सेहत जाँचें", upload: "असली पौधे या पत्ती की साफ़ फोटो लें / अपलोड करें",
     ready: "फोटो तैयार — फसल चुनें और जाँचें", crop: "फसल (वैकल्पिक)", analyze: "जाँचें", loading: "जाँच हो रही है…",
     newPhoto: "कृपया असली पौधे या प्रभावित पत्ती की साफ़ फोटो अपलोड करें.", disease: "संभावित समस्या", evidence: "फोटो में दिखे लक्षण",
+    organic: "जैविक / प्राकृतिक उपचार", chemical: "रासायनिक उपचार", prevention: "बचाव", noChemical: "इस समस्या के लिए रासायनिक छिड़काव की ज़रूरत नहीं है या पक्का नहीं है।",
     disclaimer: "एक फोटो पर आधारित AI अनुमान; विशेषज्ञ से पुष्टि नहीं।"
   } : {
     title: "Plant Health Check", upload: "Take or upload a clear photo of the actual plant or leaf",
     ready: "Photo ready — select the crop and analyze", crop: "Crop (optional)", analyze: "Analyze", loading: "Analyzing…",
     newPhoto: "Please upload a clear photograph of the actual plant or affected leaf.", disease: "Possible problem", evidence: "Visible symptoms",
+    organic: "Organic / natural treatment", chemical: "Chemical (inorganic) treatment", prevention: "Prevention", noChemical: "No chemical spray is suggested for this problem, or the diagnosis is not certain enough.",
     disclaimer: "AI estimate from one photo; not an expert-confirmed diagnosis."
   };
 
@@ -139,7 +142,21 @@ export default function Diagnose() {
             <p className="text-sm font-semibold">{copy.disease}: {result.disease || (isKannada ? "ಗುರುತಿಸಲಾಗಿಲ್ಲ" : isHindi ? "पहचान नहीं हुई" : "not identified")}</p>
             {result.scientific_name && <p className="text-xs italic">{result.scientific_name}</p>}
             {!!result.evidence?.length && <div className="mt-2"><p className="text-xs font-semibold">{copy.evidence}</p><ul className="list-disc pl-5 text-sm">{result.evidence.map((item, i) => <li key={i}>{item}</li>)}</ul></div>}
-            {!!result.organic_treatment?.length && <ul className="mt-2 list-disc pl-5 text-sm">{result.organic_treatment.map((item, i) => <li key={i}>{item}</li>)}</ul>}
+            {!!result.organic_treatment?.length && <div className="mt-3 rounded-2xl bg-leaf-pale/60 p-3">
+              <p className="text-xs font-semibold text-forest">🌿 {copy.organic}</p>
+              <ul className="mt-1 list-disc pl-5 text-sm">{result.organic_treatment.map((item, i) => <li key={i}>{item}</li>)}</ul>
+            </div>}
+            <div className="mt-3 rounded-2xl bg-saffron-pale/60 p-3">
+              <p className="text-xs font-semibold text-[#6E430A]">🧪 {copy.chemical}</p>
+              {result.chemical_treatment?.length
+                ? <ul className="mt-1 list-disc pl-5 text-sm">{result.chemical_treatment.map((item, i) => <li key={i}>{item}</li>)}</ul>
+                : <p className="mt-1 text-sm">{copy.noChemical}</p>}
+              {result.chemical_guidance && <p className="mt-2 text-xs text-ink-soft">⚠️ {result.chemical_guidance}</p>}
+            </div>
+            {!!result.prevention?.length && <div className="mt-3">
+              <p className="text-xs font-semibold">🛡️ {copy.prevention}</p>
+              <ul className="mt-1 list-disc pl-5 text-sm">{result.prevention.map((item, i) => <li key={i}>{item}</li>)}</ul>
+            </div>}
             {!!result.alternatives?.length && <p className="mt-2 text-xs text-ink-soft">{result.alternatives.map((a) => a.name).join(" · ")}</p>}
             <p className="text-[11px] text-ink-soft italic mt-2">{copy.disclaimer}</p>
           </> : <div className="rounded-2xl bg-saffron-pale p-4">

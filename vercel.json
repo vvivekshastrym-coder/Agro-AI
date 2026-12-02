@@ -98,6 +98,28 @@
           "value": "public, max-age=86400"
         }
       ]
+    },
+    {
+      "source": "/(logistics|drive)(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store"
+        }
+      ]
+    },
+    {
+      "source": "/llms.txt",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "text/plain; charset=utf-8"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=3600"
+        }
+      ]
     }
   ],
   "functions": {
@@ -115,11 +137,23 @@
       "destination": "/api/index.py?path=health"
     },
     {
+      "source": "/logistics/register/driver",
+      "destination": "/drive.html"
+    },
+    {
+      "source": "/logistics/:path+",
+      "destination": "/logistics.html"
+    },
+    {
       "source": "/admin/:path*",
       "destination": "/admin/index.html"
     },
     {
       "source": "/auth/callback",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/login",
       "destination": "/index.html"
     }
   ],
@@ -127,6 +161,28 @@
     {
       "path": "/api/internal/drivers/expiry-sweep",
       "schedule": "30 0 * * *"
+    }
+  ],
+  "redirects": [
+    {
+      "source": "/logistics/driver-registration",
+      "destination": "/logistics",
+      "permanent": true
+    },
+    {
+      "source": "/logistics/partner-registration",
+      "destination": "/logistics",
+      "permanent": true
+    },
+    {
+      "source": "/logistics-driver-registration",
+      "destination": "/logistics",
+      "permanent": true
+    },
+    {
+      "source": "/llm.txt",
+      "destination": "/llms.txt",
+      "permanent": true
     }
   ]
 }

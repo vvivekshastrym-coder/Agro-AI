@@ -28,11 +28,13 @@ GET    /api/logistics/trips                    — farmer's trip history
 
 WS     /ws/trip/{trip_id}                      — real-time GPS push (see main.py)
 
-Google Maps Directions API is used when GOOGLE_MAPS_API_KEY is set in env.
-Falls back to OSRM (free, open source) then to haversine * 1.30 fudge.
+Road distance/ETA comes only from services.map_provider (Google Routes API when
+GOOGLE_MAPS_SERVER_KEY is set). With no provider configured, routes report
+available=false; no OSRM or haversine-guessed distances are shown to users.
+_haversine_km is used only for same-location checks and nearest-driver ranking.
 """
 
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, status, Query
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 from pydantic import BaseModel, Field
@@ -68,7 +70,6 @@ def require_registered_farmer(user: User = Depends(get_current_user)) -> User:
     return user
 
 # ─── Config ──────────────────────────────────────────────────────────────────
-GOOGLE_MAPS_API_KEY = os.getenv("GOOGLE_MAPS_API_KEY", "")
 FUEL_PRICE_PER_LITER = 92.50   # ₹/Litre diesel — update periodically
 PLATFORM_FEE = 50.0
 LOADING_CHARGE = 250.0
@@ -216,68 +217,27 @@ def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     return round(R * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a)) * 1.30, 2)
 
 
-async def _get_road_distance(lat1: float, lon1: float, lat2: float, lon2: float, allow_fallback: bool = True) -> Optional[dict]:
+async def _get_road_distance(lat1: float, lon1: float, lat2: float, lon2: float, allow_fallback: bool = False, db=None) -> Optional[dict]:
     """
-    Returns {'distance_km': float, 'duration_mins': int, 'source': str, 'polyline': str|None,
-             'retrieved_at': str (ISO UTC), 'status': 'verified'|'estimated'}
+    Uses MapProvider (GoogleProvider when configured, else NoopMapProvider).
+    Never invents routes or ETAs via haversine fudge or unauthenticated OSRM.
+    """
+    from ..services.map_provider import get_map_provider
 
-    Priority:
-      1. Google Maps Directions API (when GOOGLE_MAPS_API_KEY set)
-      2. OSRM public API (free, open source routing)
-      3. Haversine x 1.30 (only when allow_fallback=True - marked ESTIMATED)
-    """
     now = datetime.datetime.utcnow().isoformat() + "Z"
-
-    # 1. Google Maps
-    if GOOGLE_MAPS_API_KEY:
-        try:
-            url = (
-                f"https://maps.googleapis.com/maps/api/directions/json"
-                f"?origin={lat1},{lon1}&destination={lat2},{lon2}"
-                f"&mode=driving&key={GOOGLE_MAPS_API_KEY}"
-            )
-            async with httpx.AsyncClient(timeout=8) as client:
-                r = await client.get(url)
-                data = r.json()
-            if data.get("status") == "OK":
-                leg = data["routes"][0]["legs"][0]
-                dist_km = round(leg["distance"]["value"] / 1000, 2)
-                dur_mins = round(leg["duration"]["value"] / 60)
-                polyline = data["routes"][0].get("overview_polyline", {}).get("points")
-                return {"distance_km": dist_km, "duration_mins": dur_mins,
-                        "source": "Google Maps Directions API", "polyline": polyline,
-                        "retrieved_at": now, "status": "verified"}
-        except Exception:
-            pass
-
-    # 2. OSRM (free routing)
-    try:
-        url = (
-            f"http://router.project-osrm.org/route/v1/driving/"
-            f"{lon1},{lat1};{lon2},{lat2}?overview=full&geometries=polyline"
-        )
-        async with httpx.AsyncClient(timeout=8) as client:
-            r = await client.get(url)
-            data = r.json()
-        if data.get("code") == "Ok":
-            route = data["routes"][0]
-            dist_km = round(route["distance"] / 1000, 2)
-            dur_mins = round(route["duration"] / 60)
-            polyline = route.get("geometry")
-            return {"distance_km": dist_km, "duration_mins": dur_mins,
-                    "source": "OSRM (OpenStreetMap)", "polyline": polyline,
-                    "retrieved_at": now, "status": "verified"}
-    except Exception:
-        pass
-
-    if not allow_fallback:
-        return None
-
-    # 3. Haversine fallback - mark as ESTIMATED, never as verified
-    dist_km = _haversine_km(lat1, lon1, lat2, lon2)
-    return {"distance_km": max(dist_km, 1.0), "duration_mins": int(dist_km * 2.2),
-            "source": "Haversine (straight-line estimate)", "polyline": None,
-            "retrieved_at": now, "status": "estimated"}
+    provider = get_map_provider(db)
+    res = provider.route(lat1, lon1, lat2, lon2)
+    if res.available and res.distance_km is not None:
+        return {
+            "distance_km": res.distance_km,
+            "duration_mins": int(round(res.duration_min or 0)),
+            "source": "Google Maps Routes API",
+            "polyline": res.polyline,
+            "retrieved_at": now,
+            "status": "verified",
+            "request_id": res.request_id,
+        }
+    return None
 
 
 
@@ -522,8 +482,19 @@ async def calculate_logistics_route(req: RouteCalculationRequest):
 
 
 @router.post("/search")
-async def search_logistics_options(req: LogisticsSearchRequest, db: Session = Depends(get_db), user: User = Depends(require_registered_farmer)):
+async def search_logistics_options(
+    req: LogisticsSearchRequest,
+    x_client_platform: str = Header("web"),
+    db: Session = Depends(get_db),
+    user: User = Depends(require_registered_farmer),
+):
     """Find available verified drivers with fare estimate for a route."""
+    from ..services.app_access_service import evaluate_feature_access
+
+    access = evaluate_feature_access(db, feature_key="logistics_booking", client_platform=x_client_platform)
+    if not access["allowed"]:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=access["reason"] or "Logistics booking is not enabled.")
+
     _validate_logistics_coords(req.pickup_lat, req.pickup_lon, "pickup")
     _validate_logistics_coords(req.dest_lat, req.dest_lon, "destination")
     if _haversine_km(req.pickup_lat, req.pickup_lon, req.dest_lat, req.dest_lon) < 0.02:
@@ -535,14 +506,17 @@ async def search_logistics_options(req: LogisticsSearchRequest, db: Session = De
         _ensure_default_drivers(db)
     except Exception:
         db.rollback()
-    route = await _get_road_distance(req.pickup_lat, req.pickup_lon, req.dest_lat, req.dest_lon)
+    route = await _get_road_distance(req.pickup_lat, req.pickup_lon, req.dest_lat, req.dest_lon, db=db)
+    if not route:
+        return {
+            "available": False,
+            "message": "Routing and ETA are currently unavailable.",
+            "can_request_quote": True,
+            "route": None,
+        }
     distance_km = max(route["distance_km"], 1.0)
     duration_mins = route["duration_mins"]
-
-    # Warn frontend if we're in fallback mode (no Maps key)
     routing_warning = None
-    if route["status"] == "estimated":
-        routing_warning = "Route distance is a straight-line estimate. Real road distance requires Google Maps or OSRM to be reachable."
 
     drivers = db.query(Driver).filter(
         Driver.verification_status == VerificationStatus.verified,
@@ -649,8 +623,18 @@ async def search_logistics_options(req: LogisticsSearchRequest, db: Session = De
 
 
 @router.post("/trips", status_code=201)
-async def create_trip(req: CreateTripRequest, db: Session = Depends(get_db), user: User = Depends(require_registered_farmer)):
+async def create_trip(
+    req: CreateTripRequest,
+    x_client_platform: str = Header("web"),
+    db: Session = Depends(get_db),
+    user: User = Depends(require_registered_farmer),
+):
     """Farmer books a trip — creates the trip record and marks driver busy."""
+    from ..services.app_access_service import evaluate_feature_access
+
+    access = evaluate_feature_access(db, feature_key="logistics_booking", client_platform=x_client_platform)
+    if not access["allowed"]:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=access["reason"] or "Logistics booking is not enabled.")
     driver = db.query(Driver).filter(Driver.id == req.driver_id).first()
     if not driver:
         raise HTTPException(404, "Driver not found")
@@ -670,7 +654,9 @@ async def create_trip(req: CreateTripRequest, db: Session = Depends(get_db), use
         raise HTTPException(400, f"Load exceeds vehicle capacity ({vehicle.payload_capacity_tons} t)")
 
     # Route and price are computed on the server; client-supplied price/distance are ignored.
-    route = await _get_road_distance(req.pickup_lat, req.pickup_lon, req.dest_lat, req.dest_lon)
+    route = await _get_road_distance(req.pickup_lat, req.pickup_lon, req.dest_lat, req.dest_lon, db=db)
+    if not route:
+        raise HTTPException(status_code=503, detail="Route calculation unavailable; cannot create trip without a verified route.")
     v_cfg = VEHICLE_CONFIGS.get(vehicle.vehicle_type, VEHICLE_CONFIGS["Tata Ace"])
     fare = _calc_fare(max(route["distance_km"], 1.0), route["duration_mins"], vehicle, req.quantity_tons, v_cfg)
 

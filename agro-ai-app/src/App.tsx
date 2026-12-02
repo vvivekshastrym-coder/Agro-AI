@@ -17,6 +17,8 @@ import PestRadar from "./pages/PestRadar";
 import More from "./pages/More";
 import DroneServices from "./pages/DroneServices";
 import InputsCompare from "./pages/InputsCompare";
+import Mart from "./pages/Mart";
+import { MartCart, MartHelp, MartOrderDetail, MartOrderList } from "./pages/MartOrders";
 
 function hasOAuthUrlParams(): boolean {
   const search = window.location.search || "";
@@ -78,6 +80,11 @@ function MainLayout() {
             <Route path="/weather" element={<Weather />} />
             <Route path="/market" element={<Market />} />
             <Route path="/inputs" element={<InputsCompare />} />
+            <Route path="/mart" element={<Mart />} />
+            <Route path="/mart/cart" element={<MartCart />} />
+            <Route path="/mart/orders" element={<MartOrderList />} />
+            <Route path="/mart/orders/:id" element={<MartOrderDetail />} />
+            <Route path="/mart/help" element={<MartHelp />} />
             <Route path="/pest-radar" element={<PestRadar />} />
             <Route path="/more" element={<More />} />
             <Route path="/drone-services" element={<DroneServices />} />

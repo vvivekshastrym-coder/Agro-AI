@@ -55,7 +55,7 @@ def set_runtime_api_key(provider: str, key_val: str):
     except Exception as e:
         logger.warning(f"Could not persist key to .env: {e}")
 
-GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash"
+GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models/" + os.getenv("GEMINI_TEXT_MODEL", "gemini-flash-latest")
 
 DIAGNOSIS_SYSTEM_PROMPT = """You are a senior agricultural AI and plant pathologist specializing in crop diseases in India.
 Analyze the provided crop leaf image.
@@ -962,6 +962,52 @@ def get_contextual_gpt_reply(messages: list, context_data: dict, language: str =
         return f"Hello {farmer_name}! I am Agro GPT, your AI agricultural companion. How can I assist with your {crop} farm management, pest diagnosis, fertilizer schedule, or weather advisory today?"
 
 
+# Gemini text models, tried in order. "-latest" aliases follow Google's current models; Flash models are
+# often briefly busy (HTTP 503), so the list is retried once after a short pause.
+GEMINI_TEXT_MODELS = tuple(
+    m.strip() for m in os.getenv(
+        "GEMINI_TEXT_MODELS", os.getenv("GEMINI_TEXT_MODEL", "gemini-flash-latest") + ",gemini-3.5-flash,gemini-flash-lite-latest"
+    ).split(",") if m.strip()
+)
+GEMINI_CHAT_BUDGET_SECONDS = float(os.getenv("GEMINI_CHAT_BUDGET_SECONDS", "40"))
+
+
+async def _gemini_generate_text(api_key: str, payload: dict) -> str:
+    """Calls generateContent across GEMINI_TEXT_MODELS with one retry round on busy errors. Key goes in a header."""
+    import asyncio
+    import time as _time
+    start = _time.monotonic()
+    models = list(dict.fromkeys(GEMINI_TEXT_MODELS))
+    for round_no in range(2):
+        busy_only = True
+        for model in models:
+            left = GEMINI_CHAT_BUDGET_SECONDS - (_time.monotonic() - start)
+            if left < 2:
+                return ""
+            try:
+                async with httpx.AsyncClient(timeout=min(25.0, left)) as client:
+                    r = await client.post(
+                        f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                        headers={"x-goog-api-key": api_key}, json=payload)
+                if r.status_code == 200:
+                    text = r.json().get("candidates", [{}])[0].get("content", {}).get("parts", [{}])[0].get("text", "")
+                    if text:
+                        return text
+                    busy_only = False
+                else:
+                    logger.warning("Agro GPT Gemini %s returned HTTP %s", model, r.status_code)
+                    if r.status_code in (401, 403):
+                        return ""
+                    if r.status_code not in (429, 500, 503, 504):
+                        busy_only = False
+            except Exception as exc:
+                logger.warning("Agro GPT Gemini %s failed: %s", model, type(exc).__name__)
+        if not busy_only or round_no == 1:
+            break
+        await asyncio.sleep(2.0)
+    return ""
+
+
 async def generate_agro_gpt_response(messages: list, context_data: dict, language: str = "en") -> str:
     """Generates Agro GPT chat response using retrieved farmer context across Gemini -> OpenAI -> Claude."""
     system_instruction = build_gpt_system_prompt(context_data, language)
@@ -970,7 +1016,6 @@ async def generate_agro_gpt_response(messages: list, context_data: dict, languag
     gemini_key = get_gemini_api_key()
     if gemini_key and len(gemini_key) > 10 and not gemini_key.startswith("your-"):
         try:
-            url = f"{GEMINI_BASE_URL}:generateContent?key={gemini_key}"
             contents = [{"role": "user", "parts": [{"text": system_instruction}]}]
             contents.append({"role": "model", "parts": [{"text": "Understood. I am Agro GPT, an expert agricultural assistant. How can I help?"}]})
             for msg in messages:
@@ -983,17 +1028,11 @@ async def generate_agro_gpt_response(messages: list, context_data: dict, languag
                     "maxOutputTokens": 2048
                 }
             }
-            async with httpx.AsyncClient(timeout=8.0) as client:
-                response = await client.post(url, json=payload)
-                if response.status_code == 200:
-                    res_data = response.json()
-                    text = res_data.get("candidates", [{}])[0].get("content", {}).get("parts", [{}])[0].get("text", "")
-                    if text:
-                        return text
-                else:
-                    logger.warning(f"Agro GPT Gemini returned HTTP {response.status_code}")
+            text = await _gemini_generate_text(gemini_key, payload)
+            if text:
+                return text
         except Exception as e:
-            logger.warning(f"Gemini chat failed: {e}")
+            logger.warning(f"Gemini chat failed: {type(e).__name__}")
 
     # 2. Try OpenAI
     openai_key = get_openai_api_key()
@@ -1034,7 +1073,7 @@ async def generate_agro_gpt_response(messages: list, context_data: dict, languag
                 role = "user" if msg.get("role") == "user" else "assistant"
                 claude_messages.append({"role": role, "content": msg.get("content", "")})
             payload = {
-                "model": "claude-3-5-haiku-20241022",
+                "model": os.getenv("CLAUDE_TEXT_MODEL", "claude-haiku-5-5"),
                 "system": system_instruction,
                 "messages": claude_messages,
                 "temperature": 0.7,

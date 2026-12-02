@@ -351,9 +351,16 @@ def test_crop_confirmed_override_attaches_approved_kb_sources_and_non_diag_prese
         db.close()
 
 
-def test_tomato_and_unvalidated_crops_diagnosed_with_general_vision():
+def test_tomato_and_unvalidated_crops_diagnosed_with_general_vision(monkeypatch):
     """Verify Tomato (outside 5-crop Kaggle dataset) is diagnosed via general vision without 'not validated' error."""
     import random
+
+    async def cloud_unavailable(*a, **k):
+        return None, None
+
+    # Exercise the offline general-vision fallback, never the real cloud providers.
+    monkeypatch.setattr(de, "_call_providers", cloud_unavailable)
+    monkeypatch.setenv("AGRO_ENABLE_HEURISTIC_VISION", "1")  # heuristic fallback is opt-in
     uid, hdr = _farmer_headers()
 
     # Create a realistic leaf photo with vegetation and necrotic spot
@@ -395,4 +402,57 @@ def test_tomato_and_unvalidated_crops_diagnosed_with_general_vision():
     assert res["quota"]["daily_limit"] == 10
     assert res["quota"]["successful_diagnoses_used"] == 1
     assert res["quota"]["remaining_diagnoses"] == 9
+
+
+def test_no_crop_hint_without_cloud_vision_asks_confirmation_instead_of_guessing_tomato(monkeypatch):
+    """Verify leaving crop blank without cloud vision asks confirmation (with Potato/Tomato candidates) instead of mislabeling Potato as Tomato."""
+    import random
+    from app.services import local_specialist_vision as lsv
+    async def _no_cloud(*_a, **_kw):
+        return None, None
+    monkeypatch.setattr(de, "_call_providers", _no_cloud)
+    monkeypatch.setattr(lsv, "is_local_specialist_enabled", lambda: False)
+    monkeypatch.setenv("AGRO_ENABLE_HEURISTIC_VISION", "1")  # heuristic fallback is opt-in
+    uid, hdr = _farmer_headers()
+
+    im = Image.new("RGB", (400, 400), (60, 140, 50))
+    draw = ImageDraw.Draw(im)
+    r_gen = random.Random(99)
+    for y in range(0, 400, 2):
+        for x in range(0, 400, 2):
+            noise = r_gen.randint(-25, 25)
+            draw.rectangle([(x, y), (x + 1, y + 1)], fill=(max(0, min(255, 60 + noise // 2)), max(0, min(255, 140 + noise)), max(0, min(255, 50 + noise // 2))))
+    draw.ellipse([(130, 130), (270, 270)], fill=(115, 65, 30))
+
+    buf = io.BytesIO()
+    im.save(buf, format="JPEG", quality=90)
+    leaf_bytes = buf.getvalue()
+
+    # 1. Without crop hint -> must request crop confirmation, never silently guess Tomato
+    r1 = client.post(
+        "/api/diagnosis/analyze",
+        data={"crop": ""},
+        files={"image": ("potato_leaf.jpg", leaf_bytes, "image/jpeg")},
+        headers=hdr,
+    )
+    assert r1.status_code == 200
+    res1 = r1.json()
+    assert res1["status"] == "needs_crop_confirmation"
+    assert "Potato" in res1.get("crop_candidates", [])
+    assert "Tomato" in res1.get("crop_candidates", [])
+    assert res1["quota"]["successful_diagnoses_used"] == 0
+
+    # 2. Confirming Potato -> diagnoses Potato (Solanum tuberosum) accurately
+    r2 = client.post(
+        "/api/diagnosis/analyze",
+        data={"crop": "Potato", "crop_confirmed": "true"},
+        files={"image": ("potato_leaf.jpg", leaf_bytes, "image/jpeg")},
+        headers=hdr,
+    )
+    assert r2.status_code == 200
+    res2 = r2.json()
+    assert res2["crop"] == "Potato"
+    assert res2["plant_identification"]["scientific_name"] == "Solanum tuberosum"
+    assert "Early Blight" in res2["disease"]
+
 

@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Agro AI Mart — Farm inputs, tools and produce</title>
+  <meta name="description" content="Browse farm inputs, tools and produce from sellers verified by the Agro AI team." />
+  <meta name="robots" content="noindex" />
+  <link rel="icon" type="image/png" href="/favicon.png" />
+  <link rel="stylesheet" href="/css/fonts.css" />
+  <link rel="stylesheet" href="/css/partners.css" />
+  <style>
+    .mart-tools { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+    .mart-tools input, .mart-tools select { padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; font: inherit; background: #fff; }
+    .mart-tools input[type=search] { flex: 1 1 220px; }
+    .mart-cats { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px; }
+    .mart-cats button { white-space: nowrap; border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+    .mart-cats button[aria-pressed=true] { background: var(--forest); color: #fff; border-color: var(--forest); }
+    .mart-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
+    .mart-card { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; display: flex; flex-direction: column; cursor: pointer; text-align: left; font: inherit; padding: 0; color: inherit; }
+    .mart-card img, .mart-ph { width: 100%; aspect-ratio: 4/3; object-fit: cover; background: var(--forest-soft); }
+    .mart-card .body { padding: 10px; display: flex; flex-direction: column; gap: 3px; }
+    .mart-card .name { font-weight: 600; }
+    .price { font-weight: 700; font-size: 16px; }
+    .mrp { color: var(--ink-soft); text-decoration: line-through; font-size: 13px; margin-left: 4px; }
+    .off { color: var(--ok); font-size: 13px; margin-left: 4px; }
+    .soon { margin-top: 8px; background: var(--forest-soft); color: var(--forest); border-radius: 10px; padding: 8px; text-align: center; font-weight: 600; font-size: 13px; }
+    .detail-photos { display: flex; gap: 8px; overflow-x: auto; }
+    .detail-photos img { height: 220px; border-radius: 10px; }
+    dl.attrs { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0; }
+    dl.attrs dt { color: var(--ink-soft); }
+    @media (max-width: 480px) { .mart-grid { grid-template-columns: repeat(2, 1fr); } }
+  </style>
+</head>
+<body>
+  <header class="top">
+    <div class="wrap">
+      <a class="brand" href="/">🌾 Agro AI</a>
+      <nav class="small"><a href="/mart.html#cart">Cart</a> · <a href="/mart.html#orders">My orders</a> · <a href="/mart.html#support">Help</a> · <a href="/mart-policies.html">Policies</a></nav>
+    </div>
+  </header>
+  <main class="wrap" id="app" tabindex="-1">
+    <noscript><div class="card">Please enable JavaScript to browse Agro AI Mart.</div></noscript>
+    <p class="muted">Loading…</p>
+  </main>
+  <div id="live" class="sr-only" aria-live="polite"></div>
+  <footer>
+    <a href="/mart-policies.html">Mart policies (draft)</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · © Agro AI
+  </footer>
+  <script src="/js/mart/mart-checkout.js"></script>
+  <script src="/js/mart/mart-catalogue.js"></script>
+</body>
+</html>

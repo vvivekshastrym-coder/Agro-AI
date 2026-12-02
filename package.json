@@ -11,6 +11,7 @@
     "mobile:build": "npm --prefix agro-ai-app ci && npm --prefix agro-ai-app run build",
     "mobile:sync": "npm run mobile:prepare && npx cap sync android",
     "mobile:open": "npx cap open android",
+    "flutter:sync": "node scripts/sync-flutter-app.mjs",
     "postinstall": "prisma skills sync || exit 0"
   },
   "dependencies": {

@@ -168,26 +168,10 @@ export const AdminLogin: React.FC = () => {
                       type="email"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      placeholder="vvivekshastrym@gmail.com or agroai2050@gmail.com"
+                      placeholder="admin@agroai.live"
                       className="w-full px-4 py-2.5 rounded-xl border border-[#D1D5DB] text-sm focus:outline-none focus:ring-2 focus:ring-[#2D6A4F] focus:border-transparent transition bg-[#FBFBFB]"
                       required
                     />
-                    <div className="flex flex-wrap gap-2 mt-2">
-                      <button
-                        type="button"
-                        onClick={() => { setEmail('vvivekshastrym@gmail.com'); setPassword('Vivek@123'); }}
-                        className="text-[11px] px-2.5 py-1 rounded-lg bg-[#E8F5E9] text-[#1B4332] hover:bg-[#C8E6C9] font-medium transition cursor-pointer"
-                      >
-                        ⚡ Head Super Admin (Vivek)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => { setEmail('agroai2050@gmail.com'); setPassword('Vivek@123'); }}
-                        className="text-[11px] px-2.5 py-1 rounded-lg bg-[#EFECE6] text-[#2D6A4F] hover:bg-[#E2DDD2] font-medium transition cursor-pointer"
-                      >
-                        ⚡ Company Admin (Agro AI)
-                      </button>
-                    </div>
                   </div>
 
                   <div>

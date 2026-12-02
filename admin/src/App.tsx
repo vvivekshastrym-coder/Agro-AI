@@ -9,6 +9,7 @@ import { AuditLogs } from './pages/AuditLogs';
 import { BroadcastManager } from './pages/BroadcastManager';
 import { FarmerDataExport } from './pages/FarmerDataExport';
 import { MartConsole } from './pages/MartConsole';
+import { MartMarketplace } from './pages/MartMarketplace';
 import { AgroGPTControlCentre } from './pages/AgroGPTControlCentre';
 import { SystemMonitoring } from './pages/SystemMonitoring';
 import { KnowledgeBaseManager } from './pages/KnowledgeBaseManager';
@@ -22,6 +23,8 @@ import { DiagnosisUsage } from './pages/DiagnosisUsage';
 import { InputsCatalog } from './pages/InputsCatalog';
 import { DriverApplications } from './pages/DriverApplications';
 import { LogisticsDriverManagement } from './pages/LogisticsDriverManagement';
+import { MandiManagement } from './pages/MandiManagement';
+import { LogisticsMapsAdmin } from './pages/LogisticsMapsAdmin';
 
 const AdminAppShell: React.FC = () => {
   const { user, profile, mfaRequired, loading } = useAdminAuth();
@@ -58,6 +61,10 @@ const AdminAppShell: React.FC = () => {
         return <KnowledgeBaseManager />;
       case 'datasets_intelligence':
         return <DatasetIntelligenceCenter />;
+      case 'mandi_management':
+        return <MandiManagement />;
+      case 'logistics_maps':
+        return <LogisticsMapsAdmin />;
       case 'drone_operations':
         return <DroneOperations />;
       case 'logistics_partners':
@@ -70,6 +77,8 @@ const AdminAppShell: React.FC = () => {
         return <SystemMonitoring />;
       case 'mart':
         return <MartConsole />;
+      case 'mart_marketplace':
+        return <MartMarketplace />;
       case 'broadcasts':
         return <BroadcastManager />;
       case 'farmer_exports':

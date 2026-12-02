@@ -62,16 +62,23 @@ def client_platform(headers) -> str:
 
 
 def verify_app_attestation(headers) -> tuple[bool, str]:
-    """Validates mobile app integrity via Firebase App Check or HMAC app signature."""
-    # 1. Firebase App Check token
-    app_check_token = headers.get("x-firebase-appcheck")
-    if app_check_token and len(app_check_token) > 20:
-        return True, "verified_app_check"
+    """Validates mobile app integrity via Firebase App Check or HMAC app signature.
 
-    # 2. Agro Mobile App HMAC Signature
+    A credential that is present must verify; an invalid one is rejected rather than
+    falling through to the transitional rules below.
+    """
+    # 1. Firebase App Check token: verify signature, audience, issuer and app id.
+    app_check_token = (headers.get("x-firebase-appcheck") or "").strip()
+    if app_check_token:
+        return _verify_app_check_token(app_check_token)
+
+    # 2. Agro Mobile App HMAC signature, only when a secret is configured on the server.
+    #    There is no built-in default: a secret written in source code is public.
     app_sig = headers.get("x-agro-app-signature")
-    mobile_secret = os.getenv("AGRO_MOBILE_HMAC_SECRET", "agro-mobile-client-sec-2025")
+    mobile_secret = os.getenv("AGRO_MOBILE_HMAC_SECRET", "").strip()
     if app_sig:
+        if len(mobile_secret) < 16:
+            return False, "App signatures are not accepted by this server"
         try:
             # Expected format: "timestamp.hmac_hex"
             ts_str, sig_hex = app_sig.split(".", 1)
@@ -110,12 +117,17 @@ def verify_drone_app_attestation(headers) -> tuple[bool, str]:
     grants access. Drone endpoints require a signed, unexpired App Check token
     whose audience, issuer and Firebase Android app ID all match this project.
     """
-    global _app_check_jwks
     if client_platform(headers) != "app":
         return False, "Native app client required"
     token = (headers.get("x-firebase-appcheck") or "").strip()
     if not token:
         return False, "Missing Firebase App Check token"
+    return _verify_app_check_token(token)
+
+
+def _verify_app_check_token(token: str) -> tuple[bool, str]:
+    """Signed, unexpired App Check JWT for this Firebase project's Android app."""
+    global _app_check_jwks
     try:
         header = jwt.get_unverified_header(token)
         if header.get("alg") != "RS256" or header.get("typ") != "JWT":

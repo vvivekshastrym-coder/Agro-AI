@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex,follow" />
+  <title>Driver documents checklist — Agro AI</title>
+  <link rel="icon" type="image/png" href="/favicon.png" />
+  <link rel="stylesheet" href="/css/fonts.css" />
+  <style>
+    :root{--forest:#234b36;--saffron:#e58a2d;--ink:#202820;--muted:#667268;--line:#dfe5dd;--paper:#fbfaf5;--white:#fff}
+    *{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font-family:Inter,Arial,sans-serif;line-height:1.55}
+    header{background:var(--white);border-bottom:1px solid var(--line)}.bar{max-width:760px;margin:auto;padding:14px 18px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+    a{color:var(--forest)}.brand{font-weight:800;text-decoration:none;color:var(--forest)}select{padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:white;font:inherit;color:var(--ink)}
+    main{max-width:760px;margin:26px auto;padding:0 18px 40px}.card{background:var(--white);border:1px solid var(--line);border-radius:18px;padding:22px;margin:14px 0;box-shadow:0 4px 18px #2030200b}
+    h1{font-size:clamp(24px,5vw,32px);line-height:1.2;margin:0 0 8px}h2{font-size:18px;margin:0 0 12px}.muted{color:var(--muted)}.tag{display:inline-block;background:#fdf1e4;color:#7a400b;border-radius:20px;padding:4px 10px;font-size:12px;font-weight:700;margin-bottom:10px}.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+    ul{padding-left:24px;margin:0}li{padding:6px 0}.actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}.btn{display:inline-block;text-decoration:none;border-radius:10px;padding:11px 16px;font-weight:700}.primary{background:var(--forest);color:white}.secondary{border:1px solid var(--line);background:white}
+    .note{border-left:4px solid var(--saffron);padding:10px 12px;background:#fff9f1;border-radius:0 10px 10px 0;font-size:14px}.back{font-size:13px;font-weight:600}
+    @media(max-width:380px){main{margin-top:16px;padding-left:12px;padding-right:12px}.card{padding:17px}.bar{padding:12px}}
+  </style>
+</head>
+<body>
+  <header><div class="bar"><a class="brand" href="/">🌾 Agro AI</a><label><span class="sr-only" id="languageLabel">Language</span><select id="language" aria-labelledby="languageLabel"><option value="en">English</option><option value="kn">ಕನ್ನಡ</option><option value="hi">हिन्दी</option></select></label></div></header>
+  <main>
+    <a class="back" href="/login?as=driver" id="backLink">← Driver sign in</a>
+    <section class="card">
+      <span class="tag" id="tag">Before you register</span>
+      <h1 id="title">Driver documents checklist</h1>
+      <p class="muted" id="intro">Gather these items before starting your Agro AI driver application. The application will show which items apply to each vehicle.</p>
+      <div class="note" id="privacy">Never upload an unmasked Aadhaar card or enter your full bank account number. Cover the first eight Aadhaar digits, or provide only the last four digits.</div>
+    </section>
+    <section class="card"><h2 id="coreTitle">Start with these</h2><ul id="coreList"></ul></section>
+    <section class="card"><h2 id="moreTitle">Other application items</h2><ul id="moreList"></ul></section>
+    <div class="actions"><a class="btn primary" href="/logistics/register/driver" id="startLink">Start driver registration</a><a class="btn secondary" href="/logistics" id="backLogistics">Back to Logistics</a></div>
+  </main>
+  <script>
+    const copy={
+      en:{tag:'Before you register',title:'Driver documents checklist',intro:'Gather these items before starting your Agro AI driver application. The application will show which items apply to each vehicle.',privacy:'Never upload an unmasked Aadhaar card or enter your full bank account number. Cover the first eight Aadhaar digits, or provide only the last four digits.',coreTitle:'Start with these',core:['Driving licence: front and back, licence number, class and expiry date.','Vehicle registration certificate (RC) and registration number for each vehicle.','Valid vehicle insurance and its expiry date for each vehicle.'],moreTitle:'Other application items',more:['A recent profile photo.','Four photos of each vehicle: front, back, side and loading area.','Fitness certificate and permit when required for your vehicle type.','Masked Aadhaar copy or only its last four digits.','Payout details: UPI ID, or account holder name, IFSC and only the last four account digits.','Your address, service districts, PIN codes and goods you can carry.'],back:'← Driver sign in',start:'Start driver registration',backLogistics:'Back to Logistics'},
+      kn:{tag:'ನೋಂದಣಿಗೆ ಮೊದಲು',title:'ಚಾಲಕರ ದಾಖಲೆಗಳ ಪರಿಶೀಲನಾಪಟ್ಟಿ',intro:'Agro AI ಚಾಲಕ ಅರ್ಜಿಯನ್ನು ಆರಂಭಿಸುವ ಮೊದಲು ಈ ದಾಖಲೆಗಳನ್ನು ಸಿದ್ಧಪಡಿಸಿ. ಪ್ರತಿ ವಾಹನಕ್ಕೆ ಅನ್ವಯಿಸುವ ದಾಖಲೆಗಳನ್ನು ಅರ್ಜಿಯಲ್ಲಿ ತೋರಿಸಲಾಗುತ್ತದೆ.',privacy:'ಮರೆಮಾಡದ ಆಧಾರ್ ಕಾರ್ಡ್ ಅಪ್‌ಲೋಡ್ ಮಾಡಬೇಡಿ ಅಥವಾ ಪೂರ್ಣ ಬ್ಯಾಂಕ್ ಖಾತೆ ಸಂಖ್ಯೆಯನ್ನು ನಮೂದಿಸಬೇಡಿ. ಆಧಾರ್‌ನ ಮೊದಲ 8 ಅಂಕಿಗಳನ್ನು ಮುಚ್ಚಿ ಅಥವಾ ಕೊನೆಯ 4 ಅಂಕಿಗಳನ್ನು ಮಾತ್ರ ನೀಡಿ.',coreTitle:'ಮೊದಲು ಇವುಗಳನ್ನು ಸಿದ್ಧಪಡಿಸಿ',core:['ಚಾಲನಾ ಪರವಾನಗಿ: ಮುಂಭಾಗ ಮತ್ತು ಹಿಂಭಾಗ, ಪರವಾನಗಿ ಸಂಖ್ಯೆ, ವರ್ಗ ಮತ್ತು ಅವಧಿ ಮುಗಿಯುವ ದಿನಾಂಕ.','ಪ್ರತಿ ವಾಹನದ ನೋಂದಣಿ ಪ್ರಮಾಣಪತ್ರ (RC) ಮತ್ತು ನೋಂದಣಿ ಸಂಖ್ಯೆ.','ಪ್ರತಿ ವಾಹನದ ಮಾನ್ಯ ವಿಮೆ ಮತ್ತು ಅದರ ಅವಧಿ ಮುಗಿಯುವ ದಿನಾಂಕ.'],moreTitle:'ಅರ್ಜಿಗೆ ಬೇಕಾಗುವ ಇತರ ವಿವರಗಳು',more:['ಇತ್ತೀಚಿನ ನಿಮ್ಮ ಫೋಟೋ.','ಪ್ರತಿ ವಾಹನದ ನಾಲ್ಕು ಫೋಟೋಗಳು: ಮುಂಭಾಗ, ಹಿಂಭಾಗ, ಬದಿ ಮತ್ತು ಸರಕು ತುಂಬುವ ಭಾಗ.','ವಾಹನದ ಪ್ರಕಾರಕ್ಕೆ ಅಗತ್ಯವಿದ್ದರೆ ಫಿಟ್‌ನೆಸ್ ಪ್ರಮಾಣಪತ್ರ ಮತ್ತು ಪರವಾನಗಿ.','ಮರೆಮಾಡಿದ ಆಧಾರ್ ಪ್ರತಿ ಅಥವಾ ಅದರ ಕೊನೆಯ 4 ಅಂಕಿಗಳು ಮಾತ್ರ.','ಪಾವತಿ ವಿವರಗಳು: UPI ID ಅಥವಾ ಖಾತೆದಾರರ ಹೆಸರು, IFSC ಮತ್ತು ಖಾತೆಯ ಕೊನೆಯ 4 ಅಂಕಿಗಳು ಮಾತ್ರ.','ನಿಮ್ಮ ವಿಳಾಸ, ಸೇವಾ ಜಿಲ್ಲೆಗಳು, PIN ಕೋಡ್‌ಗಳು ಮತ್ತು ಸಾಗಿಸಬಹುದಾದ ಸರಕುಗಳು.'],back:'← ಚಾಲಕರ ಸೈನ್ ಇನ್',start:'ಚಾಲಕರ ನೋಂದಣಿ ಆರಂಭಿಸಿ',backLogistics:'ಲಾಜಿಸ್ಟಿಕ್ಸ್‌ಗೆ ಹಿಂತಿರುಗಿ'},
+      hi:{tag:'पंजीकरण से पहले',title:'ड्राइवर दस्तावेज़ों की सूची',intro:'Agro AI ड्राइवर आवेदन शुरू करने से पहले ये दस्तावेज़ तैयार रखें। आवेदन में हर वाहन पर लागू दस्तावेज़ दिखेंगे।',privacy:'बिना छिपाए आधार कार्ड अपलोड न करें और पूरा बैंक खाता नंबर न भरें। आधार के पहले 8 अंक ढकें या केवल आखिरी 4 अंक दें।',coreTitle:'पहले ये तैयार रखें',core:['ड्राइविंग लाइसेंस: आगे और पीछे की तस्वीर, लाइसेंस नंबर, श्रेणी और समाप्ति तिथि।','हर वाहन का पंजीकरण प्रमाणपत्र (RC) और पंजीकरण नंबर।','हर वाहन का वैध बीमा और उसकी समाप्ति तिथि।'],moreTitle:'आवेदन की अन्य जानकारी',more:['हाल की अपनी फोटो।','हर वाहन की चार तस्वीरें: आगे, पीछे, साइड और सामान रखने की जगह।','वाहन के प्रकार के अनुसार फिटनेस प्रमाणपत्र और परमिट, यदि आवश्यक हों।','छिपाई गई आधार प्रति या केवल उसके आखिरी 4 अंक।','भुगतान विवरण: UPI ID, या खाताधारक का नाम, IFSC और केवल खाते के आखिरी 4 अंक।','आपका पता, सेवा जिले, PIN कोड और ले जाए जा सकने वाले सामान।'],back:'← ड्राइवर साइन इन',start:'ड्राइवर पंजीकरण शुरू करें',backLogistics:'लॉजिस्टिक्स पर लौटें'}
+    };
+    const language=document.getElementById('language');
+    let saved='en';
+    try { saved=sessionStorage.getItem('agroDriverLoginLang')||localStorage.getItem('agroAiLang')||'en'; } catch(_) {}
+    language.value=['en','kn','hi'].includes(saved)?saved:'en';
+    function render(){const d=copy[language.value];document.documentElement.lang=language.value;for(const id of ['tag','title','intro','privacy','coreTitle','moreTitle','backLink','startLink','backLogistics'])document.getElementById(id).textContent=d[{tag:'tag',title:'title',intro:'intro',privacy:'privacy',coreTitle:'coreTitle',moreTitle:'moreTitle',backLink:'back',startLink:'start',backLogistics:'backLogistics'}[id]];for(const id of ['coreList','moreList']){const key=id==='coreList'?'core':'more';document.getElementById(id).innerHTML=d[key].map(x=>'<li>'+x+'</li>').join('');}try{sessionStorage.setItem('agroDriverLoginLang',language.value)}catch(_){}}
+    language.addEventListener('change',render);render();
+  </script>
+</body>
+</html>

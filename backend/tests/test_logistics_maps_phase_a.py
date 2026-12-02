@@ -1,0 +1,197 @@
+"""Phase A test suite for Logistics Maps, App-Only Access, and API Security."""
+import uuid
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.auth.deps import get_current_user
+from app.database.connection import Base, get_db
+from app.database.models import (
+    AdminAuditLog,
+    AdminUser,
+    AdminUserRole,
+    AppFeatureConfig,
+    Driver,
+    LogisticsTrip,
+    MapBudgetConfig,
+    TripStatus,
+    User,
+    UserRole,
+    VerificationStatus,
+)
+from app.main import app
+from app.services.map_provider import GoogleProvider, MapResult
+from app.services.security_rate_limiter import ensure_phase_a_schema
+
+
+@pytest.fixture()
+def ctx():
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(bind=engine)
+    SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    db = SessionLocal()
+    ensure_phase_a_schema(db)
+
+    farmer = User(id="farmer-1", role=UserRole.farmer, full_name="Farmer One", phone="+919999900001", is_verified=True)
+    driver_user = User(id="driver-u1", role=UserRole.driver, full_name="Driver One", phone="+919999900002", is_verified=True)
+    super_admin_u = User(id="sa-1", role=UserRole.admin, full_name="Super Admin", email="sa@agroai.in", is_verified=True)
+    sa_rec = AdminUser(id="sa-rec-1", user_id="sa-1", role=AdminUserRole.super_admin, is_active=True)
+    drv = Driver(id="driver-1", user_id="driver-u1", verification_status=VerificationStatus.verified)
+    db.add_all([farmer, driver_user, super_admin_u, sa_rec, drv])
+    db.commit()
+
+    current = {"user": farmer}
+    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[get_current_user] = lambda: current["user"]
+
+    yield db, current, farmer, driver_user, super_admin_u
+    app.dependency_overrides.clear()
+    db.close()
+
+
+def test_web_preview_coming_soon_and_verified_play_url(ctx):
+    db, _, _, _, _ = ctx
+    client = TestClient(app)
+
+    # Default: no verified Play URL -> coming_soon=True, play_store_url=None
+    r = client.get("/api/access/features?client_platform=web")
+    assert r.status_code == 200
+    lb = r.json()["features"]["logistics_booking"]
+    assert lb["allowed"] is False
+    assert lb["mode"] == "preview_app_required"
+    assert lb["coming_soon"] is True
+    assert lb["play_store_url"] is None
+
+    # Waitlist signup works
+    w = client.post("/api/access/waitlist", json={"feature_key": "logistics_booking", "email": "farmer@example.com"})
+    assert w.status_code == 200
+
+    # Configure verified Play URL
+    cfg = db.query(AppFeatureConfig).filter(AppFeatureConfig.feature_key == "logistics_booking").first()
+    cfg.play_store_url = "https://play.google.com/store/apps/details?id=com.agroai.kisan"
+    cfg.play_listing_verified = True
+    db.commit()
+
+    r2 = client.get("/api/access/features?client_platform=web")
+    lb2 = r2.json()["features"]["logistics_booking"]
+    assert lb2["coming_soon"] is False
+    assert lb2["play_store_url"] == "https://play.google.com/store/apps/details?id=com.agroai.kisan"
+
+
+def test_globally_disabled_feature_and_wrong_role_rejected(ctx):
+    db, current, farmer, _, _ = ctx
+    client = TestClient(app)
+
+    # Globally disabled logistics_booking blocks both web and android
+    cfg = db.query(AppFeatureConfig).filter(AppFeatureConfig.feature_key == "logistics_booking").first()
+    cfg.enabled_globally = False
+    db.commit()
+    payload = {
+        "pickup_address": "Mandya",
+        "pickup_lat": 12.5,
+        "pickup_lon": 76.9,
+        "dest_address": "Bengaluru",
+        "dest_lat": 12.9,
+        "dest_lon": 77.5,
+        "crop": "Tomato",
+        "quantity_tons": 1.0,
+    }
+    r_web = client.post("/api/logistics/search", json=payload)
+    assert r_web.status_code == 403
+    r_app = client.post("/api/logistics/search", headers={"x-client-platform": "android"}, json=payload)
+    assert r_app.status_code == 403
+
+    # Farmer cannot access Super Admin logistics-maps endpoint
+    current["user"] = farmer
+    r_sa = client.get("/api/admin/logistics-maps/overview")
+    assert r_sa.status_code in (401, 403)
+
+
+def test_invalid_coords_and_farm_gate_pins(ctx):
+    _, _, _, _, _ = ctx
+    client = TestClient(app)
+
+    # Outside India bounds -> 400
+    bad = client.post("/api/maps/farm-pins", json={"label": "London Farm", "lat": 51.5, "lng": -0.1})
+    assert bad.status_code == 400
+
+    # Inside India -> 200 & driver verify
+    ok = client.post("/api/maps/farm-pins", json={"label": "Mandya Gate", "lat": 12.52, "lng": 76.89})
+    assert ok.status_code == 200
+    pin_id = ok.json()["id"]
+    ver = client.post(f"/api/maps/farm-pins/{pin_id}/verify")
+    assert ver.status_code == 200
+    assert ver.json()["verified_by_driver"] is True
+
+
+def test_rate_limit_429_and_budget_cap_and_provider_failure(ctx, monkeypatch):
+    db, _, _, _, _ = ctx
+    client = TestClient(app)
+
+    # Route Matrix limit is 3/min/user -> 4th call returns 429
+    payload = {"origins": [{"lat": 12.52, "lng": 76.89}], "destinations": [{"lat": 12.97, "lng": 77.59}]}
+    for _ in range(3):
+        assert client.post("/api/maps/route-matrix", json=payload).status_code == 200
+    r4 = client.post("/api/maps/route-matrix", json=payload)
+    assert r4.status_code == 429
+
+    # Provider failure returns available=False (never guessed numbers)
+    monkeypatch.setenv("GOOGLE_MAPS_SERVER_KEY", "test-key-not-real")
+    monkeypatch.setattr(GoogleProvider, "route", lambda self, *a, **kw: MapResult(available=False, reason="Provider timeout", provider="google", request_id="req-fail-1"))
+    r_fail = client.post("/api/maps/route", json={"origin_lat": 12.52, "origin_lng": 76.89, "dest_lat": 12.97, "dest_lng": 77.59})
+    assert r_fail.status_code == 200
+    assert r_fail.json()["available"] is False
+    assert r_fail.json()["distance_km"] is None
+
+    # Budget cap hard stop shuts off paid calls
+    cfg = db.query(MapBudgetConfig).filter(MapBudgetConfig.id == "default").first()
+    cfg.hard_stop_active = True
+    db.commit()
+    prov = GoogleProvider(api_key="test-key", db=db)
+    # Restore real route method check on budget
+    from app.services.security_rate_limiter import check_and_increment_map_budget
+    allowed, reason = check_and_increment_map_budget(db, "routes", 1.0)
+    assert allowed is False
+    assert "budget" in reason.lower()
+
+
+def test_location_consent_and_delivery_status_audit(ctx):
+    db, current, farmer, driver_user, _ = ctx
+    client = TestClient(app)
+
+    trip = LogisticsTrip(
+        id="trip-1",
+        farmer_id="farmer-1",
+        driver_id="driver-1",
+        pickup_address="Mandya",
+        pickup_lat=12.52,
+        pickup_lon=76.89,
+        dest_address="Bengaluru",
+        dest_lat=12.97,
+        dest_lon=77.59,
+        crop_type="Tomato",
+        quantity_tons=1.0,
+        status=TripStatus.DRIVER_ASSIGNED,
+    )
+    db.add(trip)
+    db.commit()
+
+    # Without driver consent, farmer sees available=False
+    current["user"] = farmer
+    loc0 = client.get("/api/maps/trips/trip-1/driver-location")
+    assert loc0.status_code == 200
+    assert loc0.json()["available"] is False
+
+    # Driver grants foreground consent
+    current["user"] = driver_user
+    c_res = client.post("/api/maps/trips/trip-1/location-consent", json={"consent_granted": True})
+    assert c_res.status_code == 200
+    assert c_res.json()["mode"] == "foreground_only"
+
+    # Delivery status 'delivered' writes audit log and stops location sharing
+    s_res = client.post("/api/maps/trips/trip-1/status", json={"status": "delivered", "note": "Unloaded at APMC"})
+    assert s_res.status_code == 200
+    assert s_res.json()["audit_logged"] is True
+    assert db.query(AdminAuditLog).filter(AdminAuditLog.action == "trip_status_delivered").count() == 1

@@ -1,3 +1,4 @@
+import logging
 import os
 import time
 import uuid
@@ -10,6 +11,8 @@ from typing import Optional, Dict, List, Any
 from ..database.connection import get_db
 from ..database.models import User, UserRole, PhoneOtpRecord
 from ..auth.deps import get_current_user, get_optional_current_user, GUEST_SESSION_SECRET
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -174,20 +177,40 @@ def _client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
-def _enforce_otp_ip_limit(request: Request) -> None:
+_OTP_RATE_LIMITED = HTTPException(
+    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+    detail={"error": {"code": "RATE_LIMITED", "message": "Too many OTP requests. Please try again later."}},
+)
+
+
+def _enforce_otp_ip_limit(request: Request, db: Optional[Session] = None) -> None:
     """Per-IP cap on OTP sends so one client cannot cycle many numbers (SMS pumping / cost abuse).
-    Per-process memory: on serverless this is best-effort; the per-phone DB limits remain authoritative."""
+    The in-process list is a fast first check; the shared DB counter (api_rate_limits) holds the
+    limit across serverless instances. Both return the same generic message (no enumeration)."""
     ip = _client_ip(request)
     now_ts = time.time()
     recent = [t for t in _OTP_IP_SENDS.get(ip, []) if now_ts - t < 3600]
     if len(recent) >= OTP_IP_MAX_SENDS_PER_HOUR:
         _OTP_IP_SENDS[ip] = recent
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail={"error": {"code": "RATE_LIMITED", "message": "Too many OTP requests. Please try again later."}},
-        )
+        raise _OTP_RATE_LIMITED
     recent.append(now_ts)
     _OTP_IP_SENDS[ip] = recent
+    if db is None:
+        return
+    from ..services.security_rate_limiter import check_rate_limit
+    try:
+        check_rate_limit(db, bucket_key=f"otp_send_ip:{ip}", limit=OTP_IP_MAX_SENDS_PER_HOUR,
+                         window_seconds=3600, ip_address=ip, endpoint="/api/auth/phone-otp/send")
+    except HTTPException as exc:
+        if exc.status_code in (status.HTTP_429_TOO_MANY_REQUESTS, status.HTTP_403_FORBIDDEN):
+            raise _OTP_RATE_LIMITED
+        raise
+    except Exception as exc:  # shared store unavailable: keep the per-process and per-phone limits
+        logger.warning("Shared OTP IP rate limiter unavailable: %s", exc)
+        try:
+            db.rollback()
+        except Exception:
+            pass
 
 
 @router.post("/phone-otp/send")
@@ -196,7 +219,7 @@ async def send_phone_otp(body: PhoneOtpSendRequest, request: Request, db: Sessio
     Generates a cryptographically secure 6-digit OTP and dispatches it via real SMS.
     Enforces cooldown and window limits across distributed instances.
     """
-    _enforce_otp_ip_limit(request)
+    _enforce_otp_ip_limit(request, db)
     digits = normalize_indian_phone(body.phone)
     if len(digits) != 10:
         raise HTTPException(

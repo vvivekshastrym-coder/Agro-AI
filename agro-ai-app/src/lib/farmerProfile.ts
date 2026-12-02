@@ -207,7 +207,7 @@ export async function getFarmerProfile(userId: string): Promise<FarmerProfile | 
  */
 export async function getFarmerFarms(userId: string): Promise<Farm[]> {
   const { data, error } = await supabase
-    .from("farms")
+    .from("farmer_farms")
     .select("*")
     .eq("user_id", userId)
     .order("created_at", { ascending: true });
@@ -225,7 +225,7 @@ export async function getFarmerFarms(userId: string): Promise<Farm[]> {
 export async function getFarmCrops(farmIds: string[]): Promise<FarmCrop[]> {
   if (!farmIds || farmIds.length === 0) return [];
   const { data, error } = await supabase
-    .from("farm_crops")
+    .from("farmer_farm_crops")
     .select("*")
     .in("farm_id", farmIds)
     .order("created_at", { ascending: true });
@@ -283,7 +283,7 @@ export async function saveFarmsAndCrops(
     }
 
     const { data: savedFarm, error: farmErr } = await supabase
-      .from("farms")
+      .from("farmer_farms")
       .upsert(farmPayload)
       .select()
       .single();
@@ -304,7 +304,7 @@ export async function saveFarmsAndCrops(
         };
         if (crop.id) cropPayload.id = crop.id;
 
-        const { error: cropErr } = await supabase.from("farm_crops").upsert(cropPayload);
+        const { error: cropErr } = await supabase.from("farmer_farm_crops").upsert(cropPayload);
         if (cropErr) {
           console.warn("Error saving crop:", cropErr);
         }

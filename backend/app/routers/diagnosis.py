@@ -397,7 +397,7 @@ async def analyze_diagnosis(
             scientific_name=res.get("scientific_name"),
             confidence=res.get("confidence") if isinstance(res.get("confidence"), (int, float)) and not isinstance(res.get("confidence"), bool) else None,
             severity=res.get("severity"), evidence=res.get("evidence", []),
-            organic_treatment=res.get("organic_treatment", []), chemical_treatment=[], dosage=[],
+            organic_treatment=res.get("organic_treatment", []), chemical_treatment=res.get("chemical_treatment", []), dosage=[],
             prevention=res.get("prevention", []), spray_window=None, expected_recovery_days=None,
             warnings=res.get("warnings", []), model=res.get("model_used", "vision-model"),
             model_version=res.get("engine_version", "3.0-two-stage")[:20],

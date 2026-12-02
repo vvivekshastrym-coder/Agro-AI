@@ -26,37 +26,45 @@ class MandiMarketService:
 
     @classmethod
     def ensure_seed_data(cls, db: Session) -> int:
-        """Seeds verified benchmark prices for initial Karnataka APMC markets if empty."""
-        try:
-            count = db.query(MandiPriceRecord).count()
-        except Exception:
-            db.rollback()
-            try:
-                from ...database.connection import engine
-                MandiPriceRecord.__table__.create(bind=engine, checkfirst=True)
-                count = db.query(MandiPriceRecord).count()
-            except Exception as _e:
-                logger.error("Failed to ensure mandi_prices table or seed data: %s", _e)
-                return 0
+        """Ensures schema & canonical commodity catalogue exist without injecting fake/seed prices."""
+        from .manual_mandi_service import ensure_mandi_manual_schema
 
-        if count == 0:
-            logger.info("Initializing mandi_prices table with verified initial APMC market benchmarks...")
-            records = get_verified_reference_records()
-            return cls.save_records(db, records)
+        try:
+            ensure_mandi_manual_schema(db)
+        except Exception as _e:
+            db.rollback()
+            logger.error("Failed to ensure mandi schema: %s", _e)
         return 0
 
     @classmethod
     def save_records(cls, db: Session, records: List[MandiPriceSchema]) -> int:
-        """Saves or updates validated Mandi price records in the database with conflict handling."""
+        """Saves or updates validated Mandi price records without overwriting newer higher-priority verified records."""
+        from .manual_mandi_service import (
+            ORIGIN_CLASS_MAP,
+            ORIGIN_PRIORITY_MAP,
+            ensure_mandi_manual_schema,
+            normalise_price_units,
+            resolve_canonical_commodity,
+        )
+
+        ensure_mandi_manual_schema(db)
         resolved = detect_and_resolve_conflicts(records)
         saved_count = 0
 
         for r in resolved:
-            # Query existing entry by unique constraint
+            if r.min_price <= 0 or r.max_price <= 0 or r.modal_price <= 0:
+                continue
+            comm = resolve_canonical_commodity(db, r.commodity)
+            canonical_comm = comm.canonical_name if comm else r.commodity
+            origin = "official_feed" if r.source_name in ("AGMARKNET", "e-NAM", "Karnataka APMC Portal") else "authorised_feed"
+            priority = ORIGIN_PRIORITY_MAP[origin]
+            origin_class = ORIGIN_CLASS_MAP[origin]
+            unit_norm, min_norm, max_norm, modal_norm = normalise_price_units(r.unit, r.min_price, r.max_price, r.modal_price)
+
             existing = (
                 db.query(MandiPriceRecord)
                 .filter(
-                    MandiPriceRecord.commodity == r.commodity,
+                    MandiPriceRecord.commodity == canonical_comm,
                     MandiPriceRecord.market == r.market,
                     MandiPriceRecord.market_date == r.market_date,
                     MandiPriceRecord.unit == r.unit,
@@ -66,18 +74,34 @@ class MandiMarketService:
             )
 
             if existing:
+                # Never overwrite a newer verified or higher-priority record
+                existing_date = existing.reporting_date or existing.market_date
+                if existing.verification_status == "verified" and (
+                    existing_date > r.market_date or existing.source_priority < priority
+                ):
+                    continue
                 existing.min_price = r.min_price
                 existing.max_price = r.max_price
                 existing.modal_price = r.modal_price
+                existing.min_price_original = r.min_price
+                existing.max_price_original = r.max_price
+                existing.modal_price_original = r.modal_price
+                existing.unit_normalised = unit_norm
+                existing.min_price_normalised = min_norm
+                existing.max_price_normalised = max_norm
+                existing.modal_price_normalised = modal_norm
                 existing.arrival_quantity = r.arrival_quantity
                 existing.arrival_unit = r.arrival_unit
                 existing.source_url = r.source_url
                 existing.verification_status = r.verification_status
+                existing.reporting_date = r.market_date
+                existing.retrieved_at = datetime.now()
                 existing.fetched_at = datetime.now()
                 existing.updated_at = datetime.now()
             else:
                 db_record = MandiPriceRecord(
-                    commodity=r.commodity,
+                    commodity_id=comm.id if comm else None,
+                    commodity=canonical_comm,
                     market=r.market,
                     district=r.district,
                     state=r.state,
@@ -86,12 +110,27 @@ class MandiMarketService:
                     modal_price=r.modal_price,
                     currency=r.currency,
                     unit=r.unit,
+                    unit_original=r.unit,
+                    min_price_original=r.min_price,
+                    max_price_original=r.max_price,
+                    modal_price_original=r.modal_price,
+                    unit_normalised=unit_norm,
+                    min_price_normalised=min_norm,
+                    max_price_normalised=max_norm,
+                    modal_price_normalised=modal_norm,
                     arrival_quantity=r.arrival_quantity,
                     arrival_unit=r.arrival_unit,
                     market_date=r.market_date,
+                    reporting_date=r.market_date,
                     source_name=r.source_name,
                     source_url=r.source_url,
+                    origin=origin,
+                    origin_class=origin_class,
+                    source_priority=priority,
+                    is_manual=False,
+                    is_test=False,
                     fetched_at=datetime.now(),
+                    retrieved_at=datetime.now(),
                     verification_status=r.verification_status,
                 )
                 db.add(db_record)
@@ -117,84 +156,35 @@ class MandiMarketService:
         market_date: Optional[str] = None,
         min_price: Optional[float] = None,
         max_price: Optional[float] = None,
-        limit: int = 20,
+        search: Optional[str] = None,
+        limit: int = 50,
         page: int = 1,
     ) -> Dict[str, Any]:
-        """Retrieves verified commodity prices with filtering, pagination, and metadata."""
-        cls.ensure_seed_data(db)
+        """Retrieves verified, non-test commodity prices via the shared ManualMandiService."""
+        from .manual_mandi_service import ManualMandiService
 
-        query = db.query(MandiPriceRecord)
-
-        if commodity:
-            query = query.filter(MandiPriceRecord.commodity.ilike(f"%{commodity.strip()}%"))
-        if state:
-            query = query.filter(MandiPriceRecord.state.ilike(f"%{state.strip()}%"))
-        if district:
-            query = query.filter(MandiPriceRecord.district.ilike(f"%{district.strip()}%"))
-        if market:
-            query = query.filter(MandiPriceRecord.market.ilike(f"%{market.strip()}%"))
-        if market_date:
-            query = query.filter(MandiPriceRecord.market_date == market_date.strip())
-        if min_price is not None:
-            query = query.filter(MandiPriceRecord.modal_price >= min_price)
-        if max_price is not None:
-            query = query.filter(MandiPriceRecord.modal_price <= max_price)
-
-        total = query.count()
-        safe_limit = max(1, min(limit, 100))
-        safe_page = max(1, page)
-        offset = (safe_page - 1) * safe_limit
-
-        records = (
-            query.order_by(
-                desc(MandiPriceRecord.market_date),
-                desc(MandiPriceRecord.fetched_at),
-                MandiPriceRecord.market.asc(),
-            )
-            .offset(offset)
-            .limit(safe_limit)
-            .all()
+        res = ManualMandiService.get_farmer_prices(
+            db=db,
+            commodity=commodity,
+            state=state,
+            district=district,
+            market=market,
+            reporting_date=market_date,
+            search=search,
+            page=page,
+            limit=limit,
         )
-
-        items = [
-            {
-                "id": r.id,
-                "commodity": r.commodity,
-                "market": r.market,
-                "district": r.district,
-                "state": r.state,
-                "min_price": r.min_price,
-                "max_price": r.max_price,
-                "modal_price": r.modal_price,
-                "currency": r.currency,
-                "unit": r.unit,
-                "arrival_quantity": r.arrival_quantity,
-                "arrival_unit": r.arrival_unit,
-                "market_date": r.market_date,
-                "source_name": r.source_name,
-                "source_url": r.source_url,
-                "fetched_at": r.fetched_at.isoformat() if r.fetched_at else None,
-                "verification_status": r.verification_status,
-            }
-            for r in records
-        ]
-
-        # Distinct sources representation
         sources_list = [
             s[0]
-            for s in db.query(MandiPriceRecord.source_name).distinct().all()
+            for s in db.query(MandiPriceRecord.source_name)
+            .filter(MandiPriceRecord.verification_status == "verified", MandiPriceRecord.is_test == False)
+            .distinct()
+            .all()
             if s[0]
         ]
-
-        return {
-            "total": total,
-            "page": safe_page,
-            "limit": safe_limit,
-            "has_more": offset + safe_limit < total,
-            "records": items,
-            "sources": sources_list,
-            "last_updated": _LAST_SUCCESSFUL_REFRESH.isoformat() if _LAST_SUCCESSFUL_REFRESH else datetime.now().isoformat(),
-        }
+        res["sources"] = sources_list
+        res["last_updated"] = _LAST_SUCCESSFUL_REFRESH.isoformat() if _LAST_SUCCESSFUL_REFRESH else datetime.now().isoformat()
+        return res
 
     @classmethod
     def get_commodity_prices(
@@ -297,47 +287,61 @@ class MandiMarketService:
     @classmethod
     async def refresh_market_data(cls, db: Session, actor: Optional[str] = "admin") -> Dict[str, Any]:
         """
-        Executes a multi-source data refresh.
-        Collects from preferred official sources first (AGMARKNET, e-NAM, Karnataka APMC),
-        merges with benchmark reference feeds, validates, and stores results.
+        Executes a multi-source automatic data refresh.
+        Logs to mandi_sync_runs; on failure, leaves existing records untouched and creates data quality issues.
         """
         global _LAST_SUCCESSFUL_REFRESH
+        from ...database.models import MandiSyncRun
+        from .manual_mandi_service import ManualMandiService, ensure_mandi_manual_schema
+        import uuid
+
+        ensure_mandi_manual_schema(db)
         start_time = datetime.now()
+        run = MandiSyncRun(
+            id=str(uuid.uuid4()),
+            provider_name="AGMARKNET+eNAM+KarnatakaAPMC",
+            status="running",
+            triggered_by=actor,
+        )
+        db.add(run)
+        db.commit()
+
         collected_records: List[MandiPriceSchema] = []
         errors: List[str] = []
 
-        # 1. Fetch from AGMARKNET
-        try:
-            ag_records = await AgmarknetSource.fetch_prices(state="Karnataka")
-            collected_records.extend(ag_records)
-        except Exception as exc:
-            errors.append(f"AGMARKNET error: {exc}")
+        for label, fetcher in (
+            ("AGMARKNET", lambda: AgmarknetSource.fetch_prices(state="Karnataka")),
+            ("e-NAM", lambda: EnamSource.fetch_prices(state="Karnataka")),
+            ("Karnataka APMC", lambda: KarnatakaApmcSource.fetch_prices()),
+        ):
+            try:
+                recs = await fetcher()
+                collected_records.extend(recs)
+            except Exception as exc:
+                errors.append(f"{label} error: {exc}")
 
-        # 2. Fetch from e-NAM
-        try:
-            enam_records = await EnamSource.fetch_prices(state="Karnataka")
-            collected_records.extend(enam_records)
-        except Exception as exc:
-            errors.append(f"e-NAM error: {exc}")
+        saved_count = 0
+        if collected_records:
+            saved_count = cls.save_records(db, collected_records)
+            _LAST_SUCCESSFUL_REFRESH = datetime.now()
+            run.status = "partial" if errors else "success"
+            dates = [r.market_date for r in collected_records if getattr(r, "market_date", None)]
+            run.latest_reporting_date = max(dates) if dates else None
+        else:
+            run.status = "failed" if errors else "partial"
 
-        # 3. Fetch from Karnataka APMC portal
-        try:
-            kar_records = await KarnatakaApmcSource.fetch_prices()
-            collected_records.extend(kar_records)
-        except Exception as exc:
-            errors.append(f"Karnataka APMC error: {exc}")
+        run.records_fetched = len(collected_records)
+        run.records_saved = saved_count
+        run.error_message = "; ".join(errors) if errors else None
+        run.completed_at = datetime.now()
+        db.commit()
 
-        # 4. Include verified benchmarks for core Karnataka mandis (Mandya, Mysuru, Maddur, etc.)
-        ref_records = get_verified_reference_records()
-        collected_records.extend(ref_records)
-
-        # 5. Validate, detect conflicts, and persist
-        saved_count = cls.save_records(db, collected_records)
-        _LAST_SUCCESSFUL_REFRESH = datetime.now()
+        ManualMandiService.detect_data_quality_issues(db, actor_id=actor or "system")
 
         audit_entry = {
-            "timestamp": _LAST_SUCCESSFUL_REFRESH.isoformat(),
+            "timestamp": datetime.now().isoformat(),
             "actor": actor,
+            "sync_run_id": run.id,
             "records_processed": len(collected_records),
             "records_saved": saved_count,
             "errors": errors,
@@ -346,8 +350,9 @@ class MandiMarketService:
         _REFRESH_AUDIT_LOGS.append(audit_entry)
 
         return {
-            "status": "success",
-            "message": f"Mandi markets data refresh completed. {saved_count} records processed.",
+            "status": run.status,
+            "sync_run_id": run.id,
+            "message": f"Mandi markets data refresh {run.status}. {saved_count} records processed.",
             "records_saved": saved_count,
             "audit": audit_entry,
         }

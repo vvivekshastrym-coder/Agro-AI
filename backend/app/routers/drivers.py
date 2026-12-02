@@ -158,6 +158,30 @@ async def get_my_application(db: Session = Depends(get_db), user: User = Depends
     return data
 
 
+# Where a signed-in user who chose "I'm a Driver" on the login screen should land.
+# The login toggle is only intent: this reads the stored application and never grants a role.
+WIZARD_ROUTE = "/logistics/register/driver"
+STATUS_ROUTE = "/logistics/application"
+NEXT_STEP_BY_STATUS = {
+    "draft": ("wizard", WIZARD_ROUTE),
+    "submitted": ("status", STATUS_ROUTE),
+    "under_review": ("status", STATUS_ROUTE),
+    "needs_info": ("status", STATUS_ROUTE),
+    "approved": ("status", STATUS_ROUTE),
+    "rejected": ("status", STATUS_ROUTE),
+    "suspended": ("status", STATUS_ROUTE),
+}
+
+
+@router.get("/me/next")
+async def next_route_after_login(db: Session = Depends(get_db), user: User = Depends(require_member)):
+    p = _profile(db, user)
+    if p is None:
+        return {"status": None, "view": "wizard", "route": WIZARD_ROUTE}
+    view, route = NEXT_STEP_BY_STATUS.get(p.status, ("status", STATUS_ROUTE))
+    return {"status": p.status, "view": view, "route": route}
+
+
 @router.post("/me/start", status_code=201)
 async def start_application(request: Request, db: Session = Depends(get_db), user: User = Depends(require_member)):
     """Creates the caller's draft (idempotent). The same account can be farmer and driver."""
@@ -568,12 +592,23 @@ async def send_phone_otp_for_driver(body: PhoneSend, request: Request, db: Sessi
 async def verify_phone_for_driver(body: PhoneVerify, db: Session = Depends(get_db), user: User = Depends(require_member)):
     p = _own_profile(db, user)
     _editable(p)
-    from . import auth as auth_router
     e164 = V.normalize_indian_phone_e164(body.phone)
     if not e164 or not body.otp.isdigit():
         raise _err(422, "INVALID_CODE", "Enter the 6-digit code.")
     if p.submitted_at is not None and p.phone and p.phone != e164:
         raise _err(409, "IDENTITY_LOCKED", "Phone cannot be changed after submission. Contact support.")
+    consume_phone_otp(db, e164, body.otp)
+    p.phone, p.phone_verified = e164, True
+    db.commit()
+    return N.serialize_for_driver(db, p)
+
+
+def consume_phone_otp(db: Session, e164: str, otp: str) -> None:
+    """Checks and burns a code sent by /api/auth/phone-otp/send (3 attempts, expiry, constant-time
+    compare). Raises a generic 400 on any failure. Shared by driver and company-owner verification."""
+    from . import auth as auth_router
+    if not otp.isdigit() or len(otp) != 6:
+        raise _err(422, "INVALID_CODE", "Enter the 6-digit code.")
     digits = e164[3:]
     rec = db.query(PhoneOtpRecord).filter(PhoneOtpRecord.phone == digits).first()
     mem = auth_router._OTP_STORE.get(digits)
@@ -592,14 +627,11 @@ async def verify_phone_for_driver(body: PhoneVerify, db: Session = Depends(get_d
         db.commit()
     if mem:
         mem["attempts"] = attempts
-    if not hmac.compare_digest(expected, auth_router._hash_otp(digits, body.otp)):
+    if not hmac.compare_digest(expected, auth_router._hash_otp(digits, otp)):
         raise generic
     if rec:
         db.delete(rec)
     auth_router._OTP_STORE.pop(digits, None)
-    p.phone, p.phone_verified = e164, True
-    db.commit()
-    return N.serialize_for_driver(db, p)
 
 
 # ─── Consent, submit, withdraw ──────────────────────────────────────────────
@@ -650,6 +682,17 @@ async def submit_application(request: Request, db: Session = Depends(get_db), us
         }})
     before = N.status_snapshot(p)
     p.risk_flags = N.compute_duplicates(db, p, bundle)
+    blocking = N.blocking_conflicts(db, p, bundle)
+    if blocking:
+        # Keep it a draft, record what it collides with for the admin queue, reveal nothing.
+        p.risk_flags = (p.risk_flags or []) + [dict(f, blocked_submit=True) for f in blocking]
+        ip, ua = _client_meta(request)
+        N.audit(db, actor_id=user.id, actor_role="driver", action="driver.duplicate_blocked", entity="driver_profile",
+                entity_id=p.id, extra={"conflicts": blocking}, ip=ip, user_agent=ua)
+        db.commit()
+        raise _err(409, "DUPLICATE_APPLICATION", N.DUPLICATE_MESSAGE)
+    if not p.application_ref:
+        p.application_ref = _unique_ref(db)
     p.status, p.status_reason, p.submitted_at = "submitted", None, N.now_utc()
     ip, ua = _client_meta(request)
     N.audit(db, actor_id=user.id, actor_role="driver", action="driver.submitted", entity="driver_profile",
@@ -659,6 +702,16 @@ async def submit_application(request: Request, db: Session = Depends(get_db), us
              "Thank you. Our team will review your documents. You'll see updates here.")
     db.commit()
     return N.serialize_for_driver(db, p)
+
+
+def _unique_ref(db: Session) -> str:
+    from ..database.models import LogisticsPartnerApplication
+    for _ in range(10):
+        ref = V.new_application_ref()
+        if (db.query(DriverProfile.id).filter(DriverProfile.application_ref == ref).first() is None and
+                db.query(LogisticsPartnerApplication.id).filter(LogisticsPartnerApplication.application_id == ref).first() is None):
+            return ref
+    raise _err(503, "TRY_AGAIN", "Please try again.")
 
 
 @router.post("/me/withdraw")

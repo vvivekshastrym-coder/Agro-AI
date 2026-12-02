@@ -5,97 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Drive with Agro AI</title>
   <meta name="description" content="Register your vehicle with Agro AI to carry farm produce, inputs and equipment. Verification by the Agro AI team before you receive trips." />
+  <link rel="canonical" href="https://www.agroai.live/drive" />
   <link rel="icon" type="image/png" href="/favicon.png" />
   <link rel="stylesheet" href="/css/fonts.css" />
-  <style>
-    :root {
-      --forest: #1F4D2B; --forest-dark: #153A20; --forest-soft: #E4EFE6;
-      --saffron: #E58A2D; --saffron-light: #FBEBD8;
-      --cream: #FFF8EC; --card: #FFFFFF; --ink: #1A1A1A; --ink-soft: #5B5A54;
-      --line: #EAE1CE; --danger: #B4432E; --danger-soft: #F8E3DE; --ok: #2E7D4F; --ok-soft: #E3F2E8;
-      --radius: 14px;
-    }
-    * { box-sizing: border-box; }
-    html, body { margin: 0; }
-    body { background: var(--cream); color: var(--ink); font: 15px/1.55 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif; }
-    h1, h2, h3, .display { font-family: 'Fraunces', Georgia, serif; color: var(--forest); line-height: 1.2; }
-    h1 { font-size: clamp(28px, 6vw, 40px); margin: 0 0 10px; }
-    h2 { font-size: 22px; margin: 0 0 8px; }
-    h3 { font-size: 17px; margin: 0 0 6px; }
-    a { color: var(--forest); }
-    .wrap { max-width: 760px; margin: 0 auto; padding: 0 16px 48px; }
-    header.top { background: var(--forest); color: #fff; }
-    header.top .wrap { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 12px; padding-bottom: 12px; }
-    header.top a { color: #fff; text-decoration: none; font-weight: 600; }
-    header.top .brand { font-family: 'Fraunces', Georgia, serif; font-size: 19px; }
-    header.top button { background: transparent; color: #fff; border: 1px solid rgba(255,255,255,.5); border-radius: 999px; padding: 6px 12px; font: inherit; cursor: pointer; }
-    .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; margin: 14px 0; }
-    .muted { color: var(--ink-soft); }
-    .small { font-size: 13px; }
-    .hero { padding: 28px 0 8px; }
-    #app > h1:first-child { margin-top: 22px; }
-    .pill { display: inline-block; background: var(--saffron-light); color: #8a4a0c; border-radius: 999px; padding: 3px 10px; font-size: 12.5px; font-weight: 600; }
-    .steps-list { counter-reset: s; list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
-    .steps-list li { counter-increment: s; display: flex; gap: 12px; align-items: flex-start; }
-    .steps-list li::before { content: counter(s); flex: 0 0 28px; height: 28px; border-radius: 50%; background: var(--forest); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 13px; }
-    ul.plain { margin: 6px 0 0; padding-left: 20px; }
-    details { border-top: 1px solid var(--line); padding: 10px 0; }
-    details summary { cursor: pointer; font-weight: 600; }
-    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 0; border-radius: 10px; padding: 11px 16px; font: 600 15px 'Inter', sans-serif; cursor: pointer; text-decoration: none; min-height: 44px; }
-    .btn-primary { background: var(--forest); color: #fff; }
-    .btn-primary:hover { background: var(--forest-dark); }
-    .btn-accent { background: var(--saffron); color: #fff; }
-    .btn-outline { background: #fff; color: var(--forest); border: 1.5px solid var(--forest); }
-    .btn-danger { background: #fff; color: var(--danger); border: 1.5px solid var(--danger); }
-    .btn-link { background: none; color: var(--forest); padding: 6px 0; min-height: 0; text-decoration: underline; }
-    .btn[disabled] { opacity: .55; cursor: not-allowed; }
-    .btn-block { width: 100%; }
-    .row { display: flex; gap: 10px; flex-wrap: wrap; }
-    .row > * { flex: 1 1 200px; }
-    .actions { display: flex; gap: 10px; flex-wrap: wrap; justify-content: space-between; margin-top: 16px; }
-    label { display: block; font-weight: 600; font-size: 14px; margin: 12px 0 4px; }
-    label .opt { font-weight: 400; color: var(--ink-soft); }
-    input[type=text], input[type=tel], input[type=date], input[type=number], input[type=email], select, textarea {
-      width: 100%; padding: 11px 12px; border: 1.5px solid var(--line); border-radius: 10px; font: inherit; background: #fff; color: var(--ink); min-height: 44px;
-    }
-    input:focus, select:focus, textarea:focus, .btn:focus-visible, summary:focus-visible { outline: 3px solid rgba(229,138,45,.45); outline-offset: 1px; border-color: var(--saffron); }
-    .checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 12px; margin-top: 6px; }
-    .checks label, label.check { display: flex; gap: 8px; align-items: flex-start; font-weight: 500; margin: 0; }
-    .checks input, label.check input { margin-top: 3px; width: 18px; height: 18px; flex: 0 0 18px; }
-    .hint { font-size: 12.5px; color: var(--ink-soft); margin-top: 3px; }
-    .progress { display: flex; gap: 4px; margin: 14px 0 6px; }
-    .progress span { flex: 1; height: 6px; border-radius: 3px; background: var(--line); }
-    .progress span.done { background: var(--forest); }
-    .progress span.now { background: var(--saffron); }
-    .badge { display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 700; }
-    .b-draft { background: #EEE; color: #555; }
-    .b-submitted, .b-under_review, .b-pending { background: var(--saffron-light); color: #8a4a0c; }
-    .b-needs_info { background: #FFF1C2; color: #7a5a00; }
-    .b-approved { background: var(--ok-soft); color: var(--ok); }
-    .b-rejected, .b-suspended { background: var(--danger-soft); color: var(--danger); }
-    .doc { display: flex; justify-content: space-between; align-items: center; gap: 10px; border: 1px dashed var(--line); border-radius: 10px; padding: 10px 12px; margin: 8px 0; flex-wrap: wrap; }
-    .doc .doc-name { font-weight: 600; }
-    .doc .doc-actions { display: flex; gap: 8px; align-items: center; }
-    .alert { border-radius: 10px; padding: 12px 14px; margin: 12px 0; }
-    .alert-error { background: var(--danger-soft); color: #6d2618; }
-    .alert-info { background: var(--forest-soft); color: var(--forest-dark); }
-    .alert-warn { background: #FFF1C2; color: #5c4400; }
-    .coming-soon { border: 2px dashed var(--line); border-radius: 12px; padding: 18px; text-align: center; color: var(--ink-soft); background: repeating-linear-gradient(45deg, #fff, #fff 10px, #fbf7ee 10px, #fbf7ee 20px); }
-    .timeline { list-style: none; margin: 0; padding: 0; }
-    .timeline li { border-left: 3px solid var(--line); padding: 2px 0 12px 14px; position: relative; }
-    .timeline li::before { content: ''; position: absolute; left: -7px; top: 6px; width: 11px; height: 11px; border-radius: 50%; background: var(--forest); }
-    .checklist { list-style: none; padding: 0; margin: 0; }
-    .checklist li { display: flex; gap: 8px; padding: 6px 0; border-bottom: 1px solid #f3ecdd; }
-    .ok { color: var(--ok); } .bad { color: var(--danger); }
-    .vehicle { border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin: 10px 0; }
-    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-    footer { text-align: center; font-size: 13px; color: var(--ink-soft); padding: 20px 16px 40px; }
-  </style>
+  <link rel="stylesheet" href="/css/partners.css" />
 </head>
 <body>
   <header class="top">
     <div class="wrap">
       <a class="brand" href="/">🌾 Agro AI</a>
+      <a href="/logistics" class="small">Logistics</a>
       <nav id="topNav" aria-label="Account"></nav>
     </div>
   </header>
@@ -108,6 +27,7 @@
     <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/delete-account">Delete account</a> · © Agro AI
   </footer>
   <script src="/js/driver/i18n-en.js"></script>
+  <script src="/js/driver/i18n-kn.js"></script>
   <script src="/js/driver/driver-app.js"></script>
 </body>
 </html>

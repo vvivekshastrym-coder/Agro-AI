@@ -13,7 +13,7 @@ APP_SEO_ROUTES: Dict[str, dict] = {
     "/diagnose": {
         "name": "Crop Disease Diagnosis",
         "title": "AI Crop Doctor: Instant Plant Disease Diagnosis | Agro AI",
-        "description": "Upload a leaf photo for instant crop disease detection, treatment remedies, and chemical spray dosage verified by ICAR agricultural guidelines.",
+        "description": "Upload a leaf photo to identify crop diseases, pests and deficiencies, with organic and chemical treatment options. AI estimate; confirm with your local KVK.",
         "changefreq": "weekly",
         "priority": "0.9",
     },
@@ -382,6 +382,8 @@ def build_sitemap_xml(project_root: str) -> str:
         entries.append({"loc": f"{BASE_URL}{path}", "lastmod": g["published"], "changefreq": "monthly", "priority": "0.7"})
 
     for path, fname, freq, prio in [
+        ("/logistics", "logistics.html", "monthly", "0.6"),
+        ("/drive", "drive.html", "monthly", "0.6"),
         ("/privacy", "privacy.html", "monthly", "0.5"),
         ("/terms", "terms.html", "monthly", "0.5"),
         ("/cookies", "cookies.html", "monthly", "0.4"),

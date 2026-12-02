@@ -277,6 +277,15 @@
     cursor:pointer; text-decoration:none;
   }
   .lang-btn:active{ background:var(--saffron-light); }
+  .lx-menu{ position:relative; }
+  .lx-list{ position:absolute; right:0; top:calc(100% + 6px); z-index:60; min-width:250px; margin:0; padding:6px; list-style:none;
+    background:#fff; border:1px solid var(--line); border-radius:12px; box-shadow:0 10px 28px rgba(31,77,43,.16); }
+  .lx-list a{ display:block; padding:10px 12px; border-radius:8px; color:var(--ink); text-decoration:none; font-size:14px; font-weight:600; }
+  .lx-list a:hover, .lx-list a:focus-visible{ background:var(--forest-soft, #E4EFE6); color:var(--forest); outline:none; }
+  @media (max-width:480px){
+    .lx-label{ display:none; }
+    .lx-list{ position:fixed; left:12px; right:12px; top:62px; min-width:0; }
+  }
 
   /* ---- Views ---- */
   main{ flex:1; overflow-y:auto; padding-bottom:96px; }
@@ -559,6 +568,34 @@
   .role-toggle{ display:flex; gap:8px; margin-bottom:20px; }
   .role-opt{ flex:1; text-align:center; padding:11px; border-radius:14px; border:1.5px solid var(--line); font-weight:600; font-size:13px; color:var(--ink-soft); cursor:pointer; background:var(--white); }
   .role-opt.active{ border-color:var(--forest); background:#E7F0E8; color:var(--forest); }
+  .role-opt:focus-visible{ outline:3px solid var(--forest); outline-offset:2px; }
+  .sr-only{ position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
+  /* Login: methods block keeps today's order for farmers; drivers get phone OTP first */
+  .auth-methods{ display:flex; flex-direction:column; }
+  .auth-google-block{ order:1; } .auth-methods .auth-divider{ order:2; } .auth-phone-block{ order:3; }
+  /* Driver variant of the login card */
+  .drv-accent-bar{ display:none; }
+  .auth-view.drv-mode .drv-accent-bar{ display:block; position:fixed; top:0; left:0; right:0; height:4px; background:var(--saffron); z-index:5; }
+  .auth-view.drv-mode .role-opt.active{ border-color:var(--saffron); background:#FDF1E4; color:#7A400B; }
+  .auth-view.drv-mode .role-opt:focus-visible{ outline-color:#B5631A; }
+  .auth-view.drv-mode .auth-sub{ margin-bottom:16px; }
+  .auth-view.drv-mode .auth-phone-block{ order:1; }
+  .auth-view.drv-mode .auth-methods .auth-divider{ order:2; }
+  .auth-view.drv-mode .auth-google-block{ order:3; }
+  .drv-highlights{ list-style:none; margin:0 0 20px; padding:0; display:flex; flex-direction:column; gap:8px; }
+  .drv-highlights[hidden], .drv-links[hidden]{ display:none; }
+  .drv-language[hidden]{ display:none; }
+  .drv-language{ display:flex; align-items:center; justify-content:flex-end; gap:8px; margin:-6px 0 14px; font-size:12px; color:var(--ink-soft); }
+  .drv-language select{ border:1px solid var(--line); border-radius:8px; background:var(--white); padding:6px 8px; color:var(--ink); font:inherit; }
+  .drv-language select:focus-visible{ outline:3px solid var(--forest); outline-offset:2px; }
+  .drv-highlights li{ display:flex; align-items:center; gap:10px; font-size:13.5px; color:var(--ink); background:var(--white); border:1px solid var(--line); border-radius:12px; padding:9px 12px; }
+  .drv-hl-ico{ flex:0 0 auto; width:26px; height:26px; border-radius:50%; background:#FDF1E4; display:flex; align-items:center; justify-content:center; font-size:14px; }
+  .drv-links{ display:flex; flex-direction:column; align-items:center; gap:10px; margin-top:18px; font-size:13.5px; }
+  .drv-links a{ color:var(--forest); font-weight:600; text-decoration:underline; text-underline-offset:2px; padding:4px 2px; }
+  .drv-links a:focus-visible{ outline:3px solid var(--forest); outline-offset:2px; border-radius:4px; }
+  @media (max-width:380px){ .role-opt{ padding:10px 6px; font-size:12.5px; } }
+  #acctDriverAppLink:not([hidden]){ display:inline-block; }
+  #authGuestBtn[hidden]{ display:none !important; }
   .lang-grid{ display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:20px; }
   .lang-grid .lang-pill{ text-align:center; }
   .kv-row{ display:flex; justify-content:space-between; padding:12px 0; border-bottom:1px solid var(--line); font-size:13.5px; }
@@ -804,6 +841,16 @@
       <div class="brand-name" id="topBrandName">Agro AI</div>
     </div>
     <div style="display:flex;gap:6px;align-items:center;">
+      <div class="lx-menu" id="lxMenu">
+        <button type="button" class="lang-btn" id="lxMenuBtn" aria-haspopup="true" aria-expanded="false" aria-controls="lxMenuList" onclick="toggleLogisticsMenu()">🚛 <span class="lx-label" id="lxMenuLabel">Logistics</span> <span aria-hidden="true">▾</span></button>
+        <ul class="lx-list" id="lxMenuList" hidden>
+          <li><a href="/logistics" id="lxOverview">Logistics Overview</a></li>
+          <li><a href="/logistics/register/driver" id="lxDriver">Register as Driver</a></li>
+          <li><a href="/logistics/register/company" id="lxCompany">Register as Transport Company</a></li>
+          <li><a href="/" onclick="event.preventDefault();closeLogisticsMenu();startFarmerRegistration();" id="lxFarmer">Register as Farmer</a></li>
+          <li><a href="/login?as=driver" id="lxLogin">Partner Login</a></li>
+        </ul>
+      </div>
       <button class="lang-btn" onclick="go('diagnose')" style="background:var(--sand);border-color:var(--sand-dark);font-weight:600;" title="Free diagnosis allowance">Free · 10/day</button>
       <button class="lang-btn" onclick="openLangModal()">🌐 <span id="topLangLabel">EN</span></button>
       <button class="lang-btn" onclick="go('account')" style="padding:7px 10px;" id="topAcctBtn" title="Account">👤</button>
@@ -821,28 +868,56 @@
       <h1 class="auth-title display" id="authWelcomeTitle">Agro AI</h1>
       <p class="auth-sub" id="authWelcomeSub">The AI operating system for your farm — weather, mandi prices, crop diagnosis and more, in your language.</p>
 
-      <div class="role-toggle">
-        <div class="role-opt active" id="roleFarmer" onclick="setRole('farmer')">🌾 I'm a Farmer</div>
-        <div class="role-opt" id="roleDriver" onclick="setRole('driver')">🚚 I'm a Driver</div>
+      <div class="drv-language" id="drvLanguage" hidden>
+        <label for="drvLanguageSelect" id="drvLanguageLabel">Language</label>
+        <select id="drvLanguageSelect" aria-label="Driver screen language" onchange="setDriverLoginLanguage(this.value)">
+          <option value="en">English</option><option value="kn">ಕನ್ನಡ</option><option value="hi">हिन्दी</option>
+        </select>
       </div>
 
-      <div id="googleBtnContainer" style="margin-bottom:10px;display:flex;justify-content:center;"></div>
-      <button class="google-btn" onclick="triggerGoogleSignIn()" id="googleBtn">
-        <span class="google-g"></span> <span id="googleBtnText">Continue with Google</span>
-      </button>
+      <!-- Driver variant only: process facts, no claims -->
+      <ul class="drv-highlights" id="drvHighlights" hidden>
+        <li><span class="drv-hl-ico" aria-hidden="true">📱</span><span id="drvHl1">Register with your phone number</span></li>
+        <li><span class="drv-hl-ico" aria-hidden="true">📄</span><span id="drvHl2">Upload licence and vehicle documents</span></li>
+        <li><span class="drv-hl-ico" aria-hidden="true">✅</span><span id="drvHl3">Get verified by the Agro AI team</span></li>
+      </ul>
 
-      <div class="auth-divider" id="authDividerText">or continue with phone</div>
-
-      <span class="field-label" id="authPhoneLabel">Mobile number</span>
-      <div class="phone-row">
-        <div class="cc-box">+91</div>
-        <input class="field-input" id="phoneInput" type="tel" maxlength="14" placeholder="98765 43210" inputmode="numeric">
+      <!-- The toggle is sign-in intent only; it never grants a role (the server decides). -->
+      <div class="role-toggle" role="radiogroup" aria-labelledby="roleGroupLabel" onkeydown="roleToggleKey(event)">
+        <span id="roleGroupLabel" class="sr-only">I am signing in as</span>
+        <div class="role-opt active" id="roleFarmer" role="radio" aria-checked="true" tabindex="0" onclick="setRole('farmer')"><span class="role-ico" aria-hidden="true">🌾</span> <span id="roleFarmerLbl">I'm a Farmer</span></div>
+        <div class="role-opt" id="roleDriver" role="radio" aria-checked="false" tabindex="-1" onclick="setRole('driver')"><span class="role-ico" aria-hidden="true">🚚</span> <span id="roleDriverLbl">I'm a Driver</span></div>
       </div>
-      <button class="btn btn-primary btn-block" id="authSendOtpBtn" onclick="sendOtp()">Send OTP</button>
-      <div id="authOtpError" style="display:none;margin-top:10px;padding:10px 12px;border-radius:12px;background:#FDF2EF;border:1px solid #F3C4B8;color:#9A2E1A;font-size:12.5px;line-height:1.45;"></div>
+
+      <div class="auth-methods">
+        <div class="auth-google-block" id="authGoogleBlock">
+          <div id="googleBtnContainer" style="margin-bottom:10px;display:flex;justify-content:center;"></div>
+          <button class="google-btn" onclick="triggerGoogleSignIn()" id="googleBtn">
+            <span class="google-g"></span> <span id="googleBtnText">Continue with Google</span>
+          </button>
+        </div>
+
+        <div class="auth-divider" id="authDividerText">or continue with phone</div>
+
+        <div class="auth-phone-block" id="authPhoneBlock">
+          <label class="field-label" id="authPhoneLabel" for="phoneInput">Mobile number</label>
+          <div class="phone-row">
+            <div class="cc-box">+91</div>
+            <input class="field-input" id="phoneInput" type="tel" maxlength="14" placeholder="98765 43210" inputmode="numeric" autocomplete="tel-national">
+          </div>
+          <button class="btn btn-primary btn-block" id="authSendOtpBtn" onclick="sendOtp()">Send OTP</button>
+          <div id="authOtpError" role="alert" style="display:none;margin-top:10px;padding:10px 12px;border-radius:12px;background:#FDF2EF;border:1px solid #F3C4B8;color:#9A2E1A;font-size:12.5px;line-height:1.45;"></div>
+        </div>
+      </div>
       <button class="btn btn-outline btn-block" id="authGuestBtn" onclick="continueAsGuest()" style="margin-top:10px;">🌾 Explore as Guest Farmer</button>
       <div id="recaptcha-container"></div>
 
+      <div class="drv-links" id="drvLinks" hidden>
+        <a href="/logistics/register/driver" id="drvLinkRegister" onclick="return driverLinkClick(event, '/logistics/register/driver')">New driver? Start registration</a>
+        <a href="/logistics/application" id="drvLinkStatus" onclick="return driverLinkClick(event, '/logistics/application')">Already applied? Check my application status</a>
+        <a href="/driver-documents" id="drvLinkDocuments">Documents checklist</a>
+      </div>
+      <div class="drv-accent-bar" aria-hidden="true"></div>
 
       <p class="fine-print" id="authFinePrint">By continuing, you agree to Agro AI's <a href="/terms" onclick="openLegalDocModal('terms', event)" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline;font-weight:600;">Terms of Service</a> and <a href="/privacy" onclick="openLegalDocModal('privacy', event)" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline;font-weight:600;">Privacy Policy</a>.<br>We never share your farm data without your consent.</p>
     </section>
@@ -1294,7 +1369,7 @@
         <div style="flex:1;">
           <label style="font-size:11px;font-weight:700;color:var(--ink-soft);display:block;margin-bottom:3px;" id="lblMandiState">STATE</label>
           <select id="stateSel" onchange="onMandiStateChange()" style="width:100%;padding:9px 10px;border:1.5px solid var(--line);border-radius:10px;font-size:13px;outline:none;">
-            <option value="Karnataka">Karnataka</option>
+            <option value="">All States</option>
           </select>
         </div>
         <div style="flex:1;">
@@ -1310,7 +1385,7 @@
         <div style="flex:1;">
           <label style="font-size:11px;font-weight:700;color:var(--ink-soft);display:block;margin-bottom:3px;" id="lblMandiCrop">COMMODITY / CROP</label>
           <select id="cropSel" onchange="onMandiCommodityChange()" style="width:100%;padding:9px 12px;border:1.5px solid var(--line);border-radius:10px;font-size:13px;outline:none;">
-            <option value="Tomato">Tomato</option>
+            <option value="">All Commodities</option>
           </select>
         </div>
         <div style="flex:1;">
@@ -1332,7 +1407,7 @@
         <span id="marketCountSummary" style="font-size:12px;font-weight:600;color:var(--forest);">Loading APMC markets…</span>
         <div style="display:flex;align-items:center;gap:6px;">
           <span id="mandiLastUpdatedIndicator" style="font-size:10.5px;color:var(--ink-soft);"></span>
-          <span id="marketSourceBadge" class="pill" style="font-size:10px;background:#E8F5E9;color:var(--forest);">AGMARKNET Verified</span>
+          <span id="marketSourceBadge" class="pill" style="font-size:10px;background:#E8F5E9;color:var(--forest);">Source-labelled per price</span>
         </div>
       </div>
 
@@ -1368,6 +1443,7 @@
           <div class="muted" id="acctMeta">Not signed in</div>
         </div>
       </div>
+      <a id="acctDriverAppLink" href="/logistics/application" hidden style="margin:-6px 0 16px;font-size:13px;font-weight:600;color:var(--forest);">🚚 <span id="acctDriverAppText"></span> ›</a>
 
       <div class="section-title" style="margin-top:0;" id="acctSecFarm">Farm profile</div>
       <div class="card" style="margin-bottom:16px;">
@@ -1725,7 +1801,7 @@
         <div style="font-size:13px;color:var(--ink);">
           <strong>🚛 Own a vehicle or transport company?</strong> Register your fleet on the Agro AI Logistics Partner Network.
         </div>
-        <a href="/logistics/driver-registration" style="background:var(--forest);color:#fff;text-decoration:none;padding:8px 14px;border-radius:9px;font-size:12.5px;font-weight:700;">Become a Driver / Partner →</a>
+        <a href="/logistics" style="background:var(--forest);color:#fff;text-decoration:none;padding:8px 14px;border-radius:9px;font-size:12.5px;font-weight:700;">Become a Driver / Partner →</a>
       </div>
 
       <!-- STEP INDICATOR -->
@@ -2526,6 +2602,28 @@ const I18N = {
     auth_welcome_sub: "The AI operating system for your farm — weather, mandi prices, crop diagnosis and more, in your language.",
     role_farmer: "🌾 I'm a Farmer",
     role_driver: "🚚 I'm a Driver",
+    role_group_label: "I am signing in as",
+    drv_title: "Agro AI Driver Partners",
+    drv_sub: "Carry farm produce across India. Register once, get verified, and be ready when the Agro AI Logistics app launches.",
+    drv_hl_1: "Register with your phone number",
+    drv_hl_2: "Upload licence and vehicle documents",
+    drv_hl_3: "Get verified by the Agro AI team",
+    drv_phone_ph: "Mobile number linked to your licence",
+    drv_divider: "or continue with Google",
+    drv_link_register: "New driver? Start registration",
+    drv_link_status: "Already applied? Check my application status",
+    drv_docs_link: "Documents checklist",
+    drv_language: "Language",
+    drv_signin_first: "Please sign in to continue.",
+    drv_fine_print: "By continuing, you agree to Agro AI's <a href='/terms' onclick=\"openLegalDocModal('terms', event)\" target='_blank' rel='noopener' style='color:inherit;text-decoration:underline;font-weight:600;'>Terms of Service</a>, <a href='/privacy' onclick=\"openLegalDocModal('privacy', event)\" target='_blank' rel='noopener' style='color:inherit;text-decoration:underline;font-weight:600;'>Privacy Policy</a> and <a href='/driver-partner-terms' target='_blank' rel='noopener' style='color:inherit;text-decoration:underline;font-weight:600;'>Driver Partner terms</a>.<br>Your documents are used only for verification.",
+    drv_app_link: "Driver application",
+    drv_status_draft: "Draft",
+    drv_status_submitted: "Submitted",
+    drv_status_under_review: "Under review",
+    drv_status_needs_info: "Documents required",
+    drv_status_approved: "Approved",
+    drv_status_rejected: "Not approved",
+    drv_status_suspended: "Suspended",
     google_btn: "Continue with Google",
     auth_divider: "or continue with phone",
     auth_phone_lbl: "Mobile number",
@@ -2724,6 +2822,27 @@ const I18N = {
     auth_welcome_sub: "ನಿಮ್ಮ ಕೃಷಿಗಾಗಿ AI ನಿರ್ವಹಣಾ ವ್ಯವಸ್ಥೆ — ಹವಾಮಾನ, ಮಂಡಿ ದರಗಳು, ಬೆಳೆ ತಪಾಸಣೆ ಮತ್ತು ಇನ್ನಷ್ಟು, ನಿಮ್ಮದೇ ಭಾಷೆಯಲ್ಲಿ.",
     role_farmer: "🌾 ನಾನು ರೈತ",
     role_driver: "🚚 ನಾನು ಚಾಲಕ",
+    // Driver login keys: draft Kannada, pending native-speaker review (see DRIVER_LOGIN_NOTES.md)
+    role_group_label: "ನಾನು ಈ ರೂಪದಲ್ಲಿ ಲಾಗಿನ್ ಆಗುತ್ತಿದ್ದೇನೆ",
+    drv_title: "ಆಗ್ರೋ AI ಚಾಲಕ ಪಾಲುದಾರರು",
+    drv_sub: "ಭಾರತದಾದ್ಯಂತ ಕೃಷಿ ಉತ್ಪನ್ನಗಳನ್ನು ಸಾಗಿಸಿ. ಒಮ್ಮೆ ನೋಂದಾಯಿಸಿ, ಪರಿಶೀಲನೆ ಪಡೆಯಿರಿ, ಮತ್ತು ಆಗ್ರೋ AI ಲಾಜಿಸ್ಟಿಕ್ಸ್ ಆ್ಯಪ್ ಆರಂಭವಾದಾಗ ಸಿದ್ಧರಾಗಿರಿ.",
+    drv_hl_1: "ನಿಮ್ಮ ಮೊಬೈಲ್ ಸಂಖ್ಯೆಯೊಂದಿಗೆ ನೋಂದಾಯಿಸಿ",
+    drv_hl_2: "ಚಾಲನಾ ಪರವಾನಗಿ ಮತ್ತು ವಾಹನ ದಾಖಲೆಗಳನ್ನು ಅಪ್‌ಲೋಡ್ ಮಾಡಿ",
+    drv_hl_3: "ಆಗ್ರೋ AI ತಂಡದಿಂದ ಪರಿಶೀಲನೆ ಪಡೆಯಿರಿ",
+    drv_phone_ph: "ಪರವಾನಗಿಗೆ ಜೋಡಿಸಿದ ಮೊಬೈಲ್ ಸಂಖ್ಯೆ",
+    drv_divider: "ಅಥವಾ Google ಮೂಲಕ ಮುಂದುವರಿಯಿರಿ",
+    drv_link_register: "ಹೊಸ ಚಾಲಕರೇ? ನೋಂದಣಿ ಆರಂಭಿಸಿ",
+    drv_link_status: "ಈಗಾಗಲೇ ಅರ್ಜಿ ಸಲ್ಲಿಸಿದ್ದೀರಾ? ಅರ್ಜಿಯ ಸ್ಥಿತಿ ನೋಡಿ",
+    drv_signin_first: "ಮುಂದುವರಿಯಲು ದಯವಿಟ್ಟು ಲಾಗಿನ್ ಆಗಿ.",
+    drv_fine_print: "ಮುಂದುವರಿಯುವ ಮೂಲಕ, ನೀವು ಆಗ್ರೋ AI ಯ <a href='/terms' onclick=\"openLegalDocModal('terms', event)\" target='_blank' rel='noopener' style='color:inherit;text-decoration:underline;font-weight:600;'>ಸೇವಾ ನಿಯಮಗಳು</a>, <a href='/privacy' onclick=\"openLegalDocModal('privacy', event)\" target='_blank' rel='noopener' style='color:inherit;text-decoration:underline;font-weight:600;'>ಗೌಪ್ಯತಾ ನೀತಿ</a> ಮತ್ತು <a href='/driver-partner-terms' target='_blank' rel='noopener' style='color:inherit;text-decoration:underline;font-weight:600;'>ಚಾಲಕ ಪಾಲುದಾರ ನಿಯಮಗಳಿಗೆ</a> ಒಪ್ಪುತ್ತೀರಿ.<br>ನಿಮ್ಮ ದಾಖಲೆಗಳನ್ನು ಪರಿಶೀಲನೆಗೆ ಮಾತ್ರ ಬಳಸಲಾಗುತ್ತದೆ.",
+    drv_app_link: "ಚಾಲಕ ಅರ್ಜಿ",
+    drv_status_draft: "ಕರಡು",
+    drv_status_submitted: "ಸಲ್ಲಿಸಲಾಗಿದೆ",
+    drv_status_under_review: "ಪರಿಶೀಲನೆಯಲ್ಲಿದೆ",
+    drv_status_needs_info: "ದಾಖಲೆಗಳು ಬೇಕಾಗಿವೆ",
+    drv_status_approved: "ಅನುಮೋದಿಸಲಾಗಿದೆ",
+    drv_status_rejected: "ಅನುಮೋದನೆಯಾಗಿಲ್ಲ",
+    drv_status_suspended: "ತಾತ್ಕಾಲಿಕವಾಗಿ ಸ್ಥಗಿತ",
     google_btn: "Google ಮೂಲಕ ಮುಂದುವರಿಯಿರಿ",
     auth_divider: "ಅಥವಾ ಮೊಬೈಲ್ ಮೂಲಕ ಮುಂದುವರಿಯಿರಿ",
     auth_phone_lbl: "ಮೊಬೈಲ್ ಸಂಖ್ಯೆ",
@@ -3347,6 +3466,8 @@ function go(view){
     v.classList.toggle('active', v.dataset.view === view);
   });
 
+  if (view === 'account' && typeof refreshDriverAppLink === 'function') refreshDriverAppLink();
+
   // 3. Update bottom nav highlight
   document.querySelectorAll('.nav-item').forEach(n => {
     n.classList.toggle('active', n.dataset.nav === view);
@@ -3631,10 +3752,179 @@ let farmerProfile = JSON.parse(localStorage.getItem('agroAiProfile')) || null;
 let savedReports = JSON.parse(localStorage.getItem('agroAiReports')) || [];
 let resendTimerHandle = null;
 
+/* ---- Login intent (Farmer / Driver) ----
+   The toggle only records what the person wants to do after signing in. It never grants a role:
+   driver access is decided on the server from the stored, admin-reviewed application. */
+const LOGIN_INTENT_KEY = 'agroLoginIntent';
+const DRIVER_LOGIN_LANG_KEY = 'agroDriverLoginLang';
+const LOGISTICS_PATH_RE = /^\/logistics(\/[a-z\/-]*)?$/;
+function getLoginIntent(){
+  try { return sessionStorage.getItem(LOGIN_INTENT_KEY) === 'driver' ? 'driver' : 'farmer'; } catch(_) { return 'farmer'; }
+}
+function getDriverLoginLanguage(){
+  try {
+    const saved = sessionStorage.getItem(DRIVER_LOGIN_LANG_KEY) || localStorage.getItem('agroAiLang');
+    return ['en', 'kn', 'hi'].includes(saved) ? saved : 'en';
+  } catch(_) { return 'en'; }
+}
+function loginDict(language = currentLang){
+  const d = (typeof I18N !== 'undefined' && I18N[language]) || {};
+  const en = (typeof I18N !== 'undefined' && I18N.en) || {};
+  const localized = {
+    kn: {
+      drv_language: 'ಭಾಷೆ', drv_docs_link: 'ದಾಖಲೆಗಳ ಪರಿಶೀಲನಾಪಟ್ಟಿ',
+      drv_approved_note: 'ನಿಮಗೆ ಅನುಮೋದನೆ ದೊರೆತಿದೆ. Agro AI Logistics ಆ್ಯಪ್ ಆರಂಭವಾದ ನಂತರ ಬುಕ್ಕಿಂಗ್ ಅವಕಾಶಗಳು ತೆರೆಯುತ್ತವೆ.'
+    },
+    hi: {
+      role_farmer: '🌾 मैं किसान हूँ', role_driver: '🚚 मैं ड्राइवर हूँ',
+      role_group_label: 'मैं इस रूप में साइन इन कर रहा/रही हूँ',
+      drv_title: 'Agro AI ड्राइवर पार्टनर्स',
+      drv_sub: 'भारत भर में कृषि उपज पहुँचाएँ। एक बार पंजीकरण करें, सत्यापन पूरा करें और Agro AI Logistics ऐप शुरू होने पर तैयार रहें।',
+      drv_hl_1: 'अपने मोबाइल नंबर से पंजीकरण करें',
+      drv_hl_2: 'ड्राइविंग लाइसेंस और वाहन के दस्तावेज़ अपलोड करें',
+      drv_hl_3: 'Agro AI टीम से सत्यापन करवाएँ',
+      drv_phone_ph: 'लाइसेंस से जुड़ा मोबाइल नंबर',
+      drv_phone_label: 'मोबाइल नंबर', drv_send_otp: 'OTP भेजें', drv_google: 'Google से जारी रखें',
+      drv_divider: 'या Google से जारी रखें',
+      drv_link_register: 'नए ड्राइवर हैं? पंजीकरण शुरू करें',
+      drv_link_status: 'पहले से आवेदन किया है? स्थिति देखें',
+      drv_docs_link: 'दस्तावेज़ों की सूची', drv_language: 'भाषा',
+      drv_signin_first: 'आगे बढ़ने के लिए कृपया साइन इन करें।',
+      drv_fine_print: "जारी रखने पर आप Agro AI की <a href='/terms' onclick=\"openLegalDocModal('terms', event)\" target='_blank' rel='noopener'>सेवा की शर्तों</a>, <a href='/privacy' onclick=\"openLegalDocModal('privacy', event)\" target='_blank' rel='noopener'>गोपनीयता नीति</a> और <a href='/driver-partner-terms' target='_blank' rel='noopener'>ड्राइवर पार्टनर की शर्तों</a> से सहमत हैं।<br>आपके दस्तावेज़ केवल सत्यापन के लिए उपयोग किए जाते हैं।",
+      drv_app_link: 'ड्राइवर आवेदन', drv_status_draft: 'मसौदा', drv_status_submitted: 'जमा किया गया',
+      drv_status_under_review: 'समीक्षाधीन', drv_status_needs_info: 'दस्तावेज़ आवश्यक',
+      drv_status_approved: 'स्वीकृत', drv_status_rejected: 'स्वीकृत नहीं', drv_status_suspended: 'निलंबित',
+      drv_approved_note: 'आपका आवेदन स्वीकृत है। Agro AI Logistics ऐप शुरू होने पर बुकिंग के अवसर खुलेंगे।'
+    }
+  };
+  const locale = localized[language] || {};
+  return (k) => locale[k] || d[k] || en[k] || '';
+}
+function setDriverLoginLanguage(code){
+  if(!['en', 'kn', 'hi'].includes(code)) return;
+  try { sessionStorage.setItem(DRIVER_LOGIN_LANG_KEY, code); } catch(_) {}
+  const view = document.querySelector('.auth-view[data-view="auth-welcome"]');
+  if(view) view.setAttribute('lang', code);
+  applyLoginVariant();
+}
 function setRole(role){
+  role = role === 'driver' ? 'driver' : 'farmer';
   session.role = role;
-  document.getElementById('roleFarmer').classList.toggle('active', role==='farmer');
-  document.getElementById('roleDriver').classList.toggle('active', role==='driver');
+  try { sessionStorage.setItem(LOGIN_INTENT_KEY, role); } catch(_) {}
+  const isDriver = role === 'driver';
+  const farmerOpt = document.getElementById('roleFarmer');
+  const driverOpt = document.getElementById('roleDriver');
+  if(!farmerOpt || !driverOpt) return;
+  farmerOpt.classList.toggle('active', !isDriver);
+  driverOpt.classList.toggle('active', isDriver);
+  farmerOpt.setAttribute('aria-checked', String(!isDriver));
+  driverOpt.setAttribute('aria-checked', String(isDriver));
+  farmerOpt.tabIndex = isDriver ? -1 : 0;
+  driverOpt.tabIndex = isDriver ? 0 : -1;
+  applyLoginVariant();
+}
+function applyLoginVariant(){
+  const isDriver = getLoginIntent() === 'driver';
+  const language = isDriver ? getDriverLoginLanguage() : currentLang;
+  const t = loginDict(language);
+  const view = document.querySelector('.auth-view[data-view="auth-welcome"]');
+  if(view) view.classList.toggle('drv-mode', isDriver);
+  const set = (id, txt) => { const el = document.getElementById(id); if(el && txt) el.textContent = txt; };
+  set('roleFarmerLbl', (t('role_farmer') || '').replace(/^[^\p{L}]+/u, ''));
+  set('roleDriverLbl', (t('role_driver') || '').replace(/^[^\p{L}]+/u, ''));
+  set('authWelcomeTitle', isDriver ? t('drv_title') : t('auth_welcome_title'));
+  set('authWelcomeSub', isDriver ? t('drv_sub') : t('auth_welcome_sub'));
+  set('authDividerText', isDriver ? t('drv_divider') : t('auth_divider'));
+  set('drvHl1', t('drv_hl_1')); set('drvHl2', t('drv_hl_2')); set('drvHl3', t('drv_hl_3'));
+  set('drvLinkRegister', t('drv_link_register')); set('drvLinkStatus', t('drv_link_status'));
+  set('drvLinkDocuments', t('drv_docs_link')); set('drvLanguageLabel', t('drv_language') || 'Language');
+  set('roleGroupLabel', t('role_group_label'));
+  const hl = document.getElementById('drvHighlights'); if(hl) hl.hidden = !isDriver;
+  const links = document.getElementById('drvLinks'); if(links) links.hidden = !isDriver;
+  const languagePicker = document.getElementById('drvLanguage'); if(languagePicker) languagePicker.hidden = !isDriver;
+  const languageSelect = document.getElementById('drvLanguageSelect'); if(languageSelect) languageSelect.value = isDriver ? getDriverLoginLanguage() : (['en', 'kn', 'hi'].includes(currentLang) ? currentLang : 'en');
+  const guest = document.getElementById('authGuestBtn'); if(guest) guest.hidden = isDriver;
+  const phone = document.getElementById('phoneInput');
+  if(phone) phone.placeholder = isDriver ? t('drv_phone_ph') : '98765 43210';
+  if(isDriver){
+    set('authPhoneLabel', t('drv_phone_label') || (language === 'kn' ? 'ಮೊಬೈಲ್ ಸಂಖ್ಯೆ' : 'Mobile number'));
+    set('authSendOtpBtn', t('drv_send_otp') || (language === 'kn' ? 'OTP ಕಳುಹಿಸಿ' : 'Send OTP'));
+    set('googleBtnText', t('drv_google') || (language === 'kn' ? 'Google ಮೂಲಕ ಮುಂದುವರಿಯಿರಿ' : 'Continue with Google'));
+  } else {
+    const farmerDict = (typeof I18N !== 'undefined' && I18N[currentLang]) || I18N.en;
+    set('authPhoneLabel', farmerDict.auth_phone_lbl || I18N.en.auth_phone_lbl);
+    set('authSendOtpBtn', farmerDict.auth_send_otp || I18N.en.auth_send_otp);
+    set('googleBtnText', farmerDict.google_btn || I18N.en.google_btn);
+  }
+  const fine = document.getElementById('authFinePrint');
+  if(fine) fine.innerHTML = isDriver ? t('drv_fine_print') : t('auth_fine_print');
+}
+function roleToggleKey(e){
+  const keys = { ArrowRight:'driver', ArrowDown:'driver', ArrowLeft:'farmer', ArrowUp:'farmer', Home:'farmer', End:'driver' };
+  let next = keys[e.key];
+  if(e.key === ' ' || e.key === 'Enter'){
+    next = (document.activeElement && document.activeElement.id === 'roleDriver') ? 'driver' : 'farmer';
+  }
+  if(!next) return;
+  e.preventDefault();
+  setRole(next);
+  const el = document.getElementById(next === 'driver' ? 'roleDriver' : 'roleFarmer');
+  if(el) el.focus();
+}
+// "New driver?" / "Already applied?" links: signed-in users go straight there; others sign in first.
+function driverLinkClick(e, target){
+  if(session && session.signedIn && !session.isGuest && session.token) return true;
+  e.preventDefault();
+  try { sessionStorage.setItem('authRedirect', target); } catch(_) {}
+  const phone = document.getElementById('phoneInput');
+  if(phone) phone.focus();
+  showToast(loginDict(getDriverLoginLanguage())('drv_signin_first'));
+  return false;
+}
+// Account view: a farmer who also has a driver application sees a small status link (server data).
+async function refreshDriverAppLink(){
+  const link = document.getElementById('acctDriverAppLink');
+  if(!link) return;
+  if(!session || !session.signedIn || session.isGuest || !session.token){ link.hidden = true; return; }
+  try {
+    const r = await _origFetch(_resolveBackendUrl('/api/drivers/me/next'), { headers: { 'Authorization': 'Bearer ' + session.token }, cache: 'no-store' });
+    const d = r.ok ? await r.json() : null;
+    if(!d || !d.status){ link.hidden = true; return; }
+    const t = loginDict();
+    document.getElementById('acctDriverAppText').textContent = t('drv_app_link') + ': ' + (t('drv_status_' + d.status) || d.status);
+    link.href = d.route || '/logistics/application';
+    link.hidden = false;
+  } catch(_) { link.hidden = true; }
+}
+// Read ?as=driver and ?next=/logistics/... on load (deep links, Partner Login, OAuth return).
+function readLoginIntentFromUrl(){
+  const p = new URLSearchParams(window.location.search);
+  const as = p.get('as');
+  if(as === 'driver' || as === 'farmer'){ try { sessionStorage.setItem(LOGIN_INTENT_KEY, as); } catch(_) {} }
+  const next = p.get('next');
+  if(next && LOGISTICS_PATH_RE.test(next)){ try { sessionStorage.setItem('authRedirect', next); } catch(_) {} }
+  return as === 'driver';
+}
+// After any successful sign-in with Driver intent: the server's stored application decides the page.
+// Returns true when it navigated away (callers then skip the farmer onboarding/dashboard).
+async function maybeRouteDriverAfterLogin(){
+  if(getLoginIntent() !== 'driver' || !session || !session.signedIn || session.isGuest || !session.token) return false;
+  let target = '/logistics/register/driver';
+  let redirect = null;
+  try { redirect = sessionStorage.getItem('authRedirect'); } catch(_) {}
+  if(redirect && LOGISTICS_PATH_RE.test(redirect)){
+    try { sessionStorage.removeItem('authRedirect'); } catch(_) {}
+    target = redirect;
+  } else {
+    try {
+      const r = await _origFetch(_resolveBackendUrl('/api/drivers/me/next'), { headers: { 'Authorization': 'Bearer ' + session.token }, cache: 'no-store' });
+      if(r.status === 401) return false;
+      if(r.ok){ const d = await r.json(); if(d && LOGISTICS_PATH_RE.test(d.route || '')) target = d.route; }
+    } catch(_) {}
+  }
+  if(session.token){ try { localStorage.setItem('kisanToken', session.token); } catch(_) {} }
+  window.location.assign(target);
+  return true;
 }
 
 /* ---- AUTHENTICATION: Supabase Auth; the backend verifies the access token on every API call ---- */
@@ -4074,6 +4364,9 @@ async function completeLogin(supaSession){
   localStorage.setItem('agroAiSession', JSON.stringify(session));
   if(backendToken) localStorage.setItem('kisanToken', backendToken);
 
+  // Driver intent (kept in sessionStorage across the Google redirect): the server picks the page.
+  if(await maybeRouteDriverAfterLogin()) return;
+
   // Hydrate farmerProfile from backend if user already completed onboarding previously
   if(!farmerProfile && serverUser && (serverUser.village || serverUser.onboarding_complete)){
     farmerProfile = {
@@ -4094,7 +4387,7 @@ async function completeLogin(supaSession){
     const authRedirect = sessionStorage.getItem('authRedirect');
     if(authRedirect){
       sessionStorage.removeItem('authRedirect');
-      go(authRedirect);
+      goAfterAuth(authRedirect);
     } else {
       go('home');
     }
@@ -4155,6 +4448,34 @@ function isRegisteredFarmer(){
   } catch(e) {}
   return false;
 }
+
+function goAfterAuth(target){
+  // A logistics path (set by /logistics/partner-login) leaves the SPA; anything else is a view name.
+  if(/^\/logistics(\/[a-z\/-]*)?$/.test(target)) { location.assign(target); } else { go(target); }
+}
+function toggleLogisticsMenu(force){
+  const btn = document.getElementById('lxMenuBtn'), list = document.getElementById('lxMenuList');
+  if(!btn || !list) return;
+  const open = typeof force === 'boolean' ? force : list.hidden;
+  list.hidden = !open;
+  btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  if(open){ const first = list.querySelector('a'); first && first.focus(); }
+}
+function closeLogisticsMenu(){ toggleLogisticsMenu(false); }
+function startFarmerRegistration(){
+  // Existing farmer sign-up / onboarding (welcome screen) — reused, not rebuilt.
+  try { setRole('farmer'); } catch(_){}
+  const signedIn = (() => { try { return !!localStorage.getItem('kisanToken'); } catch(_){ return false; } })();
+  if(signedIn){ go('home'); } else if(typeof goAuth === 'function'){ goAuth('auth-welcome'); } else { location.href = '/'; }
+}
+document.addEventListener('keydown', (e) => {
+  const list = document.getElementById('lxMenuList');
+  if(e.key === 'Escape' && list && !list.hidden){ closeLogisticsMenu(); document.getElementById('lxMenuBtn').focus(); }
+});
+document.addEventListener('click', (e) => {
+  const menu = document.getElementById('lxMenu');
+  if(menu && !menu.contains(e.target)) closeLogisticsMenu();
+});
 
 function showRegisteredFarmerModal(featureName = 'Logistics'){
   let m = document.getElementById('registeredFarmerModal');
@@ -4505,6 +4826,7 @@ async function verifyOtp(){
           localStorage.setItem('kisanToken', fbToken);
         }
         localStorage.setItem('agroAiSession', JSON.stringify(session));
+        if(await maybeRouteDriverAfterLogin()) return;
 
         document.querySelectorAll('.auth-view').forEach(v => {
           v.classList.remove('active');
@@ -4529,7 +4851,7 @@ async function verifyOtp(){
           const authRedirect = sessionStorage.getItem('authRedirect');
           if(authRedirect){
             sessionStorage.removeItem('authRedirect');
-            go(authRedirect);
+            goAfterAuth(authRedirect);
           } else {
             go('home');
           }
@@ -4568,6 +4890,7 @@ async function verifyOtp(){
     session.phone = phone;
     localStorage.setItem('agroAiSession', JSON.stringify(session));
     if(data.access_token) localStorage.setItem('kisanToken', data.access_token);
+    if(await maybeRouteDriverAfterLogin()) return;
 
     document.querySelectorAll('.auth-view').forEach(v => {
       v.classList.remove('active');
@@ -4593,7 +4916,7 @@ async function verifyOtp(){
       const authRedirect = sessionStorage.getItem('authRedirect');
       if(authRedirect){
         sessionStorage.removeItem('authRedirect');
-        go(authRedirect);
+        goAfterAuth(authRedirect);
       } else {
         go('home');
       }
@@ -4666,7 +4989,7 @@ function completeProfile(skip){
   const authRedirect = sessionStorage.getItem('authRedirect');
   if(authRedirect){
     sessionStorage.removeItem('authRedirect');
-    go(authRedirect);
+    goAfterAuth(authRedirect);
   } else {
     go('home');
   }
@@ -4905,8 +5228,9 @@ function applyTranslations(lang){
   // Auth Welcome
   setTxt('authWelcomeTitle', dict.auth_welcome_title);
   setTxt('authWelcomeSub', dict.auth_welcome_sub);
-  setTxt('roleFarmer', dict.role_farmer);
-  setTxt('roleDriver', dict.role_driver);
+  // Labels only: the icon spans stay (strip the leading emoji kept in older dictionary strings)
+  setTxt('roleFarmerLbl', (dict.role_farmer || '').replace(/^[^\p{L}]+/u, ''));
+  setTxt('roleDriverLbl', (dict.role_driver || '').replace(/^[^\p{L}]+/u, ''));
   setTxt('googleBtnText', dict.google_btn);
   setTxt('authDividerText', dict.auth_divider);
   setTxt('authPhoneLabel', dict.auth_phone_lbl);
@@ -4914,6 +5238,8 @@ function applyTranslations(lang){
   if (document.getElementById('authGuestBtn')) setTxt('authGuestBtn', dict.auth_guest_btn);
   if (document.getElementById('authGuestTopBtnText')) setTxt('authGuestTopBtnText', dict.auth_guest_btn ? dict.auth_guest_btn.replace(/^🌾\s*/, '') : 'Login as Guest Farmer (Instant Access)');
   setHtml('authFinePrint', dict.auth_fine_print);
+  // Driver variant of the login card overrides title/sub/fine print when Driver is selected
+  if (typeof applyLoginVariant === 'function') applyLoginVariant();
 
   // Auth OTP & Profile
   setTxt('otpBackBtn', dict.otp_back);
@@ -5398,7 +5724,7 @@ async function runDiagnosis(cropConfirmed = false, isRetry = false){
         is_ai_vision: Boolean(data.is_ai_vision),
         date: new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }),
         organic_treatment: orgList,
-        chemical_treatment: [],
+        chemical_treatment: Array.isArray(data.chemical_treatment) ? data.chemical_treatment : [],
         prevention: prevList,
         spray_window: '',
         expected_recovery_days: null
@@ -5596,7 +5922,8 @@ function renderDiagnosisCard(area, res){
         ${res.withheld_quantity_items ? `<div class="muted" style="font-size:11.5px;margin-top:6px;">ℹ️ ${diagEsc(t.withheld)}</div>` : ''}
       </div>
       <div id="treatChemical" style="display:none;">
-        <div class="treat-item">🧪 <div>${diagEsc(res.chemical_guidance)}</div></div>
+        ${(res.chemical_treatment || []).map(item => `<div class="treat-item">🧪 <div>${diagEsc(item)}</div></div>`).join('')}
+        <div class="treat-item">⚠️ <div>${diagEsc(res.chemical_guidance)}</div></div>
       </div>
 
       ${res.prevention ? `<div class="section-title" style="margin-top:16px;">${dict.diag_prevention}</div><div class="muted">${diagEsc(res.prevention)}</div>` : ''}
@@ -6936,8 +7263,8 @@ async function loadMandiSourcesBadge() {
     const res = await fetch('/api/markets/sources');
     if (res.ok) {
       const data = await res.json();
-      if (badge && data.sources && data.sources.length) {
-        badge.textContent = `🏛️ ${data.sources[0].source_name} Verified`;
+      if (badge) {
+        badge.textContent = data.sources && data.sources.length ? `${data.sources.length} active source(s)` : 'Source-labelled per price';
       }
       if (ind && data.last_successful_refresh) {
         ind.textContent = `Updated: ${new Date(data.last_successful_refresh).toLocaleDateString()}`;
@@ -6950,10 +7277,10 @@ async function initMandiMarketView(forceRefresh = false) {
   if (mandiIsInitialized && !forceRefresh) return;
   mandiIsInitialized = true;
 
-  mandiCurrentState = localStorage.getItem('agroai_mandi_state') || 'Karnataka';
+  mandiCurrentState = localStorage.getItem('agroai_mandi_state') || '';
   mandiCurrentDistrict = localStorage.getItem('agroai_mandi_district') || '';
-  mandiCurrentCommodity = localStorage.getItem('agroai_mandi_commodity') || 'Tomato';
-  mandiCurrentMarket = localStorage.getItem('agroai_mandi_market') || 'Kolar APMC';
+  mandiCurrentCommodity = localStorage.getItem('agroai_mandi_commodity') || '';
+  mandiCurrentMarket = localStorage.getItem('agroai_mandi_market') || '';
 
   const datePicker = document.getElementById('mandiDateSel');
   if (datePicker && !datePicker.value) {
@@ -6976,16 +7303,18 @@ async function loadMandiStates() {
   const sel = document.getElementById('stateSel');
   if (!sel) return;
   try {
-    const res = await fetch('/api/market/states');
+    const res = await fetch('/api/markets/filters');
     if (!res.ok) return;
     const data = await res.json();
+    let opts = '<option value="">All States</option>';
     if (data.states && data.states.length) {
-      sel.innerHTML = data.states.map(s => `
-        <option value="${escHtml(s.state)}" ${s.state === mandiCurrentState ? 'selected' : ''}>
-          ${escHtml(s.state)} (${s.market_count})
+      opts += data.states.map(s => `
+        <option value="${escHtml(s)}" ${s === mandiCurrentState ? 'selected' : ''}>
+          ${escHtml(s)}
         </option>
       `).join('');
     }
+    sel.innerHTML = opts;
   } catch (e) {
     console.warn('Failed to load mandi states:', e);
   }
@@ -6999,7 +7328,7 @@ async function loadMandiDistricts(state) {
   const allText = isKn ? 'ಎಲ್ಲಾ ಜಿಲ್ಲೆಗಳು' : (isHi ? 'सभी जिले' : 'All Districts');
 
   try {
-    const res = await fetch(`/api/market/districts?state=${encodeURIComponent(state)}`);
+    const res = await fetch(`/api/markets/filters?state=${encodeURIComponent(state || '')}`);
     if (!res.ok) return;
     const data = await res.json();
     let opts = `<option value="">${allText}</option>`;
@@ -7022,16 +7351,18 @@ async function loadMandiCommodities() {
   if (!sel) return;
   const dict = I18N[currentLang] || I18N.en;
   try {
-    const res = await fetch('/api/market/commodities');
+    const res = await fetch('/api/markets/filters');
     if (!res.ok) return;
     const data = await res.json();
+    let opts = '<option value="">All Commodities</option>';
     if (data.commodities && data.commodities.length) {
-      sel.innerHTML = data.commodities.map(c => `
+      opts += data.commodities.map(c => `
         <option value="${escHtml(c)}" ${c === mandiCurrentCommodity ? 'selected' : ''}>
           ${escHtml(dict.crops?.[c] || c)}
         </option>
       `).join('');
     }
+    sel.innerHTML = opts;
   } catch (e) {
     console.warn('Failed to load mandi commodities:', e);
   }
@@ -7254,11 +7585,11 @@ async function fetchMandiPrice(marketName, commodity) {
 
   try {
     let top = null;
-    let isRealtimeModule = false;
+    let emptyFallback = null;
 
-    // 1. First attempt to fetch from the Real-Time Mandi Markets service (/api/markets/prices)
+    // Fetch from the single source of truth (/api/markets/prices, limit 50)
     try {
-      let rtUrl = `/api/markets/prices?market=${encodeURIComponent(marketName)}&commodity=${encodeURIComponent(commodity)}&state=${encodeURIComponent(mandiCurrentState)}`;
+      let rtUrl = `/api/markets/prices?market=${encodeURIComponent(marketName)}&commodity=${encodeURIComponent(commodity || '')}&state=${encodeURIComponent(mandiCurrentState || '')}&limit=50`;
       if (mandiCurrentDate) {
         rtUrl += `&market_date=${encodeURIComponent(mandiCurrentDate)}`;
       }
@@ -7267,46 +7598,12 @@ async function fetchMandiPrice(marketName, commodity) {
         const rtData = await rtRes.json();
         if (rtData.records && rtData.records.length > 0) {
           top = rtData.records[0];
-          isRealtimeModule = true;
+        } else {
+          emptyFallback = rtData.empty_fallback || null;
         }
       }
     } catch (errRt) {
-      console.warn('Real-time markets endpoint query fallback:', errRt);
-    }
-
-    // 2. Fallback to legacy endpoint if not found in real-time records and no custom date filter set
-    if (!top && !mandiCurrentDate) {
-      try {
-        const url = `/api/market/prices?market_name=${encodeURIComponent(marketName)}&commodity=${encodeURIComponent(commodity)}&state=${encodeURIComponent(mandiCurrentState)}`;
-        const res = await fetch(url);
-        if (res.ok) {
-          const data = await res.json();
-          if (data.available && data.records && data.records[0]) {
-            const leg = data.records[0];
-            top = {
-              market: leg.market_name,
-              commodity: leg.commodity,
-              variety: leg.variety,
-              district: leg.district,
-              state: leg.state,
-              min_price: leg.min_price,
-              max_price: leg.max_price,
-              modal_price: leg.modal_price,
-              currency: 'INR',
-              unit: leg.unit || 'quintal',
-              arrival_quantity: null,
-              arrival_unit: 'quintal',
-              market_date: leg.price_date,
-              source_name: (leg.metadata && leg.metadata.source) || 'AGMARKNET',
-              source_url: 'https://agmarknet.gov.in',
-              fetched_at: (leg.metadata && leg.metadata.last_updated) || null,
-              verification_status: 'verified'
-            };
-          }
-        }
-      } catch (errLeg) {
-        console.warn('Legacy market prices endpoint fallback failed:', errLeg);
-      }
+      console.warn('Real-time markets endpoint query failed:', errRt);
     }
 
     // Separate market availability from price availability (Truthful reporting, never fabricate)
@@ -7314,11 +7611,8 @@ async function fetchMandiPrice(marketName, commodity) {
       const noObsTitle = isKn ?
         'ಪ್ರಸ್ತುತ ಈ ಮಾರುಕಟ್ಟೆಗೆ ಬೆಲೆ ಮಾಹಿತಿ ಲಭ್ಯವಿಲ್ಲ' :
         (isHi ? 'इस मंडी के लिए वर्तमान मूल्य डेटा उपलब्ध नहीं है।' : 'No current price data available for this market.');
-      const noObsSub = isKn ?
-        `${escHtml(marketName)} ಮಾರುಕಟ್ಟೆಯು ಅಧಿಕೃತ APMC ಡೈರೆಕ್ಟರಿಯಲ್ಲಿದೆ, ಆದರೆ ${mandiCurrentDate ? escHtml(mandiCurrentDate) + ' ರಂದು' : 'ಇಂದು'} ${escHtml(dict.crops?.[commodity] || commodity)} ಬೆಳೆಗೆ ಯಾವುದೇ ದರ ದಾಖಲಾಗಿಲ್ಲ.` :
-        (isHi ?
-          `${escHtml(marketName)} मंडी आधिकारिक APMC डायरेक्टरी में पंजीकृत है, लेकिन ${mandiCurrentDate ? escHtml(mandiCurrentDate) + ' को' : 'आज'} ${escHtml(dict.crops?.[commodity] || commodity)} के भाव दर्ज नहीं हुए हैं।` :
-          `${escHtml(marketName)} is an active APMC market, but no arrival prices were reported for ${escHtml(dict.crops?.[commodity] || commodity)} on ${mandiCurrentDate ? escHtml(mandiCurrentDate) : 'this date'}.`);
+      const lastRep = emptyFallback && emptyFallback.last_reported_price;
+      const nearest = (emptyFallback && emptyFallback.nearest_markets) || [];
 
       area.innerHTML = `
         <div class="card" style="margin-top:14px;border-color:var(--line);background:#fafafa;">
@@ -7326,18 +7620,18 @@ async function fetchMandiPrice(marketName, commodity) {
             <span style="font-size:20px;">ℹ️</span>
             <div style="font-weight:700;font-size:14px;color:var(--ink);">${noObsTitle}</div>
           </div>
-          <div class="muted" style="font-size:12.5px;line-height:1.4;margin-bottom:10px;">
-            ${noObsSub}
-          </div>
-          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-            <span class="pill" style="font-size:11px;background:#F1EDE1;color:var(--ink-soft);">
-              ${escHtml(marketName)} · ${escHtml(mandiCurrentState)}
-            </span>
-            <span class="pill" style="font-size:11px;background:#E8F5E9;color:var(--forest);">
-              ✓ Active APMC Yard
-            </span>
-            ${mandiCurrentDate ? `<span class="pill" style="font-size:11px;background:#EFF6FF;color:#1D4ED8;">📅 ${escHtml(mandiCurrentDate)}</span>` : ''}
-          </div>
+          ${lastRep ? `
+          <div style="margin:8px 0;padding:10px;background:#fff;border:1px solid var(--line);border-radius:8px;font-size:12.5px;">
+            <strong>Last reported price:</strong> ₹${Number(lastRep.modal_price).toLocaleString('en-IN')} / ${escHtml(lastRep.unit)}
+            (${escHtml(lastRep.commodity)} at ${escHtml(lastRep.market)} · Market reported: ${escHtml(lastRep.reporting_date)})
+          </div>` : ''}
+          ${nearest.length ? `
+          <div style="margin-top:8px;font-size:12px;">
+            <strong>Nearest markets with ${escHtml(commodity || 'prices')}:</strong>
+            <ul style="margin:4px 0 0 16px;padding:0;">
+              ${nearest.map(n => `<li>${escHtml(n.market)} (${escHtml(n.district)}): ₹${Number(n.modal_price).toLocaleString('en-IN')}/${escHtml(n.unit)} · ${escHtml(n.reporting_date)}</li>`).join('')}
+            </ul>
+          </div>` : ''}
         </div>`;
       return;
     }
@@ -7345,46 +7639,39 @@ async function fetchMandiPrice(marketName, commodity) {
     const price = top.modal_price || top.max_price;
     const dispCrop = dict.crops?.[top.commodity] || top.commodity;
     const dispState = dict.states?.[top.state] || top.state;
-    const dispUnit = isKn ? 'ಕ್ವಿಂಟಾಲ್' : (isHi ? 'क्विंटल' : (top.unit || 'quintal'));
-    const obsDateText = isKn ? 'ಮಾರುಕಟ್ಟೆ ಹರಾಜು ದಿನಾಂಕ' : (isHi ? 'मंडी नीलामी दिनांक' : 'Market Date (Auction)');
-    const fetchedText = isKn ? 'ಅಗ್ರೋ AI ಪರಿಶೀಲಿಸಿದ ಸಮಯ' : (isHi ? 'सिस्टम सत्यापन समय' : 'Verified & Indexed');
+    const dispUnit = top.unit || 'quintal';
     const minText = isKn ? 'ಕನಿಷ್ಠ' : (isHi ? 'न्यूनतम' : 'Min');
     const maxText = isKn ? 'ಗರಿಷ್ಠ' : (isHi ? 'अधिकतम' : 'Max');
     const modalText = isKn ? 'ಮಾದರಿ ಬೆಲೆ' : (isHi ? 'मॉडल भाव' : 'Modal Price');
-    const arrivalText = isKn ? 'ದೈನಂದಿನ ಆವಕ' : (isHi ? 'दैनिक आवक' : 'Daily Arrivals');
-    const sourceName = top.source_name || 'AGMARKNET';
-    const sourceUrl = top.source_url || 'https://agmarknet.gov.in';
+    const freshnessLabelMap = { fresh: 'Fresh', delayed: 'Delayed', stale: 'Stale', unavailable: 'Unavailable' };
+    const freshnessBadgeText = freshnessLabelMap[top.freshness] || 'Unavailable';
+    const freshnessBg = top.freshness === 'fresh' ? '#DCFCE7' : (top.freshness === 'delayed' ? '#FEF3C7' : '#FEE2E2');
+    const freshnessColor = top.freshness === 'fresh' ? '#166534' : (top.freshness === 'delayed' ? '#92400E' : '#991B1B');
 
-    let statusBadge = '<span class="pill pill-forest" style="font-size:10.5px;font-weight:700;">✓ VERIFIED APMC</span>';
-    if (top.verification_status === 'flagged_conflict') {
-      statusBadge = '<span class="pill" style="font-size:10.5px;font-weight:700;background:#FEF3C7;color:#92400E;">⚠️ CONFLICT FLAGGED</span>';
-    } else if (top.verification_status === 'provisional') {
-      statusBadge = '<span class="pill" style="font-size:10.5px;font-weight:700;background:#EFF6FF;color:#1E40AF;">ℹ️ PROVISIONAL</span>';
-    }
+    let statusBadge = `<span class="pill" style="font-size:10.5px;font-weight:700;background:${freshnessBg};color:${freshnessColor};">${escHtml(freshnessBadgeText)} · ${escHtml(top.origin_label || 'Automatically fetched')}</span>`;
 
-    const trustFootnote = isKn ?
-      '<strong>🔒 ವಿಶ್ವಾಸಾರ್ಹತೆ ಮತ್ತು ಪಾರದರ್ಶಕತೆ:</strong> ಮಾರುಕಟ್ಟೆ ದಿನಾಂಕವು APMC ಯಾರ್ಡ್‌ನಲ್ಲಿ ಅಧಿಕೃತ ಹರಾಜು ದಾಖಲಾದ ದಿನವಾಗಿದೆ, ಆದರೆ ಸಂಗ್ರಹಿಸಿದ ಸಮಯವು ಅಗ್ರೋ AI ವ್ಯವಸ್ಥೆಯು ದರವನ್ನು ಪರಿಶೀಲಿಸಿ ದಾಖಲಿಸಿದ ಸಮಯವಾಗಿದೆ.' :
-      (isHi ?
-        '<strong>🔒 पारदर्शिता और विश्वास:</strong> मंडी दिनांक APMC यार्ड में आधिकारिक नीलामी दर्ज होने की तारीख है, जबकि सत्यापन समय एग्रो AI द्वारा डेटा की पुष्टि करने का समय है।' :
-        '<strong>🔒 Farmer Trust & Transparency:</strong> Market date reflects when prices were recorded at the APMC auction yard, while fetched time reflects when Agro AI verified and indexed the data.');
-
-    const fetchedTimeFormatted = top.fetched_at ?
-      new Date(top.fetched_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) :
+    const fetchedTimeFormatted = top.last_updated ?
+      new Date(top.last_updated).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) :
       'Recently';
 
     area.innerHTML = `
       <div class="card" style="margin-top:14px;border:1.5px solid #bbf7d0;background:#ffffff;">
-        <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:6px;gap:8px;">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:6px;gap:8px;flex-wrap:wrap;">
           <div>
             <div style="font-weight:700;font-size:17px;color:var(--forest);">
-              ${escHtml(top.market || top.market_name || marketName)}
+              ${escHtml(top.market || marketName)}
             </div>
             <div class="muted" style="font-size:12.5px;margin-top:2px;">
-              ${escHtml(dispCrop)}${top.variety ? ' (' + escHtml(top.variety) + ')' : ''} · ${escHtml(top.district || '')}, ${escHtml(dispState)}
+              ${escHtml(dispCrop)}${top.variety ? ' (' + escHtml(top.variety) + ')' : ''}${top.grade ? ' · Grade: ' + escHtml(top.grade) : ''} · ${escHtml(top.district || '')}, ${escHtml(dispState)}
             </div>
           </div>
           <div>${statusBadge}</div>
         </div>
+
+        ${top.stale_warning ? `
+        <div style="margin:6px 0;padding:8px 10px;border-radius:8px;background:#FEF2F2;border:1px solid #FECACA;color:#991B1B;font-size:12px;font-weight:600;">
+          ⚠️ Stale price warning: This price was reported on ${escHtml(top.reporting_date)} and is not today's live auction rate.
+        </div>` : ''}
 
         <div style="margin:12px 0 8px;">
           <div class="price-big" style="color:var(--forest);font-size:28px;font-weight:800;">
@@ -7403,37 +7690,14 @@ async function fetchMandiPrice(marketName, commodity) {
           <div style="background:#F4F1EA;padding:7px 10px;border-radius:8px;flex:1;min-width:100px;">
             <span class="muted">${maxText}:</span> <strong>₹${escHtml(top.max_price != null ? Number(top.max_price).toLocaleString('en-IN') : '—')}</strong>
           </div>
-          ${top.arrival_quantity != null ? `
-          <div style="background:#ECFDF5;padding:7px 10px;border-radius:8px;flex:1;min-width:120px;border:1px solid #A7F3D0;">
-            <span style="color:#047857;font-weight:600;">📦 ${arrivalText}:</span> <strong style="color:#065F46;">${Number(top.arrival_quantity).toLocaleString('en-IN')} ${escHtml(top.arrival_unit || top.unit || 'quintal')}</strong>
-          </div>` : ''}
         </div>
 
-        <!-- Audit & Trust Box -->
-        <div style="background:#FAF8F5;border:1px solid var(--line);border-radius:8px;padding:9px 12px;margin:10px 0 6px;font-size:11.5px;display:flex;flex-direction:column;gap:5px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
-            <div>
-              <span class="muted">${obsDateText}:</span>
-              <strong style="color:var(--ink);">${escHtml(top.market_date || 'Today')}</strong>
-            </div>
-            <div>
-              <span class="muted">${fetchedText}:</span>
-              <span style="color:var(--ink-soft);">${escHtml(fetchedTimeFormatted)}</span>
-            </div>
-          </div>
-          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;border-top:1px dashed var(--line);padding-top:5px;margin-top:2px;">
-            <span class="muted">${isKn ? 'ಮೂಲ:' : (isHi ? 'स्रोत:' : 'Source:')}</span>
-            <a href="${escHtml(sourceUrl)}" target="_blank" rel="noopener noreferrer" style="font-weight:600;color:var(--forest);text-decoration:underline;">
-              🏛️ ${escHtml(sourceName)} ↗
-            </a>
-            <span style="color:var(--ink-soft);font-size:10.5px;">(Official Agricultural Market Data)</span>
-          </div>
-        </div>
-
-        <div style="font-size:11px;color:var(--ink-soft);line-height:1.45;margin-top:8px;padding:8px 10px;background:#F9F8F5;border-radius:6px;border-left:3px solid var(--forest);">
-          ${trustFootnote}
+        <div style="font-size:11.5px;color:var(--ink-soft);display:flex;flex-direction:column;gap:3px;border-top:1px solid var(--line);padding-top:8px;">
+          <div><strong>Market reported:</strong> ${escHtml(top.reporting_date)} · <strong>Last updated:</strong> ${escHtml(fetchedTimeFormatted)}</div>
+          <div><strong>Source:</strong> ${escHtml(top.source_name)} · <strong>Label:</strong> ${escHtml(top.source_label)} · <strong>Status:</strong> ${escHtml(top.verification_status)}</div>
         </div>
       </div>`;
+      return;
   } catch (e) {
     console.error('Market price fetch failed:', e);
     area.innerHTML = `
@@ -8307,8 +8571,18 @@ document.addEventListener('DOMContentLoaded', () => {
   };
   const publicTarget = publicPathMap[(window.location.pathname || '/').replace(/\/+$/, '') || '/'];
 
+  // Login intent: ?as=driver deep links (Partner Login, driver pages) and the choice kept for this tab
+  const driverDeepLink = readLoginIntentFromUrl();
+  setRole(getLoginIntent());
+
   // If opening a public route, go directly there without auth flash
-  if(publicTarget){
+  if(driverDeepLink && !isOAuthCallback){
+    hideSplash();
+    document.body.classList.add('authing');
+    goAuth('auth-welcome');
+    // Already signed in: the server's stored application decides where to go (401 keeps this screen)
+    if(session && session.signedIn && !session.isGuest && session.token) maybeRouteDriverAfterLogin();
+  } else if(publicTarget){
     hideSplash();
     document.querySelectorAll('.auth-view').forEach(v => {
       v.classList.remove('active');
@@ -8728,11 +9002,19 @@ async function lCalculateRoutePreview() {
 }
 
 // ─── Search drivers ───────────────────────────────────────────
+// Server decides whether logistics booking is allowed on web (preview_app_required → app dialog).
+async function lCheckBookingAccess(){
+  if (!window.AgroAppAccess) return true;
+  try { return await window.AgroAppAccess.checkAndPrompt('logistics_booking'); }
+  catch (e) { return true; } // the server still enforces the gate on /search and /trips
+}
+
 async function lSearchDrivers(){
   if (typeof isRegisteredFarmer === 'function' && !isRegisteredFarmer()) {
     showRegisteredFarmerModal('Logistics');
     return;
   }
+  if (!(await lCheckBookingAccess())) return;
   const pickupAddr = document.getElementById('lPickupAddr').value.trim();
   const destAddr   = document.getElementById('lDestAddr').value.trim();
   const crop       = document.getElementById('lCrop').value;
@@ -8776,7 +9058,7 @@ async function lSearchDrivers(){
 
     const res = await fetch(`${API}/logistics/search`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${session?.token || ''}` },
       body: JSON.stringify({
         pickup_address: lState.pickup.addr,
         pickup_lat:     lState.pickup.lat,
@@ -8907,6 +9189,7 @@ async function lConfirmBooking(){
     return;
   }
   if(!lState.selected){ showToast('No driver selected'); return; }
+  if (!(await lCheckBookingAccess())) return;
   const opt = lState.selected;
   const qty = parseFloat(document.getElementById('lQty')?.value) || 1.0;
   const crop = document.getElementById('lCrop')?.value || 'Crop';
@@ -10974,5 +11257,6 @@ window.addEventListener('storage', function(e) {
   }
 });
 </script>
+<script src="/js/engine/app-access-dialog.js"></script>
 </body>
 </html>

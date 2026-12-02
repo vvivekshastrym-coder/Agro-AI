@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Agro AI Mart Policies (Draft)</title>
+  <meta name="description" content="Draft Agro AI Mart policies: seller details, returns and refunds, grievances and seller terms. Pending legal review." />
+  <meta name="robots" content="noindex" />
+  <link rel="icon" type="image/png" href="/favicon.png" />
+  <link rel="stylesheet" href="/css/fonts.css" />
+  <link rel="stylesheet" href="/css/partners.css" />
+</head>
+<body>
+  <header class="top">
+    <div class="wrap">
+      <a class="brand" href="/">🌾 Agro AI</a>
+      <a href="/mart.html" class="small">Mart</a>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="alert alert-warn" role="note">
+      <strong>FOR LEGAL REVIEW — not final.</strong> This page shows the structure of the Agro AI Mart policies.
+      The binding text will be written and approved by a qualified lawyer before ordering opens. Nothing on this page
+      is legal advice, and listing approval by Agro AI is a marketplace quality check, not a government licence or legal authorisation.
+    </div>
+
+    <h1>Agro AI Mart policies</h1>
+
+    <section class="card" id="seller-details">
+      <h2>1. Seller details shown on product pages</h2>
+      <p>Each product page shows the seller's business name, legal name, seller ID, seller type, city, district, state, PIN code and GSTIN (where registered).</p>
+      <p class="muted">[Legal review: confirm the complete list of seller disclosures required for a marketplace e-commerce entity, including whether the full address must be shown.]</p>
+    </section>
+
+    <section class="card" id="returns">
+      <h2>2. Returns and refunds</h2>
+      <p>Return eligibility is set per category by Agro AI (for example, perishable fresh produce may not be returnable). The rule for each product is shown on its page.</p>
+      <p class="muted">[Legal review: return windows, refund timelines, cancellation rules, damaged/wrong item handling, and refund method — to be drafted before ordering opens. Ordering is not available yet.]</p>
+    </section>
+
+    <section class="card" id="grievance">
+      <h2>3. Grievance redressal</h2>
+      <p id="gcText">Grievance officer details will be published here before ordering opens.</p>
+      <p class="muted">[Legal review: grievance officer appointment, acknowledgement and resolution timelines, escalation path.]</p>
+    </section>
+
+    <section class="card" id="seller-terms">
+      <h2>4. Seller terms</h2>
+      <p>Sellers on Agro AI Mart are verified by the Agro AI team in three separate steps: the seller account, permission for each category, and each product. Regulated products (fertilisers, seeds, crop protection) additionally require a valid licence verified by our team, and those categories stay closed until Agro AI opens them.</p>
+      <p class="muted">[Legal review: full seller agreement — eligibility, licence obligations, listing accuracy, prohibited items and claims (organic / certified / pesticide-free), fees, payouts, GST/TCS, data protection, suspension and termination.]</p>
+    </section>
+  </main>
+  <footer>
+    <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · © Agro AI
+  </footer>
+  <script>
+    (function () {
+      fetch('/api/mart/v1/config', { headers: { 'X-Agro-Client': 'web' }, cache: 'no-store' })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (cfg) {
+          var gc = cfg && cfg.compliance && cfg.compliance.grievance_contact;
+          if (!gc) return;
+          var el = document.getElementById('gcText');
+          el.textContent = [gc.name, gc.designation, gc.email, gc.phone, gc.address].filter(Boolean).join(' · ');
+        }).catch(function () {});
+    })();
+  </script>
+</body>
+</html>

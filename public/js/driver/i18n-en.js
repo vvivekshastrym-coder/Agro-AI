@@ -24,7 +24,7 @@
       'Your photo and a valid driving licence (front and back)',
       'Vehicle RC and valid insurance',
       'Fitness certificate and permit (for goods vehicles that need them)',
-      'Two photos of the vehicle (front and side)',
+      'Four photos of each vehicle (front, back, side and loading area)',
       'Aadhaar copy with the first 8 digits covered, or just the last 4 digits',
       'UPI ID or bank IFSC with the last 4 digits of your account'
     ],
@@ -122,6 +122,19 @@
     'doc.uploading': 'Uploading…',
     'doc.too_big': 'This file is larger than 5 MB.',
     'doc.camera': 'Take photo',
+    'doc.photo_front': 'Photo — front',
+    'doc.photo_back': 'Photo — back',
+    'doc.photo_side': 'Photo — side',
+    'doc.photo_loading': 'Photo — loading area',
+
+    'done.title': 'Congratulations! Your registration application has been successfully submitted to Agro AI Logistics.',
+    'done.body': 'Your application is currently under verification. Our team will review your details and notify you once verification is completed.',
+    'done.app_id': 'Application ID',
+    'done.copy': 'Copy',
+    'done.copied': 'Copied',
+    'done.track': 'Track my application',
+    'done.soon_title': 'Agro AI Logistics App – Coming Soon',
+    'done.soon_body': 'Your registration is the first step towards becoming an Agro AI Logistics Partner. Once our mobile application launches, approved drivers will be able to access transport booking opportunities.',
 
     'consent.title': 'Declaration and consent',
     'consent.declaration': 'The information and documents I gave are true and belong to me or my vehicle.',
@@ -134,11 +147,11 @@
 
     'status.title': 'My driver application',
     'status.draft': 'Draft — not submitted',
-    'status.submitted': 'Submitted — waiting for review',
-    'status.under_review': 'Under review',
-    'status.needs_info': 'More information needed',
+    'status.submitted': 'Pending',
+    'status.under_review': 'Under Review',
+    'status.needs_info': 'Documents Required',
     'status.approved': 'Approved',
-    'status.rejected': 'Not approved',
+    'status.rejected': 'Rejected',
     'status.suspended': 'Suspended',
     'status.reason': 'Message from Agro AI',
     'status.fix': 'Fix and resubmit',
@@ -150,7 +163,7 @@
     'status.delete_account': 'Delete my whole Agro AI account',
     'status.checklist': 'Documents and details',
     'status.timeline': 'History',
-    'status.approved_note': 'You are verified. You can go online and receive trips when the Agro AI app launches.',
+    'status.approved_note': 'You are verified. Booking access will open after the Agro AI Logistics app launches.',
     'status.notify': 'Notify me when the app launches',
     'status.notified': 'We will notify you at launch.',
     'status.notifications': 'Updates',
@@ -163,7 +176,9 @@
   const packs = { en };
   let current = 'en';
   function t(key, vars) {
-    let s = (packs[current] && packs[current][key]) ?? packs.en[key] ?? key;
+    // Empty strings in a draft language pack fall back to English.
+    const v = packs[current] && packs[current][key];
+    let s = (v && v.length) ? v : (packs.en[key] || key);  // empty draft values ("" or []) fall back to English
     if (typeof s === 'string' && vars) s = s.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k]) : m));
     return s;
   }

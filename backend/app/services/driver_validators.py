@@ -119,3 +119,66 @@ MAX_CAPACITY_KG = 60000
 
 def is_valid_capacity_kg(kg: Optional[int]) -> bool:
     return kg is not None and 0 < int(kg) <= MAX_CAPACITY_KG
+
+
+# ── Company identifiers (transport partners) ─────────────────────────────────
+_GSTIN = re.compile(r"^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$")
+_PAN = re.compile(r"^[A-Z]{5}[0-9]{4}[A-Z]$")
+_B36 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+
+def normalize_code(raw: Optional[str]) -> str:
+    """Uppercase, strip spaces/hyphens/dots/slashes — used before every comparison."""
+    return re.sub(r"[\s\-./]", "", (raw or "")).upper()
+
+
+def gstin_check_char(first14: str) -> str:
+    total = 0
+    for i, ch in enumerate(first14):
+        product = _B36.index(ch) * (2 if i % 2 else 1)
+        total += product // 36 + product % 36
+    return _B36[(36 - total % 36) % 36]
+
+
+def is_valid_gstin(raw: Optional[str]) -> bool:
+    g = normalize_code(raw)
+    return bool(_GSTIN.match(g)) and gstin_check_char(g[:14]) == g[14]
+
+
+def is_valid_pan(raw: Optional[str]) -> bool:
+    return bool(_PAN.match(normalize_code(raw)))
+
+
+def mask_pan(raw: Optional[str]) -> Optional[str]:
+    p = normalize_code(raw)
+    return ("XXXXXX" + p[6:]) if _PAN.match(p) else None
+
+
+def pii_fingerprint(value: str, key: str) -> str:
+    """Keyed hash so duplicates can be detected without storing the full identifier."""
+    import hashlib
+    import hmac as _hmac
+    return _hmac.new(key.encode("utf-8"), normalize_code(value).encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+# ── Application reference ────────────────────────────────────────────────────
+_REF_ALPHABET = "23456789ABCDEFGHJKMNPQRSTVWXYZ"  # no 0/1/I/L/O/U: easy to read out on a phone call
+_REF = re.compile(r"^AGL-[0-9]{4}-[23456789ABCDEFGHJKMNPQRSTVWXYZ]{8}$")
+
+
+def new_application_ref(on: Optional[_dt.date] = None) -> str:
+    """AGL-2026-7K3M9Q2X: human-readable, random (30^8 ≈ 6.6e11), never sequential."""
+    import secrets
+    return f"AGL-{(on or today_ist()).year}-" + "".join(secrets.choice(_REF_ALPHABET) for _ in range(8))
+
+
+def is_application_ref(raw: Optional[str]) -> bool:
+    return bool(_REF.match((raw or "").strip().upper()))
+
+
+def is_valid_website(raw: Optional[str]) -> bool:
+    return bool(re.fullmatch(r"https?://[A-Za-z0-9.-]+\.[A-Za-z]{2,}(/[^\s]*)?", (raw or "").strip())) and len(raw.strip()) <= 200
+
+
+def is_valid_email(raw: Optional[str]) -> bool:
+    return bool(re.fullmatch(r"[^@\s]{1,64}@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", (raw or "").strip())) and len(raw.strip()) <= 150

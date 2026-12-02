@@ -38,7 +38,7 @@ export const APP_SEO_PAGES: Record<string, PageSeoConfig> = {
   diagnose: {
     name: 'Crop Disease Diagnosis',
     title: 'AI Crop Doctor: Instant Plant Disease Diagnosis | Agro AI',
-    description: 'Upload a leaf photo for instant crop disease detection, treatment remedies, and chemical spray dosage verified by ICAR agricultural guidelines.',
+    description: 'Upload a leaf photo to identify crop diseases, pests and deficiencies, with organic and chemical treatment options. AI estimate; confirm with your local KVK.',
     path: '/diagnose',
     keywords: [
       'crop disease diagnosis',

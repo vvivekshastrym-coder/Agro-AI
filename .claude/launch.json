@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "agro-ai-app",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "agro-ai-app", "run", "dev"],
+      "port": 5173
+    },
+    {
+      "name": "website",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "uvicorn", "backend.app.main:app", "--port", "8000"],
+      "port": 8000
+    }
+  ]
+}

@@ -11,7 +11,7 @@ from PIL import Image
 
 from app.auth import deps
 from app.database.connection import SessionLocal
-from app.database.models import AdminUser, AdminUserRole, DriverProfile, User
+from app.database.models import AdminUser, AdminUserRole, DriverProfile, User, UserRole, UserRoleGrant
 from app.main import app
 from app.services import driver_storage as storage
 from app.services import driver_validators as V
@@ -148,6 +148,63 @@ def test_unauthenticated_cannot_use_driver_api_or_upload():
     r = client.post("/api/drivers/me/documents", files={"file": ("a.png", png_bytes(), "image/png")},
                     data={"doc_type": "profile_photo"})
     assert r.status_code == 401
+
+
+@pytest.mark.parametrize(("profile_status", "expected_route"), [
+    ("draft", "/logistics/register/driver"),
+    ("submitted", "/logistics/application"),
+    ("under_review", "/logistics/application"),
+    ("needs_info", "/logistics/application"),
+    ("approved", "/logistics/application"),
+    ("rejected", "/logistics/application"),
+    ("suspended", "/logistics/application"),
+])
+def test_next_driver_route_comes_from_saved_application(profile_status, expected_route):
+    phone = "9" + str(uuid.uuid4().int % 10**9).zfill(9)
+    h = H(f"driver-next-{profile_status}-{uuid.uuid4().hex[:8]}", phone=phone)
+    assert client.get("/api/drivers/me/next", headers=h).json() == {
+        "status": None, "view": "wizard", "route": "/logistics/register/driver"
+    }
+    assert client.post("/api/drivers/me/start", headers=h).status_code == 201
+    db = SessionLocal()
+    try:
+        claims = jwt.decode(h["Authorization"].split()[1], deps.GUEST_SESSION_SECRET, algorithms=["HS256"],
+                            audience="authenticated", issuer="agro-ai-local")
+        profile = db.query(DriverProfile).filter(DriverProfile.user_id == claims["sub"]).first()
+        profile.status = profile_status
+        db.commit()
+    finally:
+        db.close()
+    result = client.get("/api/drivers/me/next", headers=h).json()
+    assert result["status"] == profile_status
+    assert result["route"] == expected_route
+
+
+def test_phone_login_role_intent_does_not_grant_driver_role(monkeypatch):
+    from app.routers import auth as auth_router
+
+    phone = "9" + str(uuid.uuid4().int % 10**9).zfill(9)
+    otp = {}
+
+    async def fake_sms(_digits, code):
+        otp["code"] = code
+        return {"success": True, "provider": "test"}
+
+    monkeypatch.setattr(auth_router, "send_sms_otp", fake_sms)
+    auth_router._OTP_IP_SENDS.clear()
+    sent = client.post("/api/auth/phone-otp/send", json={"phone": phone, "role": "driver"})
+    assert sent.status_code == 200
+    verified = client.post("/api/auth/phone-otp/verify", json={"phone": phone, "otp": otp["code"], "role": "driver"})
+    assert verified.status_code == 200
+    db = SessionLocal()
+    try:
+        user = db.query(User).filter(User.phone == phone).first()
+        assert user is not None and user.role == UserRole.farmer
+        assert db.query(UserRoleGrant).filter(UserRoleGrant.user_id == user.id, UserRoleGrant.role == "driver").first() is None
+    finally:
+        db.close()
+        auth_router._OTP_STORE.pop(phone, None)
+        auth_router._OTP_IP_SENDS.clear()
     # legacy partner upload (in the WIP logistics_partners router) must never accept anonymous files
     r = client.post("/api/logistics/upload-document", files={"file": ("a.png", png_bytes(), "image/png")},
                     headers={"X-Agro-Client": "web"})
@@ -206,7 +263,9 @@ def build_complete_application(h):
                            ("rc", {"vehicle_id": vid}), ("insurance", {"vehicle_id": vid, "expiry_date": FUTURE}),
                            ("fitness", {"vehicle_id": vid}), ("permit", {"vehicle_id": vid}),
                            ("vehicle_photo", {"vehicle_id": vid, "side": "front"}),
-                           ("vehicle_photo", {"vehicle_id": vid, "side": "side"})]:
+                           ("vehicle_photo", {"vehicle_id": vid, "side": "back"}),
+                           ("vehicle_photo", {"vehicle_id": vid, "side": "side"}),
+                           ("vehicle_photo", {"vehicle_id": vid, "side": "loading"})]:
         r = upload(h, doc_type, **form)
         assert r.status_code == 201, (doc_type, r.text)
     return vid
@@ -296,6 +355,12 @@ def test_full_flow_register_submit_review_approve():
 
     me = client.get("/api/drivers/me", headers=h).json()
     assert me["profile"]["status"] == "approved" and me["profile"]["can_go_online"] is True
+    db = SessionLocal()
+    try:
+        user_id = db.query(DriverProfile).filter(DriverProfile.id == pid).first().user_id
+        assert db.query(UserRoleGrant).filter(UserRoleGrant.user_id == user_id, UserRoleGrant.role == "driver").first()
+    finally:
+        db.close()
     notes = client.get("/api/drivers/me/notifications", headers=h).json()["notifications"]
     assert any(n["title"] == "You're approved" for n in notes)
     timeline = client.get(f"/api/admin/drivers/{pid}", headers=admin).json()["timeline"]
@@ -310,23 +375,43 @@ def test_full_flow_register_submit_review_approve():
                        json={"decision": "reinstate"}).json()["status"] == "approved"
 
 
-def test_duplicates_are_flagged_not_blocked():
+def test_duplicates_block_submit_and_flag_for_admin():
+    """Same licence + vehicle as a live application: blocked with a generic message that reveals
+    nothing about the other applicant; the admin sees which application it collides with."""
     a = H(f"farmer_{uuid.uuid4().hex[:8]}", phone="9876500021")
     build_complete_application(a)
     b = H(f"farmer_{uuid.uuid4().hex[:8]}", phone="9876500022")
-    build_complete_application(b)  # same licence + same vehicle number as A: allowed
+    build_complete_application(b)
     for h in (a, b):
         client.post("/api/drivers/me/consent", headers=h, json={
             "declaration_true": True, "accept_terms": True, "accept_privacy": True, "background_check": True,
             "consent_version": client.get("/api/drivers/config").json()["consent_version"]})
-    assert client.post("/api/drivers/me/submit", headers=a).status_code == 200
-    r = client.post("/api/drivers/me/submit", headers=b)
-    assert r.status_code == 200
-    pid = r.json()["profile"]["id"]
+    ra = client.post("/api/drivers/me/submit", headers=a)
+    if ra.status_code == 409:  # an earlier test's live application already holds this licence/vehicle
+        db = SessionLocal()
+        for p in db.query(DriverProfile).filter(DriverProfile.licence_number == "KA1120100012345",
+                                                DriverProfile.status != "draft").all():
+            p.status = "rejected"
+        db.commit()
+        db.close()
+        ra = client.post("/api/drivers/me/submit", headers=a)
+    assert ra.status_code == 200, ra.text
+    ref_a = ra.json()["profile"]["application_ref"]
+    assert V.is_application_ref(ref_a)
+
+    rb = client.post("/api/drivers/me/submit", headers=b)
+    assert rb.status_code == 409
+    err = rb.json()["detail"]["error"]
+    assert err["code"] == "DUPLICATE_APPLICATION"
+    assert ref_a not in rb.text and "already exists" in err["message"]
+    me_b = client.get("/api/drivers/me", headers=b).json()["profile"]
+    assert me_b["status"] == "draft" and me_b["application_ref"] is None and "risk_flags" not in me_b
+
     admin = make_admin(AdminUserRole.admin)
-    flags = client.get(f"/api/admin/drivers/{pid}", headers=admin).json()["admin"]["risk_flags"]
-    assert {"duplicate_licence", "duplicate_vehicle"} <= {f["type"] for f in flags}
-    assert "risk_flags" not in client.get("/api/drivers/me", headers=b).json()["profile"]
+    flags = client.get(f"/api/admin/drivers/{me_b['id']}", headers=admin).json()["admin"]["risk_flags"]
+    blocked = [f for f in flags if f.get("blocked_submit")]
+    assert {"duplicate_licence", "duplicate_vehicle"} <= {f["type"] for f in blocked}
+    assert all(f["conflicts_with"] == ref_a for f in blocked)
 
 
 def test_submit_rate_limit_and_underage():

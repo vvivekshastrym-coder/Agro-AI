@@ -32,17 +32,37 @@ def normalize_indian_phone(phone: str) -> str:
     return digits
 
 
+def _provider_is_configured(name: str) -> bool:
+    if name == "twilio":
+        return bool(os.getenv("TWILIO_ACCOUNT_SID") and os.getenv("TWILIO_AUTH_TOKEN") and (os.getenv("TWILIO_PHONE_NUMBER") or os.getenv("TWILIO_MESSAGING_SERVICE_SID")))
+    if name == "msg91":
+        return bool(os.getenv("MSG91_AUTH_KEY") and (os.getenv("MSG91_TEMPLATE_ID") or os.getenv("MSG91_FLOW_ID")))
+    if name == "2factor":
+        return bool(os.getenv("TWOFACTOR_API_KEY"))
+    if name == "fast2sms":
+        return bool(os.getenv("FAST2SMS_API_KEY"))
+    return False
+
+
+# India DLT-compliant providers come first; Twilio (foreign sender, trial limits) is last.
+_PROVIDER_ORDER = ("msg91", "2factor", "fast2sms", "twilio")
+
+
 def get_configured_provider() -> Optional[str]:
-    """Detect which SMS provider has valid configuration in environment."""
-    if os.getenv("TWILIO_ACCOUNT_SID") and os.getenv("TWILIO_AUTH_TOKEN") and (os.getenv("TWILIO_PHONE_NUMBER") or os.getenv("TWILIO_MESSAGING_SERVICE_SID")):
-        return "twilio"
-    if os.getenv("MSG91_AUTH_KEY") and (os.getenv("MSG91_TEMPLATE_ID") or os.getenv("MSG91_FLOW_ID")):
-        return "msg91"
-    if os.getenv("TWOFACTOR_API_KEY"):
-        return "2factor"
-    if os.getenv("FAST2SMS_API_KEY"):
-        return "fast2sms"
+    """Pick the SMS provider. SMS_PROVIDER (msg91 | 2factor | fast2sms | twilio) wins when it is
+    configured; otherwise the first configured provider in _PROVIDER_ORDER is used."""
+    preferred = (os.getenv("SMS_PROVIDER") or "").strip().lower()
+    if preferred:
+        if _provider_is_configured(preferred):
+            return preferred
+        logger.warning("SMS_PROVIDER=%s is set but its credentials are missing; falling back.", preferred)
+    for name in _PROVIDER_ORDER:
+        if _provider_is_configured(name):
+            return name
     return None
+
+
+_UNAVAILABLE_MSG = "SMS verification is temporarily unavailable. Please try again later or continue as Guest Farmer."
 
 
 async def send_sms_otp(phone: str, otp: str) -> Dict[str, Any]:
@@ -187,16 +207,15 @@ async def _send_via_msg91(clean_digits: str, otp: str) -> Dict[str, Any]:
     sender_id = (os.getenv("MSG91_SENDER_ID") or "AGROAI").strip()
 
     url = "https://control.msg91.com/api/v5/otp"
-    payload = {
+    params = {
         "template_id": template_id,
         "mobile": f"91{clean_digits}",
-        "authkey": auth_key,
         "otp": otp,
-        "sender": sender_id
+        "sender": sender_id,
     }
 
     async with httpx.AsyncClient(timeout=10.0) as client:
-        resp = await client.post(url, json=payload, headers={"Content-Type": "application/json"})
+        resp = await client.post(url, params=params, json={"OTP": otp}, headers={"authkey": auth_key, "Content-Type": "application/json"})
 
     data = resp.json() if "application/json" in resp.headers.get("content-type", "") else {}
     if resp.status_code == 200 and data.get("type") == "success":
@@ -209,12 +228,13 @@ async def _send_via_msg91(clean_digits: str, otp: str) -> Dict[str, Any]:
         }
     else:
         err_msg = data.get("message") or f"MSG91 status {resp.status_code}"
-        logger.error("MSG91 error: %s", err_msg)
+        logger.error("MSG91 rejected SMS for +91 %s******%s: status=%d reason=%s", clean_digits[:2], clean_digits[-2:], resp.status_code, err_msg)
         return {
             "success": False,
             "provider": "msg91",
             "code": "MSG91_ERROR",
-            "message": f"MSG91 error: {err_msg}"
+            "message": _UNAVAILABLE_MSG,
+            "guest_fallback_available": True
         }
 
 
@@ -242,12 +262,13 @@ async def _send_via_2factor(clean_digits: str, otp: str) -> Dict[str, Any]:
         }
     else:
         err_msg = data.get("Details") or f"2Factor status {resp.status_code}"
-        logger.error("2Factor error: %s", err_msg)
+        logger.error("2Factor rejected SMS for +91 %s******%s: status=%d reason=%s", clean_digits[:2], clean_digits[-2:], resp.status_code, err_msg)
         return {
             "success": False,
             "provider": "2factor",
             "code": "TWOFACTOR_ERROR",
-            "message": f"2Factor error: {err_msg}"
+            "message": _UNAVAILABLE_MSG,
+            "guest_fallback_available": True
         }
 
 
@@ -278,11 +299,13 @@ async def _send_via_fast2sms(clean_digits: str, message_text: str, otp: str) -> 
             "status": "delivered"
         }
     else:
-        err_msg = (data.get("message") or [f"Fast2SMS status {resp.status_code}"])[0]
-        logger.error("Fast2SMS error: %s", err_msg)
+        raw = data.get("message") or f"Fast2SMS status {resp.status_code}"
+        err_msg = raw[0] if isinstance(raw, list) and raw else str(raw)
+        logger.error("Fast2SMS rejected SMS for +91 %s******%s: status=%d reason=%s", clean_digits[:2], clean_digits[-2:], resp.status_code, err_msg)
         return {
             "success": False,
             "provider": "fast2sms",
             "code": "FAST2SMS_ERROR",
-            "message": f"Fast2SMS error: {err_msg}"
+            "message": _UNAVAILABLE_MSG,
+            "guest_fallback_available": True
         }

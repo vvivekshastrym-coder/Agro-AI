@@ -17,9 +17,13 @@
   const $ = (sel, root) => (root || document).querySelector(sel);
   const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
   const announce = (msg) => { live.textContent = ''; setTimeout(() => { live.textContent = msg; }, 30); };
-  const token = () => { try { return localStorage.getItem('agro_access_token') || localStorage.getItem('sb-access-token') || ''; } catch (_) { return ''; } };
+  // Same session as the main site (kisanToken is set by agroai.live sign-in, Google or phone OTP).
+  const token = () => { try { return localStorage.getItem('agro_access_token') || localStorage.getItem('kisanToken') || localStorage.getItem('sb-access-token') || ''; } catch (_) { return ''; } };
   const setToken = (v) => { try { localStorage.setItem('agro_access_token', v); } catch (_) {} };
-  const clearToken = () => { try { localStorage.removeItem('agro_access_token'); localStorage.removeItem('sb-access-token'); } catch (_) {} };
+  const clearToken = () => { try { ['agro_access_token', 'sb-access-token', 'kisanToken'].forEach((k) => localStorage.removeItem(k)); } catch (_) {} };
+  try { const lang = localStorage.getItem('agroAiLang'); if (lang) window.AgroDriverI18n.use(lang); } catch (_) {}
+  // Served at /logistics/register/driver too: open the wizard there.
+  if (!location.hash && /^\/logistics\/register\/driver\/?$/.test(location.pathname)) history.replaceState(null, '', location.pathname + '#/apply');
 
   class ApiError extends Error {
     constructor(status, payload) {
@@ -40,7 +44,7 @@
     catch (_) { throw new ApiError(0, { detail: { error: { message: t('err.network') } } }); }
     let data = null;
     try { data = await res.json(); } catch (_) {}
-    if (res.status === 401) { clearToken(); }
+    if (res.status === 401) { clearToken(); S.authFailed = true; }
     if (!res.ok) throw new ApiError(res.status, data);
     return data;
   }
@@ -84,13 +88,14 @@
     try {
       await ensureConfig();
       if (route.startsWith('#/signin')) return renderSignin();
-      if (route.startsWith('#/apply') || route.startsWith('#/status')) {
-        if (!token()) return go('#/signin');
+      if (route.startsWith('#/apply') || route.startsWith('#/status') || route.startsWith('#/submitted')) {
+        if (!token()) { S.returnTo = route; return go('#/signin'); }
         await loadMe();
         if (!S.data.profile) {
           if (route.startsWith('#/status')) return renderLanding();
           S.data = await api('/drivers/me/start', { method: 'POST' });
         }
+        if (route.startsWith('#/submitted')) return renderSubmitted();
         return route.startsWith('#/apply') ? renderWizard() : renderStatus();
       }
       return renderLanding();
@@ -121,7 +126,14 @@
 
   // ── sign in (phone OTP) ───────────────────────────────────────────────────
   function renderSignin() {
-    if (token()) return go('#/apply');
+    if (token() && !S.authFailed) return go('#/apply');
+    // On the web, drivers sign in on the main login screen (Driver variant); the app keeps this form.
+    if (!isNative) {
+      try { ['agro_access_token', 'sb-access-token', 'kisanToken'].forEach((k) => localStorage.removeItem(k)); } catch (_) {}
+      const next = /^#\/status/.test(S.returnTo || '') ? '/logistics/application' : '';
+      const query = '?as=driver&reason=signin' + (next ? '&next=' + encodeURIComponent(next) : '');
+      return location.replace('/login' + query);
+    }
     app.innerHTML =
       '<section class="card"><h2>' + esc(t('signin.title')) + '</h2><p class="muted">' + esc(t('signin.lead')) + '</p>' +
       '<div class="form-error"></div>' +
@@ -335,8 +347,7 @@
         docRow('Insurance', 'insurance', { vehicleId: v.id }) +
         (type.requires_fitness ? docRow('Fitness certificate', 'fitness', { vehicleId: v.id }) : '') +
         (type.requires_permit ? docRow('Permit', 'permit', { vehicleId: v.id }) : '') +
-        docRow('Photo — front', 'vehicle_photo', { vehicleId: v.id, side: 'front' }) +
-        docRow('Photo — side', 'vehicle_photo', { vehicleId: v.id, side: 'side' }) + '</div>';
+        ['front', 'back', 'side', 'loading'].map((side) => docRow(t('doc.photo_' + side), 'vehicle_photo', { vehicleId: v.id, side })).join('') + '</div>';
     }).join('');
     const adding = S.editingVehicle === 'new' || vs.length === 0;
     return '<h2>' + esc(t('step.3')) + '</h2>' + list +
@@ -439,7 +450,7 @@
           const ticks = ['declaration', 'terms', 'privacy', 'background'].map((k) => document.getElementById('c_' + k).checked);
           await api('/drivers/me/consent', { method: 'POST', body: { declaration_true: ticks[0], accept_terms: ticks[1], accept_privacy: ticks[2], background_check: ticks[3], consent_version: S.config.consent_version } });
           S.data = await api('/drivers/me/submit', { method: 'POST' });
-          S._wizardInit = false; go('#/status');
+          S._wizardInit = false; go('#/submitted');
         } catch (err) { showError($('#stepCard'), err); busy(submit, false); }
       });
     }
@@ -492,6 +503,44 @@
     }
   }
 
+  // ── confirmation (after submit) ───────────────────────────────────────────
+  function appIdBlock(ref) {
+    if (!ref) return '';
+    return '<div class="app-id"><div class="small muted">' + esc(t('done.app_id')) + '</div>' +
+      '<div class="app-id-row"><strong id="appRef">' + esc(ref) + '</strong>' +
+      '<button type="button" class="btn btn-outline" id="copyRef">' + esc(t('done.copy')) + '</button></div></div>';
+  }
+  function bindCopy() {
+    const b = $('#copyRef'); if (!b) return;
+    b.addEventListener('click', async () => {
+      const ref = $('#appRef').textContent;
+      try { await navigator.clipboard.writeText(ref); } catch (_) {
+        const r = document.createRange(); r.selectNodeContents($('#appRef')); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+      }
+      b.textContent = t('done.copied'); announce(t('done.copied'));
+    });
+  }
+  function renderSubmitted() {
+    const p = S.data.profile;
+    if (p.status === 'draft') return go('#/apply');
+    app.innerHTML =
+      '<section class="card done" style="margin-top:22px;"><div class="done-icon" aria-hidden="true">✔</div>' +
+      '<h1>' + esc(t('done.title')) + '</h1><p>' + esc(t('done.body')) + '</p>' + appIdBlock(p.application_ref) +
+      '<div class="actions" style="justify-content:flex-start;"><a class="btn btn-primary" href="/logistics/application">' + esc(t('done.track')) + '</a></div></section>' +
+      '<section class="card"><h2>' + esc(t('done.soon_title')) + '</h2><p>' + esc(t('done.soon_body')) + '</p>' +
+      '<label class="check"><input type="checkbox" id="notifyLaunch" /> ' + esc(t('status.notify')) + '</label><div class="small" id="notifyMsg" aria-live="polite"></div></section>';
+    bindCopy();
+    const nb = $('#notifyLaunch');
+    nb.addEventListener('change', async () => {
+      if (!nb.checked) return;
+      try {
+        await api('/drivers/waitlist', { method: 'POST', body: { wants: 'driver', district: p.district, state: p.state } });
+        $('#notifyMsg').innerHTML = '<span class="ok">' + esc(t('status.notified')) + '</span>'; nb.disabled = true;
+      } catch (err) { nb.checked = false; $('#notifyMsg').innerHTML = '<span class="bad">' + esc(err.message) + '</span>'; }
+    });
+    app.focus({ preventScroll: true });
+  }
+
   // ── status page ───────────────────────────────────────────────────────────
   async function renderStatus() {
     const d = S.data; const p = d.profile;
@@ -505,7 +554,7 @@
     if (p.status === 'needs_info' || p.status === 'rejected') actions.push('<a class="btn btn-accent" href="#/apply">' + esc(t('status.fix')) + '</a>');
     if (['submitted', 'under_review', 'needs_info'].includes(p.status)) actions.push('<button class="btn btn-outline" id="withdraw">' + esc(t('status.withdraw')) + '</button>');
     app.innerHTML = '<h1>' + esc(t('status.title')) + '</h1>' +
-      '<section class="card"><p>' + badge(p.status) + '</p>' +
+      '<section class="card"><p>' + badge(p.status) + '</p>' + appIdBlock(p.application_ref) +
       (p.status_reason ? '<div class="alert alert-warn"><strong>' + esc(t('status.reason')) + ':</strong> ' + esc(p.status_reason) + '</div>' : '') +
       (p.status === 'approved' ? '<div class="alert alert-info">' + esc(t('status.approved_note')) + '</div>' : '') +
       '<div class="form-error"></div><div class="actions" style="justify-content:flex-start;">' + actions.join('') + '</div>' +
@@ -515,6 +564,7 @@
       '<section class="card"><h2>' + esc(t('status.checklist')) + '</h2><ul class="checklist">' + checklist + '</ul></section>' +
       (timeline ? '<section class="card"><h2>' + esc(t('status.timeline')) + '</h2><ul class="timeline">' + timeline + '</ul></section>' : '') +
       '<section class="card"><button class="btn btn-danger" id="deleteDriver">' + esc(t('status.delete')) + '</button> <a class="btn btn-link" href="/delete-account">' + esc(t('status.delete_account')) + '</a></section>';
+    bindCopy();
     const card = $('.card', app);
     const w = $('#withdraw');
     w && w.addEventListener('click', async () => {

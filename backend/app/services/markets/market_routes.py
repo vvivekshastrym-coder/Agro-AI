@@ -22,15 +22,16 @@ async def get_market_prices(
     district: Optional[str] = Query(None, description="District (e.g. Mandya, Mysuru)"),
     market: Optional[str] = Query(None, description="Market or APMC name (e.g. Mandya APMC)"),
     market_date: Optional[str] = Query(None, description="Observation date (YYYY-MM-DD)"),
+    search: Optional[str] = Query(None, description="Search market, district, or commodity"),
     min_price: Optional[float] = Query(None, ge=0, description="Minimum price filter"),
     max_price: Optional[float] = Query(None, ge=0, description="Maximum price filter"),
     page: int = Query(1, ge=1, description="Page number"),
-    limit: int = Query(20, ge=1, le=100, description="Items per page"),
+    limit: int = Query(50, ge=1, le=50, description="Items per page (max 50)"),
     db: Session = Depends(get_db),
 ):
     """
     GET /api/markets/prices
-    Retrieves verified agricultural commodity prices with filters, pagination, and data source audit information.
+    Retrieves verified, non-test agricultural commodity prices with filters, pagination, and per-price source/freshness metadata.
     """
     return MandiMarketService.get_prices(
         db=db,
@@ -39,11 +40,25 @@ async def get_market_prices(
         district=district,
         market=market,
         market_date=market_date,
+        search=search,
         min_price=min_price,
         max_price=max_price,
         limit=limit,
         page=page,
     )
+
+
+@router.get("/filters")
+async def get_market_filters(
+    state: Optional[str] = Query(None),
+    db: Session = Depends(get_db),
+):
+    """
+    GET /api/markets/filters
+    Returns only states, districts, and canonical commodities where verified, non-test price data exists.
+    """
+    from .manual_mandi_service import ManualMandiService
+    return ManualMandiService.get_farmer_filters(db=db, state=state)
 
 
 @router.get("/prices/{commodity}")

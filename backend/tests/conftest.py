@@ -34,6 +34,25 @@ def _reset_in_memory_rate_limits():
     from app.routers import admin as _admin, auth as _auth
     _admin._ADMIN_LOGIN_FAILURES.clear()
     _auth._OTP_IP_SENDS.clear()
+    _clear_shared_otp_limits()
     yield
     _admin._ADMIN_LOGIN_FAILURES.clear()
     _auth._OTP_IP_SENDS.clear()
+    _clear_shared_otp_limits()
+
+
+def _clear_shared_otp_limits():
+    """The OTP per-IP limit is also kept in the shared DB counter (api_rate_limits); every test
+    client shares one IP, so reset it between tests like the in-memory counters above."""
+    from app.database.connection import SessionLocal
+    from app.database.models import AbuseBlock, ApiRateLimit, RateLimitViolation
+    db = SessionLocal()
+    try:
+        db.query(ApiRateLimit).filter(ApiRateLimit.bucket_key.like("otp_send_ip:%")).delete(synchronize_session=False)
+        db.query(RateLimitViolation).filter(RateLimitViolation.endpoint == "/api/auth/phone-otp/send").delete(synchronize_session=False)
+        db.query(AbuseBlock).filter(AbuseBlock.subject_type == "ip").delete(synchronize_session=False)
+        db.commit()
+    except Exception:
+        db.rollback()
+    finally:
+        db.close()

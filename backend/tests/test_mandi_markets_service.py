@@ -20,6 +20,9 @@ from app.services.markets.market_validator import (
 )
 from app.services.markets.market_scraper import is_safe_url
 from app.services.markets.market_parser import parse_price_value, parse_date_string, parse_agmarknet_api_record
+from app.services.markets import market_service
+from app.services.markets.market_service import MandiMarketService
+from app.services.markets.market_sources import get_verified_reference_records
 
 _KEY = ec.generate_private_key(ec.SECP256R1())
 
@@ -33,6 +36,31 @@ def _patch_jwks(monkeypatch):
     monkeypatch.setattr(deps, "_get_jwks_client", lambda: _FakeJWKS())
 
 client = TestClient(app)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _verified_feed_records():
+    """The service no longer seeds benchmark prices, so load verified feed records
+    through the normal ingest path (save_records) for the read-endpoint tests."""
+    db = SessionLocal()
+    try:
+        MandiMarketService.save_records(db, get_verified_reference_records())
+    finally:
+        db.close()
+
+
+@pytest.fixture()
+def _offline_sources(monkeypatch):
+    """Refresh must not reach real AGMARKNET/e-NAM/APMC hosts in tests."""
+    async def _feed(*a, **k):
+        return get_verified_reference_records()
+
+    async def _empty(*a, **k):
+        return []
+
+    monkeypatch.setattr(market_service.AgmarknetSource, "fetch_prices", _feed)
+    monkeypatch.setattr(market_service.EnamSource, "fetch_prices", _empty)
+    monkeypatch.setattr(market_service.KarnatakaApmcSource, "fetch_prices", _empty)
 
 def create_admin_token(sub: str):
     claims = {
@@ -223,9 +251,9 @@ def test_get_markets_prices_endpoint():
     assert "sources" in data
     assert len(data["records"]) > 0
 
-    # Every record must include required fields: commodity, market, district, min_price, max_price, modal_price, unit, market_date, source_name
+    # Every record must include required fields (reporting_date replaced market_date in the farmer API)
     first = data["records"][0]
-    for key in ("commodity", "market", "district", "state", "min_price", "max_price", "modal_price", "unit", "market_date", "source_name", "verification_status"):
+    for key in ("commodity", "market", "district", "state", "min_price", "max_price", "modal_price", "unit", "reporting_date", "source_name", "verification_status", "freshness"):
         assert key in first, f"Missing key {key} in market price record"
 
 
@@ -284,7 +312,7 @@ def test_get_sources_info_endpoint():
 
 
 # ── 5. Admin Refresh Authorization ────────────────────────────────
-def test_refresh_endpoint_security_authorization():
+def test_refresh_endpoint_security_authorization(_offline_sources):
     # 1. Unauthenticated request -> 401
     unauth_resp = client.post("/api/markets/refresh")
     assert unauth_resp.status_code == 401

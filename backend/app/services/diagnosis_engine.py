@@ -7,8 +7,8 @@ Gate     deterministic safety layer applied AFTER the vision model answers:
          - plant ID uncertain or contradicting the hint -> ask the farmer to confirm the crop
          - confidence is CATEGORICAL (HIGH / MODERATE / LOW) and capped by plant-ID and photo quality;
            no invented percentages
-         - chemical treatment is NEVER generated: no CIBRC/label library is connected, so doses and
-           products would be unverified; the farmer is pointed to the label / KVK instead
+         - chemical options name ACTIVE INGREDIENTS only (no brands, doses or schedules); pesticides banned
+           in India are filtered out, and the farmer is told to follow the registered label / KVK for dose
          - any organic/prevention line containing a dose or quantity is withheld (same rule as AgroGPT)
 There is intentionally NO local colour-threshold fallback: it picked a disease from a hardcoded list
 (defaulting to tomato) and attached fixed 0.86-0.94 confidences, which was fabrication.
@@ -28,8 +28,37 @@ from .answer_guard import DOSE
 logger = logging.getLogger(__name__)
 
 ENGINE_VERSION = "3.0-two-stage"
-VISION_TIMEOUT_SECONDS = 3.0
-CLOUD_VISION_MAX_BUDGET_SECONDS = 5.0
+# Vision models usually answer in 4-15s; the old 3s/5s limits made every cloud call time out.
+VISION_TIMEOUT_SECONDS = float(os.getenv("VISION_TIMEOUT_SECONDS", "25"))
+CLOUD_VISION_MAX_BUDGET_SECONDS = float(os.getenv("CLOUD_VISION_MAX_BUDGET_SECONDS", "45"))
+# "-latest" aliases follow Google's current Flash models, so retirements don't silently break diagnosis.
+GEMINI_VISION_MODELS = tuple(
+    m.strip() for m in os.getenv(
+        "GEMINI_VISION_MODELS", "gemini-flash-latest,gemini-3.5-flash,gemini-flash-lite-latest"
+    ).split(",") if m.strip()
+)
+CLAUDE_VISION_MODEL = os.getenv("CLAUDE_VISION_MODEL", "claude-haiku-5-5")
+
+# Active ingredients banned or withdrawn for agricultural use in India (Govt. of India orders). Never suggested.
+BANNED_ACTIVE_INGREDIENTS = (
+    "endosulfan", "monocrotophos", "methyl parathion", "phorate", "triazophos", "phosphamidon", "methomyl",
+    "dichlorvos", "trichlorfon", "carbaryl", "diazinon", "fenthion", "fenitrothion", "benomyl", "alachlor",
+    "linuron", "thiometon", "tridemorph", "trifluralin", "aldrin", "dieldrin", "ddt", "lindane", "bhc",
+    "heptachlor", "chlordane", "toxaphene", "ethyl parathion", "paraquat", "methyl bromide", "sodium cyanide",
+    "fenarimol", "dicofol", "dinocap", "methoxy ethyl mercury", "carbofuran", "aluminium phosphide",
+)
+
+CHEMICAL_OPTIONS_GUIDANCE = {
+    "en": "These are active ingredients commonly recommended for this problem. Buy only a product registered for "
+          "your crop, and use the dose, safety gear and waiting period printed on its label. Confirm with your local "
+          "Krishi Vigyan Kendra (KVK) or agriculture officer before spraying.",
+    "kn": "ಇವು ಈ ಸಮಸ್ಯೆಗೆ ಸಾಮಾನ್ಯವಾಗಿ ಶಿಫಾರಸು ಮಾಡುವ ಸಕ್ರಿಯ ಘಟಕಗಳು. "
+          "ನಿಮ್ಮ ಬೆಳೆಗೆ ನೋಂದಾಯಿತ ಉತ್ಪನ್ನವನ್ನು ಮಾತ್ರ ಬಳಸಿ, ಲೇಬಲ್‌ನಲ್ಲಿರುವ ಪ್ರಮಾಣ ಮತ್ತು "
+          "ಸುರಕ್ಷತಾ ಸೂಚನೆಗಳನ್ನು ಪಾಲಿಸಿ. ಸಿಂಪಡಿಸುವ ಮೊದಲು ಸ್ಥಳೀಯ KVK ಅಥವಾ ಕೃಷಿ ಅಧಿಕಾರಿಯೊಂದಿಗೆ ದೃಢಪಡಿಸಿ.",
+    "hi": "ये इस समस्या के लिए आमतौर पर सुझाए जाने वाले सक्रिय तत्व हैं। "
+          "केवल अपनी फसल के लिए पंजीकृत उत्पाद खरीदें और उसके लेबल पर लिखी मात्रा, "
+          "सुरक्षा उपकरण और प्रतीक्षा अवधि का पालन करें। छिड़काव से पहले अपने स्थानीय KVK या कृषि अधिकारी से पुष्टि करें।",
+}
 
 CHEMICAL_GUIDANCE = {
     "en": "No verified chemical recommendation is available. Do not use any pesticide or fungicide based on this "
@@ -49,7 +78,7 @@ Look ONLY at the attached photograph. Work in two separate stages and output ONE
 STAGE A - PLANT IDENTIFICATION (do this first, independently of any disease)
 Decide whether the photo shows a plant/leaf at all, then identify the crop from leaf shape, venation, arrangement,
 fruit/flower if visible. The farmer's crop hint may be WRONG: treat it as a claim to verify, never as truth.
-If you cannot tell the crop apart from lookalikes, say so and list candidates.
+Pay special attention to lookalike crops such as Potato (broad, matte/rugose oval leaflets with rounded bases) vs Tomato (narrower, deeply serrated/lobed pointed leaflets). If you cannot tell the crop apart from lookalikes with high certainty, set identification_confidence to "medium" or "low", explain why, and list the candidates in candidate_crops.
 
 STAGE B - PROBLEM IDENTIFICATION
 Only after stage A, describe what is visibly wrong. Consider ALL of: fungal, bacterial, viral, insect/mite damage,
@@ -58,8 +87,12 @@ Spots or yellowing alone do NOT prove a disease. Do not force a disease label; "
 
 RULES
 - Never invent. If unsure, set the confidence to "low" and explain why.
-- Do NOT include pesticide/fungicide names, doses, concentrations, or spray schedules anywhere.
 - Organic/cultural measures: only general, widely accepted practices, without quantities.
+- Chemical options: list ACTIVE INGREDIENTS (generic names, never brand names) that ICAR / Indian state agricultural
+  universities commonly recommend for THIS problem on THIS crop and that are registered with India's CIB&RC.
+  For nutrient deficiencies list the fertilizer/micronutrient source. Never list pesticides banned in India.
+  NEVER give doses, concentrations, quantities or spray intervals. Leave the list empty when the plant is healthy,
+  the problem is unclear, or the cause is water/temperature stress, mechanical damage or senescence.
 - Confidence values must be exactly "low", "medium" or "high" (no percentages).
 
 JSON SCHEMA
@@ -88,6 +121,7 @@ JSON SCHEMA
    "follow_up_questions": ["short questions to ask the farmer"]
  },
  "organic_and_cultural_measures": ["general measures without quantities"],
+ "chemical_options": [{"active_ingredient": "generic name", "type": "fungicide|insecticide|bactericide|miticide|nematicide|fertilizer|micronutrient", "use_note": "when/how it helps, no quantities"}],
  "prevention": ["general prevention steps without quantities"]
 }
 """
@@ -182,6 +216,13 @@ def _parse_json(raw_text: str) -> Optional[dict]:
         return None
 
 
+def _remaining(call_start: float) -> float:
+    """Per-call timeout that never runs past the overall cloud budget."""
+    import time
+    left = CLOUD_VISION_MAX_BUDGET_SECONDS - (time.monotonic() - call_start)
+    return max(1.0, min(VISION_TIMEOUT_SECONDS, left))
+
+
 async def _call_providers(image_bytes: bytes, mime: str, prompt: str, user_text: str) -> Tuple[Optional[dict], Optional[str]]:
     import time
     from .ai_service import get_gemini_api_key, get_openai_api_key, get_anthropic_api_key
@@ -190,7 +231,15 @@ async def _call_providers(image_bytes: bytes, mime: str, prompt: str, user_text:
 
     gk = get_gemini_api_key()
     if gk and len(gk) > 10 and not gk.startswith("your-"):
-        for model in ("gemini-2.0-flash", "gemini-1.5-flash"):
+        import asyncio
+        attempts = [m for m in GEMINI_VISION_MODELS] + ["__pause__"] + [m for m in GEMINI_VISION_MODELS]
+        busy_only = True
+        for model in attempts:
+            if model == "__pause__":
+                if not busy_only:
+                    break
+                await asyncio.sleep(2.0)
+                continue
             if time.monotonic() - call_start > CLOUD_VISION_MAX_BUDGET_SECONDS:
                 logger.info("Cloud vision budget (%.1fs) exceeded, falling back to local specialist", CLOUD_VISION_MAX_BUDGET_SECONDS)
                 break
@@ -201,10 +250,9 @@ async def _call_providers(image_bytes: bytes, mime: str, prompt: str, user_text:
                     "generationConfig": {"temperature": 0.1, "maxOutputTokens": 3000,
                                          "responseMimeType": "application/json"},
                 }
-                async with httpx.AsyncClient(timeout=VISION_TIMEOUT_SECONDS) as c:
+                async with httpx.AsyncClient(timeout=_remaining(call_start)) as c:
                     r = await c.post(
                         f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                        params={"key": gk},
                         headers={"x-goog-api-key": gk},
                         json=payload,
                     )
@@ -215,6 +263,8 @@ async def _call_providers(image_bytes: bytes, mime: str, prompt: str, user_text:
                         return parsed, f"{model} (Google AI Studio)"
                 else:
                     logger.warning("Gemini vision %s returned HTTP %s", model, r.status_code)
+                    if r.status_code not in (429, 500, 503, 504):
+                        busy_only = False
                     if r.status_code in (401, 403):
                         # Auth failure: do not retry other Gemini models
                         break
@@ -237,7 +287,7 @@ async def _call_providers(image_bytes: bytes, mime: str, prompt: str, user_text:
                         {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}", "detail": "auto"}}]},
                 ],
             }
-            async with httpx.AsyncClient(timeout=VISION_TIMEOUT_SECONDS) as c:
+            async with httpx.AsyncClient(timeout=_remaining(call_start)) as c:
                 r = await c.post("https://api.openai.com/v1/chat/completions",
                                  headers={"Authorization": f"Bearer {ok}", "Content-Type": "application/json"}, json=payload)
             if r.status_code == 200:
@@ -256,19 +306,19 @@ async def _call_providers(image_bytes: bytes, mime: str, prompt: str, user_text:
     if ak and len(ak) > 10:
         try:
             payload = {
-                "model": "claude-3-5-haiku-20241022", "max_tokens": 2000, "temperature": 0.1, "system": prompt,
+                "model": CLAUDE_VISION_MODEL, "max_tokens": 2000, "temperature": 0.1, "system": prompt,
                 "messages": [{"role": "user", "content": [
                     {"type": "image", "source": {"type": "base64", "media_type": mime, "data": b64}},
                     {"type": "text", "text": user_text}]}],
             }
-            async with httpx.AsyncClient(timeout=VISION_TIMEOUT_SECONDS) as c:
+            async with httpx.AsyncClient(timeout=_remaining(call_start)) as c:
                 r = await c.post("https://api.anthropic.com/v1/messages",
                                  headers={"x-api-key": ak, "anthropic-version": "2023-06-01",
                                           "content-type": "application/json"}, json=payload)
             if r.status_code == 200:
                 parsed = _parse_json(r.json().get("content", [{}])[0].get("text", ""))
                 if parsed:
-                    return parsed, "Claude 3.5 Haiku Vision"
+                    return parsed, f"{CLAUDE_VISION_MODEL} (Anthropic)"
             else:
                 logger.warning("Claude vision returned HTTP %s", r.status_code)
         except Exception as exc:
@@ -307,6 +357,30 @@ def _clean_list(items: Any, limit: int = 8) -> Tuple[List[str], int]:
             withheld += 1
             continue
         kept.append(s[:300])
+        if len(kept) >= limit:
+            break
+    return kept, withheld
+
+
+def _clean_chemical_options(items: Any, limit: int = 4) -> Tuple[List[str], int]:
+    """Active-ingredient suggestions only: drop anything with a dose/quantity or a banned ingredient."""
+    kept: List[str] = []
+    withheld = 0
+    for it in (items if isinstance(items, list) else []):
+        if isinstance(it, dict):
+            name = str(it.get("active_ingredient") or "").strip()
+            kind = str(it.get("type") or "").strip()
+            note = str(it.get("use_note") or "").strip()
+        else:
+            name, kind, note = str(it).strip(), "", ""
+        if not name:
+            continue
+        text = name + (f" ({kind})" if kind else "") + (f" — {note}" if note else "")
+        low = text.lower()
+        if DOSE.search(text) or any(b in low for b in BANNED_ACTIVE_INGREDIENTS):
+            withheld += 1
+            continue
+        kept.append(text[:300])
         if len(kept) >= limit:
             break
     return kept, withheld
@@ -487,6 +561,10 @@ def finalize_diagnosis(
 
     organic, w1 = _clean_list(parsed.get("organic_and_cultural_measures"))
     prevention, w2 = _clean_list(parsed.get("prevention"))
+    abiotic = str(diag.get("category") or "").strip().lower() in (
+        "healthy", "unclear", "water_stress", "temperature_stress", "mechanical", "natural_senescence")
+    chemical, w3 = ([], 0) if abiotic else _clean_chemical_options(parsed.get("chemical_options"))
+    chem_guidance = CHEMICAL_OPTIONS_GUIDANCE if chemical else CHEMICAL_GUIDANCE
 
     ref_imgs = []
     try:
@@ -578,6 +656,8 @@ def finalize_diagnosis(
     result = {**base, **detail,
               "alternatives": alternatives,
               "organic_treatment": organic, "prevention": prevention,
+              "chemical_treatment": chemical,
+              "chemical_guidance": chem_guidance.get(language_key, chem_guidance["en"]),
               "similar_reference_images": ref_imgs,
               "dataset_references": ref_imgs,
               "evidence_decision": decision,
@@ -585,7 +665,7 @@ def finalize_diagnosis(
               "evidence_status_label": evidence_status_label,
               "evidence_verification_status": evidence_status_label,
               "model_findings": model_findings,
-              "withheld_quantity_items": w1 + w2,
+              "withheld_quantity_items": w1 + w2 + w3,
               "warnings": ["AI image assessment only; not a laboratory or expert confirmation."],
               "precautions": ["AI image assessment only; not a laboratory or expert confirmation."] + prevention[:2],
               "spray_window": None, "expected_recovery_days": None}
@@ -597,8 +677,8 @@ def finalize_diagnosis(
                 "next_action": "Share the extra photos/answers listed below for a more reliable result.",
                 "next_actions": "Share the extra photos/answers listed below for a more reliable result."}
     return {**result, "status": "ok",
-            "next_action": "Review the organic and cultural measures above, and consult your local KVK for registered treatments.",
-            "next_actions": "Review the organic and cultural measures above, and consult your local KVK for registered treatments."}
+            "next_action": "Review the organic and chemical options above, and confirm with your local KVK before spraying.",
+            "next_actions": "Review the organic and chemical options above, and confirm with your local KVK before spraying."}
 
 
 # --------------------------------------------------------------------------- general agronomic vision fallback
@@ -700,8 +780,24 @@ def analyze_with_general_agronomic_vision(
     elif hint_clean:
         crop = hint_clean.title()
     else:
-        # Infer likely crop when not provided by farmer:
-        crop = "Tomato"
+        # Without cloud vision or a farmer crop hint, a color/texture heuristic cannot
+        # reliably distinguish lookalike crops (e.g., Potato vs Tomato). Ask the farmer to confirm.
+        return (
+            {
+                "plant_identification": {
+                    "is_plant": True,
+                    "crop": "",
+                    "scientific_name": "",
+                    "variety": "",
+                    "identification_confidence": "low",
+                    "visible_features": ["Plant foliage detected, but crop species requires confirmation without cloud vision"],
+                    "candidate_crops": ["Potato", "Tomato", "Chilli", "Brinjal", "Cotton", "Rice", "Maize"],
+                    "uncertain_reason": "Please select or confirm the crop species (for example, Potato vs Tomato) for an accurate diagnosis.",
+                },
+                "diagnosis": {},
+            },
+            "Agro AI General Vision (Crop Confirmation Required)",
+        )
 
     # Default metadata
     scientific_crop = ""
@@ -1125,7 +1221,7 @@ async def analyze_leaf_image_v3(
     if not parsed and is_local_specialist_enabled():
         meta = get_local_specialist_metadata()
         local_supported = set(meta.get("supported_crops", [])) if meta else set()
-        hint_in_local_scope = (not crop_hint) or any(crops_match(crop_hint, item) for item in local_supported)
+        hint_in_local_scope = bool(crop_hint) and any(crops_match(crop_hint, item) for item in local_supported)
         if hint_in_local_scope:
             parsed, model_used = predict_with_local_specialist(
                 prepared, crop_hint=crop_hint, crop_confirmed=crop_confirmed
@@ -1133,22 +1229,43 @@ async def analyze_leaf_image_v3(
             if parsed:
                 confidence_basis = "calibrated_temperature_scaled_val"
                 crop_evidence_verified = True
+        elif not crop_hint:
+            # No crop selected: the 5-crop classifier forces every plant into one of its crops (a potato
+            # photo came back "Cotton aphid, HIGH"). Trust only its "not a plant" verdict; otherwise ask
+            # the farmer to choose the crop instead of guessing.
+            local_parsed, local_model = predict_with_local_specialist(prepared, crop_hint="", crop_confirmed=False)
+            lp = (local_parsed or {}).get("plant_identification") or {}
+            if local_parsed and lp.get("is_plant") is False:
+                parsed, model_used = local_parsed, local_model
+            elif local_parsed:
+                parsed, model_used = {
+                    "plant_identification": {
+                        "is_plant": True, "crop": "", "identification_confidence": "low",
+                        "candidate_crops": [],
+                        "uncertain_reason": "Online diagnosis is busy. Select your crop, or retry in a minute.",
+                    },
+                    "diagnosis": {},
+                }, local_model
 
-    # General-purpose visual agronomic reasoning fallback:
-    # If crop is outside the 5 local ONNX crops (e.g. Tomato, Potato, Chilli, Onion, etc.),
-    # or if local specialist was unable to classify it, analyze using general vision AI + agronomic knowledge
-    if not parsed and not (os.getenv("AGRO_DISABLE_LOCAL_VISION", "").strip().lower() in ("1", "true", "yes")):
-        parsed, model_used = analyze_with_general_agronomic_vision(
+    # Colour-threshold heuristic fallback. Its "not a plant / not a real photo" check is reliable and always
+    # used; its crop/disease guesses are not (it called potato late blight "Tomato - Early Blight"), so they
+    # are only used when AGRO_ENABLE_HEURISTIC_VISION is explicitly turned on.
+    local_vision_disabled = os.getenv("AGRO_DISABLE_LOCAL_VISION", "").strip().lower() in ("1", "true", "yes")
+    if not parsed and not local_vision_disabled:
+        h_parsed, h_model = analyze_with_general_agronomic_vision(
             prepared, crop_hint=crop_hint, language=language, crop_confirmed=crop_confirmed
         )
-        if parsed:
+        heuristic_diseases_allowed = os.getenv("AGRO_ENABLE_HEURISTIC_VISION", "").strip().lower() in ("1", "true", "yes")
+        h_not_plant = bool(h_parsed) and (h_parsed.get("plant_identification") or {}).get("is_plant") is False
+        if h_parsed and (h_not_plant or heuristic_diseases_allowed):
+            parsed, model_used = h_parsed, h_model
             confidence_basis = "agronomic_vision_rag"
             crop_evidence_verified = True
 
     if not parsed:
         return {"status": "unavailable", "engine_version": ENGINE_VERSION,
-                "message": "The diagnosis service is temporarily unavailable. No diagnosis was generated.",
-                "next_action": "Please retry in a few minutes."}
+                "message": "The diagnosis service is busy right now, so no diagnosis was generated. Your free diagnosis was not used.",
+                "next_action": "Please tap Retry in a minute."}
     return finalize_diagnosis(
         parsed,
         crop_hint,

@@ -19,16 +19,21 @@ const filesToCopy = [
   'demo.html',
   'privacy.html',
   'terms.html',
+  'driver-partner-terms.html',
+  'driver-documents.html',
   'cookies.html',
   'delete-account.html',
   'drive.html',
   'contact.html',
-  'logistics-driver-registration.html',
+  'logistics.html',
+  'mart.html',
+  'mart-policies.html',
   'favicon.ico',
   'favicon.png',
   'manifest.webmanifest',
   'sw.js',
   'robots.txt',
+  'llms.txt',
 ];
 
 const dirsToCopy = [

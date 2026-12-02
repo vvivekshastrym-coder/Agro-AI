@@ -1,0 +1,151 @@
+// Agro AI — Logistics partner pages (landing, company wizard, partner login, application status).
+// English is complete. Other languages: js/logistics/i18n-<code>.js with the same keys; empty
+// values fall back to English (see scripts/gen-kn-skeleton.mjs).
+(function () {
+  'use strict';
+  const en = {
+    'nav.overview': 'Logistics overview',
+    'nav.application': 'My application',
+    'nav.signin': 'Partner login',
+    'nav.signout': 'Sign out',
+
+    'landing.title': 'Drive with Agro AI – Become Our Logistics Partner',
+    'landing.lead': "Join India's growing agricultural logistics network. Connect with farmers, transport agricultural produce and grow your transportation business with Agro AI.",
+    'landing.driver_title': 'Individual Driver',
+    'landing.driver_points': ['Personal vehicle owners', 'Independent drivers', 'Tractor and trailer owners', 'Pickup and mini-truck drivers'],
+    'landing.driver_cta': 'Register as Individual Driver',
+    'landing.company_title': 'Transport Company',
+    'landing.company_points': ['Logistics companies', 'Fleet owners', 'Transport operators', 'Agricultural transportation businesses'],
+    'landing.company_cta': 'Register Your Company',
+    'landing.farmer': 'Are you a farmer looking for transport?',
+    'landing.farmer_cta': 'Register as Farmer',
+    'landing.how_title': 'How it works',
+    'landing.how': ['Register', 'Upload documents', 'Verification by the Agro AI team', 'Approval', 'App launch: start receiving bookings'],
+    'landing.docs_title': 'Documents you will need',
+    'landing.docs_driver': ['Your photo and driving licence (front and back)', 'Vehicle RC, insurance, and fitness / permit where required',
+      'Four photos of each vehicle (front, back, side, loading area)', 'Aadhaar copy with the first 8 digits covered (we never store the full number)',
+      'UPI ID, or bank IFSC with the last 4 digits of the account'],
+    'landing.docs_company': ['Company PAN card, and GST certificate if registered', 'Registration / incorporation certificate (not needed for proprietorships)',
+      'Business address proof and an authorisation letter for the person applying', 'Owner photo and owner ID (masked)',
+      'For each vehicle: RC, insurance, fitness / permit where required, four photos', 'For each driver: driving licence (front and back)',
+      'UPI ID, or bank IFSC with the last 4 digits of the account'],
+    'landing.soon_title': 'Agro AI Logistics App – Coming Soon',
+    'landing.soon_body': 'Registration and verification are open now. Transport bookings will be available to approved partners in the Agro AI Logistics app after it launches.',
+    'landing.existing': 'Already registered?',
+
+    'signin.title': 'Partner login',
+    'signin.lead': 'Sign in with your mobile number. You will receive a 6-digit code by SMS.',
+    'signin.phone': 'Mobile number',
+    'signin.send': 'Send code',
+    'signin.code': '6-digit code',
+    'signin.verify': 'Verify and continue',
+    'signin.google': 'Continue with Google',
+    'signin.google_hint': 'Uses your Agro AI account on this website and brings you back here.',
+    'signin.cooldown': 'You can request a new code in {s} s.',
+
+    'gate.title': 'Register your transport company',
+    'gate.lead': 'Sign in first so your progress is saved as a draft. You can leave and continue any time.',
+    'gate.cta': 'Sign in to start',
+
+    'wiz.title': 'Transport company registration',
+    'wiz.step_of': 'Step {n} of {total}',
+    'wiz.back': 'Back',
+    'wiz.next': 'Save and continue',
+    'wiz.saved': 'Saved',
+    'wiz.locked': 'Your application has been submitted and cannot be edited right now.',
+    'step.1': 'Company details', 'step.2': 'Owner / authorised person', 'step.3': 'Business information',
+    'step.4': 'Contact details', 'step.5': 'Fleet information', 'step.6': 'Vehicles', 'step.7': 'Drivers',
+    'step.8': 'Supporting documents & payout', 'step.9': 'Review and declaration',
+
+    'f.optional': '(optional)',
+    'f.legal_name': 'Legal name', 'f.trade_name': 'Trade name', 'f.company_type': 'Company type',
+    'ct.proprietorship': 'Proprietorship', 'ct.partnership': 'Partnership', 'ct.llp': 'LLP', 'ct.private_limited': 'Private limited',
+    'ct.cooperative': 'Cooperative', 'ct.other': 'Other',
+    'f.year_established': 'Year established', 'f.address': 'Registered address', 'f.taluk': 'Taluk', 'f.district': 'District',
+    'f.state': 'State', 'f.pincode': 'PIN code', 'f.operating_states': 'States you operate in',
+    'f.owner_name': 'Full name', 'f.designation': 'Designation', 'f.email': 'Email',
+    'f.owner_mobile': 'Mobile number (verified by OTP)', 'f.send_otp': 'Send code', 'f.verify_otp': 'Verify', 'f.otp': '6-digit code',
+    'f.verified': 'Verified', 'f.change_number': 'Use a different number',
+    'f.owner_photo': 'Photo of the owner / authorised person', 'f.owner_id': 'ID proof (masked)',
+    'f.owner_id_hint': 'If you upload Aadhaar, cover the first 8 digits before taking the photo. We never store a full Aadhaar number.',
+    'f.id_last4': 'Last 4 digits on the ID',
+    'f.gstin': 'GSTIN', 'f.pan': 'Company PAN', 'f.pan_saved': 'Saved as {m}. Enter the PAN again only to change it.',
+    'f.years_agri': 'Years in agricultural transport', 'f.goods': 'Goods you handle',
+    'f.reg_cert': 'Registration / incorporation certificate', 'f.transport_licence': 'Transport licence or permits',
+    'f.fleet_insurance_doc': 'Fleet insurance document',
+    'f.office_phone': 'Office phone', 'f.whatsapp': 'WhatsApp number', 'f.contact_email': 'Office email',
+    'f.support_name': 'Support contact person', 'f.support_phone': 'Support contact phone', 'f.website': 'Website',
+    'f.total_vehicles': 'Total vehicles in your fleet', 'f.type_counts': 'Vehicles by type', 'f.refrigerated_count': 'Refrigerated vehicles',
+    'f.service_areas': 'Service districts', 'f.area_state': 'State', 'f.area_district': 'District', 'f.area_pins': 'PIN codes (comma separated)',
+    'f.add_area': 'Add district', 'f.remove': 'Remove', 'f.interstate': 'We accept intercity and inter-state trips',
+    'f.fleet_insurance': 'Fleet insurance details', 'f.map_soon': 'Map location – coming soon',
+    'f.vehicle_type': 'Vehicle category', 'f.reg': 'Registration number', 'f.make_model': 'Make and model', 'f.year': 'Manufacture year',
+    'f.capacity': 'Load capacity (kg)', 'f.body': 'Body type', 'f.ownership': 'Ownership', 'own.own': 'Own', 'own.leased': 'Leased',
+    'f.fridge': 'Has refrigeration', 'f.rc_valid': 'RC valid until', 'f.ins_exp': 'Insurance expiry', 'f.fit_exp': 'Fitness expiry',
+    'f.permit_exp': 'Permit expiry', 'f.add_vehicle': 'Add vehicle', 'f.save_vehicle': 'Save vehicle', 'f.edit': 'Edit', 'f.cancel': 'Cancel',
+    'f.no_vehicles': 'No vehicles yet. Add at least one.',
+    'f.driver_name': 'Driver name', 'f.driver_mobile': 'Driver mobile', 'f.licence_no': 'Licence number', 'f.licence_class': 'Licence class',
+    'f.licence_exp': 'Licence expiry', 'f.assigned_vehicle': 'Assigned vehicle', 'f.none': 'None', 'f.add_driver': 'Add driver',
+    'f.save_driver': 'Save driver', 'f.no_drivers': 'No drivers yet. Add at least one.',
+    'f.pan_card': 'Company PAN card', 'f.gst_cert': 'GST certificate', 'f.address_proof': 'Business address proof',
+    'f.auth_letter': 'Authorisation letter for the person applying', 'f.bank_proof': 'Bank proof (cancelled cheque or passbook)',
+    'f.payout_title': 'Payout details', 'f.payout_hint': 'Give a UPI ID, or the account holder, IFSC and only the last 4 digits of the account number. We never store full account numbers.',
+    'f.upi': 'UPI ID', 'f.holder': 'Account holder name', 'f.ifsc': 'IFSC', 'f.acc_last4': 'Last 4 digits of account',
+    'doc.upload': 'Upload', 'doc.replace': 'Replace', 'doc.view': 'View', 'doc.none': 'Not uploaded', 'doc.uploading': 'Uploading…',
+    'doc.too_big': 'This file is larger than 5 MB.', 'doc.types': 'JPG, PNG, WebP or PDF, up to 5 MB.',
+    'doc.uploaded': 'Uploaded', 'doc.verified': 'Verified', 'doc.rejected': 'Rejected',
+    'doc.photo_front': 'Photo — front', 'doc.photo_back': 'Photo — back', 'doc.photo_side': 'Photo — side', 'doc.photo_loading': 'Photo — loading area',
+    'doc.rc': 'RC', 'doc.insurance': 'Insurance', 'doc.fitness': 'Fitness certificate', 'doc.permit': 'Permit',
+    'doc.licence_front': 'Licence — front', 'doc.licence_back': 'Licence — back',
+
+    'review.summary': 'Summary', 'review.vehicles': '{n} vehicle(s)', 'review.drivers': '{n} driver(s)',
+    'review.missing': 'Still needed before you can submit', 'review.ready': 'Everything required is in place.',
+    'consent.declaration': 'I declare that the information and documents I have provided are true and belong to this company.',
+    'consent.terms': 'I accept the Terms of Service.', 'consent.privacy': 'I have read the Privacy Policy.',
+    'consent.verification': 'I consent to Agro AI verifying these details and documents, and using them to operate the logistics partner programme.',
+    'consent.submit': 'Submit application',
+
+    'done.title': 'Congratulations! Your registration application has been successfully submitted to Agro AI Logistics.',
+    'done.body': 'Your application is currently under verification. Our team will review your details and notify you once verification is completed.',
+    'done.app_id': 'Application ID', 'done.copy': 'Copy', 'done.copied': 'Copied', 'done.track': 'Track my application',
+    'done.soon_title': 'Agro AI Logistics App – Coming Soon',
+    'done.soon_body': 'Your registration is the first step towards becoming an Agro AI Logistics Partner. Once our mobile application launches, approved drivers will be able to access transport booking opportunities.',
+    'done.notify': 'Notify me when the app launches', 'done.notified': 'We will notify you at launch.',
+
+    'status.title': 'My logistics application',
+    'status.none': 'You have not started a logistics partner application yet.',
+    'status.start_driver': 'Register as Individual Driver', 'status.start_company': 'Register Your Company',
+    'status.driver_card': 'Individual driver', 'status.company_card': 'Transport company',
+    'status.draft': 'Draft', 'status.pending': 'Pending', 'status.submitted': 'Pending', 'status.under_review': 'Under Review',
+    'status.documents_required': 'Documents Required', 'status.needs_info': 'Documents Required', 'status.approved': 'Approved',
+    'status.rejected': 'Rejected', 'status.suspended': 'Suspended',
+    'status.reason': 'Message from Agro AI', 'status.continue': 'Continue application', 'status.update_docs': 'Update documents',
+    'status.reapply': 'Edit and re-apply', 'status.open_driver': 'Open driver application', 'status.withdraw': 'Withdraw application',
+    'status.withdraw_confirm': 'Withdraw your application? You can edit and submit it again later.',
+    'status.delete': 'Delete my company application', 'status.delete_confirm': 'This permanently deletes your company application, fleet, drivers and documents. Type DELETE to confirm.',
+    'status.approved_note': 'Your company is verified. Booking access will open after the Agro AI Logistics app launches.',
+    'status.documents': 'Documents', 'status.timeline': 'History', 'status.notifications': 'Updates', 'status.none_yet': 'No updates yet.',
+    'status.needs_attention': 'Needs attention', 'status.fleet': 'Vehicles and drivers',
+
+    'err.generic': 'Something went wrong. Please try again.',
+    'err.network': 'No internet connection or the server is busy. Please try again.',
+    'err.pin': 'Enter a valid 6-digit PIN code.', 'err.phone': 'Enter a valid 10-digit mobile number.',
+    'err.gstin': 'Enter a valid 15-character GSTIN.', 'err.pan': 'Enter a valid 10-character PAN.',
+    'err.reg': 'Enter a valid registration number, for example KA01AB1234.', 'err.required': 'Please fill in the highlighted fields.'
+  };
+  const packs = { en };
+  let current = 'en';
+  function t(key, vars) {
+    const v = packs[current] && packs[current][key];
+    let s = (v && v.length) ? v : (packs.en[key] || key);  // empty draft values ("" or []) fall back to English
+    if (typeof s === 'string' && vars) s = s.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k]) : m));
+    return s;
+  }
+  window.AgroLogisticsI18n = {
+    t,
+    keys: () => Object.keys(en),
+    add(code, pack) { packs[code] = pack; },
+    use(code) { if (packs[code]) { current = code; document.documentElement.lang = code; } },
+    get lang() { return current; }
+  };
+})();

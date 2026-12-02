@@ -40,8 +40,8 @@ export default function AgroGPT() {
           { user_id: userData.user.id, role: "assistant", content: reply }
         ]);
       }
-    } catch {
-      setMessages((m) => [...m, { role: "err", text: "Live data unavailable right now. Please try again." }]);
+    } catch (err: any) {
+      setMessages((m) => [...m, { role: "err", text: err?.message || "Agro GPT is unavailable right now. Please try again." }]);
     } finally {
       setSending(false);
     }
