@@ -135,5 +135,11 @@ export const fetchTickets = () => authed<{ tickets: Ticket[] }>("/support/ticket
 export const fetchTicket = (id: string) => authed<{ ticket: Ticket }>(`/support/tickets/${encodeURIComponent(id)}`);
 export const createTicket = (t: { topic: string; subject: string; message: string; order_id?: string }) => post<{ ticket: Ticket }>("/support/tickets", t);
 export const replyTicket = (id: string, message: string) => post<{ ticket: Ticket }>(`/support/tickets/${encodeURIComponent(id)}/messages`, { message });
+export const fetchOrderDelivery = (orderId: string) => authed<{ delivery: any }>(`/orders/${encodeURIComponent(orderId)}/delivery`);
+export const openOrderDispute = (orderId: string, body: { category: string; description: string; claimed_amount_paise: number }) =>
+  post<{ dispute: any }>(`/orders/${encodeURIComponent(orderId)}/disputes`, body);
+export const fetchMyDisputes = () => authed<{ disputes: any[] }>("/disputes");
+export const fetchSellerSettlements = () => authed<{ summary: any; settlements: any[] }>("/seller/settlements");
+export const fetchSellerAnalytics = () => authed<any>("/seller/analytics");
 export const rupees = (p: number | null | undefined) =>
   p == null ? "—" : `₹${Math.floor(p / 100).toLocaleString("en-IN")}${p % 100 ? `.${String(p % 100).padStart(2, "0")}` : ""}`;

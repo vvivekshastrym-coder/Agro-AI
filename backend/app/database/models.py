@@ -2264,9 +2264,22 @@ class MartDelivery(Base):
     __tablename__ = 'mart_deliveries'
     id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
     order_id = Column(String, ForeignKey('mart_customer_orders.id', ondelete='CASCADE'), unique=True, nullable=False)
-    status = Column(String(20), default='pending', nullable=False)  # pending|packed|shipped|delivered|returned
+    status = Column(String(20), default='pending', nullable=False)  # pending|packed|assigned|shipped|delivered|returned
+    fulfilment_mode = Column(String(30), default='seller_delivery', nullable=False)  # seller_delivery|customer_pickup|agro_logistics
     courier = Column(String(80), nullable=True)
     tracking_number = Column(String(80), nullable=True)
+    pickup_address = Column(JSON, nullable=True)
+    dest_address = Column(JSON, nullable=True)
+    total_weight_kg = Column(Float, nullable=True)
+    recommended_vehicle_type = Column(String(60), nullable=True)
+    assigned_vehicle_type = Column(String(60), nullable=True)
+    assigned_driver_id = Column(String, nullable=True, index=True)
+    assigned_driver_name = Column(String(120), nullable=True)
+    logistics_trip_id = Column(String, nullable=True, index=True)
+    proof_of_delivery_url = Column(String(500), nullable=True)
+    pod_recipient_name = Column(String(120), nullable=True)
+    pod_notes = Column(Text, nullable=True)
+    pod_verified_at = Column(DateTime(timezone=True), nullable=True)
     shipped_at = Column(DateTime(timezone=True), nullable=True)
     delivered_at = Column(DateTime(timezone=True), nullable=True)
     cod_collected_paise = Column(Integer, nullable=True)
@@ -2309,6 +2322,82 @@ class MartSupportMessage(Base):
     ticket_id = Column(String, ForeignKey('mart_support_tickets.id', ondelete='CASCADE'), nullable=False, index=True)
     author_id = Column(String, nullable=True)
     author_type = Column(String(20), nullable=False)  # customer | admin
+    body = Column(Text, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class MartSellerSettlement(Base):
+    """Seller settlement ledger per delivered/paid order. Never auto-paid without explicit admin approval."""
+    __tablename__ = 'mart_seller_settlements'
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    settlement_number = Column(String(30), unique=True, nullable=False)
+    seller_id = Column(String, ForeignKey('mart_sellers.id', ondelete='CASCADE'), nullable=False, index=True)
+    order_id = Column(String, ForeignKey('mart_customer_orders.id', ondelete='CASCADE'), unique=True, nullable=False, index=True)
+    payment_id = Column(String, ForeignKey('mart_payments.id', ondelete='SET NULL'), nullable=True)
+    payment_method = Column(String(12), nullable=False, default='online')  # online | pod
+    gross_paise = Column(Integer, nullable=False)
+    commission_paise = Column(Integer, nullable=False, default=0)
+    tds_tcs_paise = Column(Integer, nullable=False, default=0)
+    refund_deducted_paise = Column(Integer, nullable=False, default=0)
+    net_payout_paise = Column(Integer, nullable=False)
+    status = Column(String(24), default='pending_delivery', nullable=False, index=True)  # pending_delivery|eligible|approved|released|held|disputed|reversed|recorded_pod
+    hold_reason = Column(Text, nullable=True)
+    approved_by = Column(String, nullable=True)
+    approved_at = Column(DateTime(timezone=True), nullable=True)
+    released_by = Column(String, nullable=True)
+    released_at = Column(DateTime(timezone=True), nullable=True)
+    payout_reference = Column(String(120), nullable=True)
+    notes = Column(Text, nullable=True)
+    is_test = Column(Boolean, default=False, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class MartSettlementEvent(Base):
+    """Insert-only settlement ledger audit history."""
+    __tablename__ = 'mart_settlement_events'
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    settlement_id = Column(String, ForeignKey('mart_seller_settlements.id', ondelete='CASCADE'), nullable=False, index=True)
+    from_status = Column(String(24), nullable=True)
+    to_status = Column(String(24), nullable=False)
+    actor_id = Column(String, nullable=True)
+    actor_type = Column(String(20), nullable=False)  # admin | system | gateway
+    reason = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class MartDispute(Base):
+    """Order disputes and escalated refund/quality complaints."""
+    __tablename__ = 'mart_disputes'
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    dispute_number = Column(String(30), unique=True, nullable=False)
+    order_id = Column(String, ForeignKey('mart_customer_orders.id', ondelete='CASCADE'), nullable=False, index=True)
+    customer_id = Column(String, ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    seller_id = Column(String, ForeignKey('mart_sellers.id', ondelete='CASCADE'), nullable=False, index=True)
+    ticket_id = Column(String, ForeignKey('mart_support_tickets.id', ondelete='SET NULL'), nullable=True)
+    category = Column(String(30), nullable=False)  # damaged_goods|wrong_item|missing_item|quality_issue|delivery_delay|payment_dispute
+    description = Column(Text, nullable=False)
+    evidence_urls = Column(JSON, default=list)
+    claimed_amount_paise = Column(Integer, nullable=False, default=0)
+    approved_refund_paise = Column(Integer, nullable=True)
+    status = Column(String(24), default='open', nullable=False, index=True)  # open|under_review|seller_responded|resolved_refund|resolved_rejected|closed
+    seller_response = Column(Text, nullable=True)
+    admin_resolution_notes = Column(Text, nullable=True)
+    resolved_by = Column(String, nullable=True)
+    resolved_at = Column(DateTime(timezone=True), nullable=True)
+    refund_id = Column(String, ForeignKey('mart_refunds.id', ondelete='SET NULL'), nullable=True)
+    is_test = Column(Boolean, default=False, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class MartDisputeMessage(Base):
+    """Insert-only dispute conversation thread."""
+    __tablename__ = 'mart_dispute_messages'
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    dispute_id = Column(String, ForeignKey('mart_disputes.id', ondelete='CASCADE'), nullable=False, index=True)
+    author_id = Column(String, nullable=True)
+    author_type = Column(String(20), nullable=False)  # customer | seller | admin
     body = Column(Text, nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 

@@ -671,6 +671,8 @@ def seller_advance(db: Session, o: MartCustomerOrder, action: str, *, actor_id: 
         d.delivered_at = now
         if o.payment_method == "pod":
             d.cod_collected_paise = cod_collected_paise
+        from . import mart_phase3 as P3
+        P3.ensure_settlement_for_order(db, o)
 
 
 def request_return(db: Session, o: MartCustomerOrder, reason: str, actor_id: str) -> None:

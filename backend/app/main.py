@@ -85,16 +85,21 @@ app = FastAPI(
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import SQLAlchemyError, OperationalError, InterfaceError
 @app.exception_handler(SQLAlchemyError)
 async def handle_sqlalchemy_error(request: Request, exc: SQLAlchemyError):
-    logger.error("Database connection/query error: %s", exc)
+    logger.error("Database connection/query error (%s): %s", type(exc).__name__, exc)
+    is_conn = isinstance(exc, (OperationalError, InterfaceError))
     return JSONResponse(
-        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE if is_conn else status.HTTP_500_INTERNAL_SERVER_ERROR,
         content={"detail": {"error": {
-            "code": "DATABASE_UNAVAILABLE",
-            "message": "The database is currently unreachable or sleeping in Supabase. Please verify Supabase project status or retry shortly.",
-            "retryable": True
+            "code": "DATABASE_UNAVAILABLE" if is_conn else "DATABASE_QUERY_ERROR",
+            "message": (
+                "The database is currently unreachable or sleeping in Supabase. Please verify Supabase project status or retry shortly."
+                if is_conn
+                else "A database schema or query error occurred. Ensure all Supabase migrations have been applied."
+            ),
+            "retryable": is_conn,
         }}}
     )
 
@@ -314,6 +319,9 @@ from .routers import mart_v1 as mart_v1_router, admin_mart_v1 as admin_mart_v1_r
 app.include_router(admin_mart_v1_router.router, prefix='/api/admin/mart/v1', tags=['Agro AI Mart Admin (Phase 1)'])  # before admin.router
 app.include_router(mart_v1_router.router, prefix='/api/mart/v1', tags=['Agro AI Mart (Phase 1)'])  # before mart.router
 from .routers import mart_v1_orders as mart_v1_orders_router, admin_mart_v1_orders as admin_mart_v1_orders_router
+from .routers import mart_v1_phase3 as mart_v1_phase3_router, admin_mart_v1_phase3 as admin_mart_v1_phase3_router
+app.include_router(admin_mart_v1_phase3_router.router, prefix='/api/admin/mart/v1', tags=['Agro AI Mart Admin (Phase 3)'])
+app.include_router(mart_v1_phase3_router.router, prefix='/api/mart/v1', tags=['Agro AI Mart (Phase 3)'])
 app.include_router(admin_mart_v1_orders_router.router, prefix='/api/admin/mart/v1', tags=['Agro AI Mart Admin (Phase 2)'])
 app.include_router(admin_mart_v1_orders_router.internal_router, prefix='/api/internal/mart', tags=['Agro AI Mart Jobs'])
 app.include_router(mart_v1_orders_router.router, prefix='/api/mart/v1', tags=['Agro AI Mart (Phase 2)'])

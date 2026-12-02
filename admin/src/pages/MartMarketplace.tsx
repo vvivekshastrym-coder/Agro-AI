@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { CheckCircle2, Eye, FileText, Image as ImageIcon, PackagePlus, RefreshCw, ShieldAlert, XCircle } from 'lucide-react';
 import { adminFetch } from '../lib/api';
+import { AnalyticsPanel, DeliveriesLogisticsPanel, DisputesPanel, SettlementsPanel } from './MartPhase3Panels';
 
 // Agro AI Mart marketplace console — Phase 1 (sellers, permissions, products, photos) + Phase 2 (orders, refunds, support, delivery).
 // Every action is authorised server-side (/api/admin/mart/v1). This page only renders what the server allows;
@@ -13,7 +14,9 @@ const btn = 'inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-
 const API = '/api/admin/mart/v1';
 const TABS = [
   ['overview', 'Overview'], ['sellers', 'Seller applications'], ['permissions', 'Category permissions'],
-  ['queue', 'Product queue'], ['catalogue', 'Catalogue'], ['orders', 'Orders'], ['support', 'Support'], ['delivery', 'Delivery & payments'],
+  ['queue', 'Product queue'], ['catalogue', 'Catalogue'], ['orders', 'Orders'],
+  ['settlements', 'Settlements'], ['disputes', 'Disputes'], ['deliveries', 'Deliveries'], ['analytics', 'Analytics'],
+  ['support', 'Support'], ['delivery', 'Delivery & payments'],
   ['categories', 'Categories'], ['settings', 'Settings'], ['audit', 'Audit log'],
 ] as const;
 type Tab = typeof TABS[number][0];
@@ -65,6 +68,10 @@ export const MartMarketplace: React.FC = () => {
       {tab === 'queue' && <Products run={run} queue />}
       {tab === 'catalogue' && <Products run={run} />}
       {tab === 'orders' && <Orders run={run} />}
+      {tab === 'settlements' && <SettlementsPanel run={run} />}
+      {tab === 'disputes' && <DisputesPanel run={run} />}
+      {tab === 'deliveries' && <DeliveriesLogisticsPanel run={run} />}
+      {tab === 'analytics' && <AnalyticsPanel run={run} />}
       {tab === 'support' && <Support run={run} />}
       {tab === 'delivery' && <Delivery run={run} />}
       {tab === 'categories' && <Categories run={run} />}

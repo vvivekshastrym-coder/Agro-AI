@@ -81,9 +81,14 @@ if DATABASE_URL.startswith('sqlite'):
 else:
     if os.getenv('VERCEL'):
         from sqlalchemy.pool import NullPool
+        _vercel_args = dict(_engine_connect_args)
+        if 'timeout' in _vercel_args:
+            _vercel_args['timeout'] = 5
+        else:
+            _vercel_args['connect_timeout'] = 5
         _pg_engine = create_engine(
             DATABASE_URL,
-            connect_args={**_engine_connect_args, 'connect_timeout': 1},
+            connect_args=_vercel_args,
             poolclass=NullPool,
         )
         try:
