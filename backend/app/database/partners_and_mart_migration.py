@@ -1,38 +1,70 @@
-"""Fast, single-pass PostgreSQL provisioning for Driver Network, Dual Logistics Partners,
+"""Single-connection PostgreSQL provisioning for Driver Network, Dual Logistics Partners,
 Mandi, and Agro AI Mart (Phases 1-3) on Vercel + Supabase.
 
-Avoids O(N) inspector roundtrips across 80+ tables so cold-start execution completes in < 2s.
+Uses ONE database connection with SAVEPOINTs (begin_nested) so NullPool on Vercel
+does not open 40+ separate TLS handshakes and finishes in ~1 second.
 """
 import logging
 from sqlalchemy import Engine, inspect, text
 
 logger = logging.getLogger(__name__)
-MIGRATION_NAME = "partners_and_mart_v3"
+MIGRATION_NAME = "partners_and_mart_v4"
 
-TABLES_NEEDING_COLUMN_SYNC = {
-    "mart_categories",
-    "mart_deliveries",
-    "transport_companies",
-    "company_fleet_vehicles",
-    "company_drivers",
-    "logistics_admin_actions",
-}
-
-
-def _pg_default(col):
-    d = col.default
-    if d is None or not getattr(d, "is_scalar", False):
-        return None
-    v = d.arg
-    if isinstance(v, bool):
-        return "TRUE" if v else "FALSE"
-    if isinstance(v, (int, float)):
-        return str(v)
-    if isinstance(v, str):
-        return "'" + v.replace("'", "''") + "'"
-    if hasattr(v, "value"):
-        return "'" + str(v.value).replace("'", "''") + "'"
-    return None
+COMBINED_ALTERS = [
+    """ALTER TABLE mart_categories
+        ADD COLUMN IF NOT EXISTS parent_id VARCHAR,
+        ADD COLUMN IF NOT EXISTS local_names JSON,
+        ADD COLUMN IF NOT EXISTS description TEXT,
+        ADD COLUMN IF NOT EXISTS regulated BOOLEAN NOT NULL DEFAULT FALSE,
+        ADD COLUMN IF NOT EXISTS publishing_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+        ADD COLUMN IF NOT EXISTS allowed_seller_types JSON,
+        ADD COLUMN IF NOT EXISTS field_set VARCHAR(30) NOT NULL DEFAULT 'common',
+        ADD COLUMN IF NOT EXISTS required_fields JSON,
+        ADD COLUMN IF NOT EXISTS required_documents JSON,
+        ADD COLUMN IF NOT EXISTS stale_stock_hours INTEGER,
+        ADD COLUMN IF NOT EXISTS returns_allowed BOOLEAN,
+        ADD COLUMN IF NOT EXISTS return_window_hours INTEGER,
+        ADD COLUMN IF NOT EXISTS gst_rate_bps INTEGER,
+        ADD COLUMN IF NOT EXISTS hsn_code VARCHAR(10),
+        ADD COLUMN IF NOT EXISTS commission_bps INTEGER,
+        ADD COLUMN IF NOT EXISTS is_test BOOLEAN NOT NULL DEFAULT FALSE,
+        ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT NOW(),
+        ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ""",
+    """ALTER TABLE mart_deliveries
+        ADD COLUMN IF NOT EXISTS fulfilment_mode VARCHAR(30) NOT NULL DEFAULT 'seller_delivery',
+        ADD COLUMN IF NOT EXISTS pickup_address JSON,
+        ADD COLUMN IF NOT EXISTS dest_address JSON,
+        ADD COLUMN IF NOT EXISTS total_weight_kg DOUBLE PRECISION,
+        ADD COLUMN IF NOT EXISTS recommended_vehicle_type VARCHAR(60),
+        ADD COLUMN IF NOT EXISTS assigned_vehicle_type VARCHAR(60),
+        ADD COLUMN IF NOT EXISTS assigned_driver_id VARCHAR,
+        ADD COLUMN IF NOT EXISTS assigned_driver_name VARCHAR(120),
+        ADD COLUMN IF NOT EXISTS logistics_trip_id VARCHAR,
+        ADD COLUMN IF NOT EXISTS proof_of_delivery_url VARCHAR(500),
+        ADD COLUMN IF NOT EXISTS pod_recipient_name VARCHAR(120),
+        ADD COLUMN IF NOT EXISTS pod_notes TEXT,
+        ADD COLUMN IF NOT EXISTS pod_verified_at TIMESTAMPTZ""",
+    """ALTER TABLE transport_companies
+        ADD COLUMN IF NOT EXISTS owner_user_id VARCHAR,
+        ADD COLUMN IF NOT EXISTS logo_url VARCHAR(500),
+        ADD COLUMN IF NOT EXISTS registration_doc_url VARCHAR(500),
+        ADD COLUMN IF NOT EXISTS rejection_reason TEXT,
+        ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE""",
+    """ALTER TABLE company_fleet_vehicles
+        ADD COLUMN IF NOT EXISTS rejection_reason TEXT,
+        ADD COLUMN IF NOT EXISTS reviewed_by VARCHAR,
+        ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ""",
+    """ALTER TABLE company_drivers
+        ADD COLUMN IF NOT EXISTS user_id VARCHAR,
+        ADD COLUMN IF NOT EXISTS identity_document_url VARCHAR(500),
+        ADD COLUMN IF NOT EXISTS rejection_reason TEXT,
+        ADD COLUMN IF NOT EXISTS reviewed_by VARCHAR,
+        ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ,
+        ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE""",
+    """ALTER TABLE logistics_admin_actions
+        ADD COLUMN IF NOT EXISTS target_type VARCHAR(40) DEFAULT 'application',
+        ADD COLUMN IF NOT EXISTS target_id VARCHAR(80)""",
+]
 
 
 def apply_partners_and_mart_migration(engine: Engine) -> bool:
@@ -42,6 +74,7 @@ def apply_partners_and_mart_migration(engine: Engine) -> bool:
     from .connection import Base
     from . import models  # noqa: F401
 
+    # Everything runs over ONE single pooled/unpooled connection!
     with engine.begin() as conn:
         conn.exec_driver_sql(
             "CREATE TABLE IF NOT EXISTS drone_schema_migrations ("
@@ -54,43 +87,25 @@ def apply_partners_and_mart_migration(engine: Engine) -> bool:
         if already:
             return False
 
-    # 1 query to list existing tables
-    insp = inspect(engine)
-    existing = set(insp.get_table_names())
+        existing = set(inspect(conn).get_table_names())
 
-    # Create only missing tables, each in its own isolated transaction
-    for table in Base.metadata.sorted_tables:
-        if table.name in existing:
-            continue
-        try:
-            table.create(bind=engine, checkfirst=True)
-        except Exception as tbl_err:
-            logger.warning("Table create skipped for %s: %s", table.name, tbl_err)
-
-    # Sync additive columns ONLY for the 6 tables extended in Logistics/Mart Phases 1-3
-    for table in Base.metadata.sorted_tables:
-        if table.name not in TABLES_NEEDING_COLUMN_SYNC or table.name not in existing:
-            continue
-        try:
-            present = {c["name"] for c in insp.get_columns(table.name)}
-        except Exception:
-            continue
-        for col in table.columns:
-            if col.name in present:
+        for table in Base.metadata.sorted_tables:
+            if table.name in existing:
                 continue
-            default = _pg_default(col)
-            if not col.nullable and default is None:
-                continue
-            ddl = f'ALTER TABLE "{table.name}" ADD COLUMN IF NOT EXISTS "{col.name}" {col.type.compile(dialect=engine.dialect)}'
-            if default is not None:
-                ddl += f" DEFAULT {default}"
             try:
-                with engine.begin() as conn:
-                    conn.exec_driver_sql(ddl)
-            except Exception as col_err:
-                logger.warning("Column add skipped for %s.%s: %s", table.name, col.name, col_err)
+                with conn.begin_nested():
+                    table.create(bind=conn, checkfirst=False)
+                existing.add(table.name)
+            except Exception as tbl_err:
+                logger.warning("Table create skipped for %s: %s", table.name, tbl_err)
 
-    with engine.begin() as conn:
+        for alter_sql in COMBINED_ALTERS:
+            try:
+                with conn.begin_nested():
+                    conn.exec_driver_sql(alter_sql)
+            except Exception as alt_err:
+                logger.warning("Combined ALTER skipped: %s", alt_err)
+
         conn.execute(
             text("INSERT INTO drone_schema_migrations (name) VALUES (:name) ON CONFLICT (name) DO NOTHING"),
             {"name": MIGRATION_NAME},
