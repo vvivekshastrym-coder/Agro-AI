@@ -4459,7 +4459,20 @@ function toggleLogisticsMenu(force){
   const open = typeof force === 'boolean' ? force : list.hidden;
   list.hidden = !open;
   btn.setAttribute('aria-expanded', open ? 'true' : 'false');
-  if(open){ const first = list.querySelector('a'); first && first.focus(); }
+  if(open){ const first = list.querySelector('a'); first && first.focus(); warmLogistics(); }
+}
+// Wake the API (serverless cold start) and pre-load the logistics config while the user is still
+// choosing an option, so /logistics pages render without a long "Loading…" wait.
+let _lxWarmed = false;
+function warmLogistics(){
+  if(_lxWarmed) return; _lxWarmed = true;
+  try {
+    if(sessionStorage.getItem('agroLxConfig')) return;
+    fetch((window.AGRO_API_BASE || '') + '/api/drivers/config', { cache: 'no-store' })
+      .then(r => r.ok ? r.json() : null)
+      .then(c => { if(c && typeof c === 'object') sessionStorage.setItem('agroLxConfig', JSON.stringify(c)); })
+      .catch(() => {});
+  } catch(_){}
 }
 function closeLogisticsMenu(){ toggleLogisticsMenu(false); }
 function startFarmerRegistration(){

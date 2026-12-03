@@ -53,8 +53,12 @@
     let body = opts.body;
     if (body && !(body instanceof FormData)) { headers['Content-Type'] = 'application/json'; body = JSON.stringify(body); }
     let res;
-    try { res = await fetch(API + path, { method: opts.method || 'GET', headers, body, cache: 'no-store' }); }
+    // Abort a hung request (cold server / sleeping database) instead of leaving "Loading…" up forever.
+    const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), opts.timeoutMs || 25000) : null;
+    try { res = await fetch(API + path, { method: opts.method || 'GET', headers, body, cache: 'no-store', signal: ctrl ? ctrl.signal : undefined }); }
     catch (_) { throw new ApiError(0, { detail: { error: { message: t('err.network') } } }); }
+    finally { if (timer) clearTimeout(timer); }
     let data = null;
     try { data = await res.json(); } catch (_) {}
     if (res.status === 401) clearToken();
@@ -96,11 +100,34 @@
     const so = $('#signOut');
     so && so.addEventListener('click', () => { clearToken(); try { localStorage.removeItem('kisanToken'); } catch (_) {} S.data = null; nav('/logistics'); });
   }
-  async function ensureConfig() { if (!S.config) S.config = await api('/drivers/config'); return S.config; }
+  // The config is static reference data: reuse it across page loads in this tab so the wizard
+  // does not wait for it on every visit.
+  const CONFIG_KEY = 'agroLxConfig';
+  try { const c = JSON.parse(sessionStorage.getItem(CONFIG_KEY) || 'null'); if (c && typeof c === 'object') S.config = c; } catch (_) {}
+  async function ensureConfig() {
+    if (!S.config) {
+      S.config = await api('/drivers/config');
+      try { sessionStorage.setItem(CONFIG_KEY, JSON.stringify(S.config)); } catch (_) {}
+    }
+    return S.config;
+  }
+  // Shown while API calls are in flight; after a few seconds explain the wait (server cold start).
+  let slowTimer = null;
+  function showLoading() {
+    clearTimeout(slowTimer);
+    app.innerHTML = '<div class="lx-loading" role="status"><span class="lx-spinner" aria-hidden="true"></span><span>Loading…</span></div>';
+    slowTimer = setTimeout(() => {
+      const el = $('.lx-loading span:last-child', app);
+      if (el) el.textContent = 'Still loading — the server is waking up, this can take a few seconds…';
+    }, 4000);
+  }
 
   async function render() {
     renderTopNav();
     const path = location.pathname.replace(/\/+$/, '') || '/logistics';
+    if (path === '/logistics/register/company' || path === '/logistics/application') {
+      if (token()) showLoading();
+    }
     try {
       if (path === '/logistics/partner-login') return renderSignin();
       if (path === '/logistics/register/company') return await renderCompany();
@@ -113,7 +140,7 @@
       }
       app.innerHTML = errorBox(err) + '<button class="btn btn-outline" id="retry">Retry</button>';
       $('#retry').addEventListener('click', render);
-    } finally { window.scrollTo(0, 0); }
+    } finally { clearTimeout(slowTimer); window.scrollTo(0, 0); }
   }
 
   // ── /logistics ────────────────────────────────────────────────────────────
@@ -255,8 +282,8 @@
         '<div class="actions"><a class="btn btn-accent" data-nav href="/logistics/partner-login?next=%2Flogistics%2Fregister%2Fcompany">' + esc(t('gate.cta')) + '</a></div></section>';
       return;
     }
-    await ensureConfig();
-    let me = await api(CO + '/me');
+    // Fetch the config and the application in parallel rather than one after the other.
+    let [, me] = await Promise.all([ensureConfig(), api(CO + '/me')]);
     if (!me.application) me = await api(CO + '/me/start', { method: 'POST' });
     S.data = me;
     if (location.hash === '#submitted' && me.application.status !== 'draft') return renderSubmitted();
@@ -651,9 +678,11 @@
   async function renderStatus() {
     document.title = 'My logistics application — Agro AI';
     if (!token()) return nav('/logistics/partner-login?next=%2Flogistics%2Fapplication');
-    const [drv, comp] = await Promise.all([api('/drivers/me').catch(() => ({ profile: null })), api(CO + '/me')]);
-    let notes = [];
-    try { notes = (await api(CO + '/me/notifications')).notifications; } catch (_) {}
+    const [drv, comp, notes] = await Promise.all([
+      api('/drivers/me').catch(() => ({ profile: null })),
+      api(CO + '/me'),
+      api(CO + '/me/notifications').then((r) => (r && r.notifications) || []).catch(() => []),
+    ]);
     S.data = comp.application ? comp : null;
     const cards = [];
     if (drv.profile) {
