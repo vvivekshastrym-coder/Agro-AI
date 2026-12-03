@@ -53,24 +53,17 @@ elif _ACTIVE_DB_URL.startswith("sqlite"):
 else:
     logger.info("Production backend initialized on %s with managed PostgreSQL.", _deployment_environment or "production")
     try:
-        from .database.drone_migration import apply_drone_migration
-        apply_drone_migration(engine)
-        from .database.diagnosis_quota_migration import apply_diagnosis_quota_migration
-        apply_diagnosis_quota_migration(engine)
-        from .database.inputs_catalog_migration import apply_inputs_catalog_migration
-        apply_inputs_catalog_migration(engine)
-        from .database.data_sources_migration import apply_data_sources_migration
-        apply_data_sources_migration(engine)
-        if not os.getenv("VERCEL"):
-            from .database.schema_sync import sync_missing_columns
-            sync_missing_columns(engine, Base.metadata)
+        # Skips every check with a single query when the schema already matches this code.
+        from .database.startup_migrations import run_startup_migrations
+        run_startup_migrations(engine)
     except Exception as _pg_err:
         logger.warning("PostgreSQL schema initialization notice: %s", _pg_err)
-    try:
-        from .database.partners_and_mart_migration import apply_partners_and_mart_migration
-        apply_partners_and_mart_migration(engine)
-    except Exception as _pm_err:
-        logger.warning("Partners & Mart PostgreSQL migration notice: %s", _pm_err)
+    if not os.getenv("VERCEL"):
+        try:
+            from .database.schema_sync import sync_missing_columns
+            sync_missing_columns(engine, Base.metadata)
+        except Exception as _sync_err:
+            logger.warning("Schema sync notice: %s", _sync_err)
 
 # ─── Rate Limiter ─────────────────────────────────────────────
 limiter = Limiter(key_func=get_remote_address)
