@@ -132,7 +132,7 @@ class HarvestDemandCreateRequest(BaseModel):
     offer_id: Optional[str] = None
     harvest_offer_id: Optional[str] = None
     quantity: float = Field(..., gt=0)
-    contact_phone: Optional[str] = "9999999999"
+    contact_phone: Optional[str] = Field(None, min_length=10, max_length=16, pattern=r"^\+?[0-9]{10,15}$")
     pincode: Optional[str] = None
     delivery_pincode: Optional[str] = None
     notes: Optional[str] = None
@@ -144,10 +144,9 @@ def seed_default_mart_catalog_if_empty(db: Session):
     """Populates authoritative produce categories, catalog items, and initial pilot farm listings."""
     if not demo_data_enabled():
         return
-    cat_count = db.query(MartCategory).count()
     today_str = datetime.date.today().isoformat()
 
-    if cat_count == 0:
+    if not db.query(MartCategory).filter(MartCategory.id == "cat_veg").first():
         logger.info("[Mart] Initializing default produce categories and reference items...")
 
         categories = [
@@ -189,7 +188,8 @@ def seed_default_mart_catalog_if_empty(db: Session):
             ),
         ]
         for c in categories:
-            db.add(c)
+            if not db.query(MartCategory.id).filter(MartCategory.id == c.id).first():
+                db.add(c)
         db.flush()
 
         items = [
@@ -259,7 +259,8 @@ def seed_default_mart_catalog_if_empty(db: Session):
             ),
         ]
         for it in items:
-            db.add(it)
+            if not db.query(MartCatalogItem.id).filter(MartCatalogItem.id == it.id).first():
+                db.add(it)
 
         # Seed Default Pilot Regions
         default_regions = [
@@ -285,8 +286,9 @@ def seed_default_mart_catalog_if_empty(db: Session):
                 is_enabled=True
             ),
         ]
-        for r in default_regions:
-            db.add(r)
+        if db.query(MartServiceRegion).count() == 0:
+            for r in default_regions:
+                db.add(r)
 
         db.commit()
 
@@ -627,8 +629,13 @@ async def get_public_listings(
 
 @router.get("/listings/{listing_id}")
 async def get_listing_detail(listing_id: str, db: Session = Depends(get_db)):
-    """Returns single approved listing details."""
-    l = db.query(MartListing).filter(MartListing.id == listing_id, MartListing.status == "APPROVED").first()
+    """Returns available approved listing details without exposing private seller contact data."""
+    l = db.query(MartListing).join(MartSellerProfile).filter(
+        MartListing.id == listing_id,
+        MartListing.status == "APPROVED",
+        MartListing.stock_quantity > 0,
+        MartSellerProfile.status == "APPROVED",
+    ).first()
     if not l:
         raise HTTPException(status_code=404, detail={"error": {"code": "LISTING_NOT_FOUND", "message": "Produce listing not found or no longer available."}})
 
@@ -663,7 +670,6 @@ async def get_listing_detail(listing_id: str, db: Session = Depends(get_db)):
             "village": seller.village,
             "district": seller.district,
             "state": seller.state,
-            "contact_phone": seller.contact_phone,
             "is_admin_reviewed": seller.staff_call_completed
         }
     }
@@ -1016,12 +1022,17 @@ async def join_harvest_circle(
     if not off or off.status == "CANCELLED":
         raise HTTPException(status_code=404, detail={"error": {"code": "OFFER_NOT_FOUND", "message": "Harvest offer not found or closed."}})
 
+    contact_phone = req.contact_phone or (user.phone if user and user.phone else None)
+    if not contact_phone:
+        raise HTTPException(status_code=422, detail={"error": {
+            "code": "PHONE_REQUIRED", "message": "Enter a real mobile number so the seller can contact you about the harvest."}})
+
     demand = MartHarvestDemand(
         offer_id=off.id,
         customer_id=user.id if user else None,
         pincode=target_pin,
         quantity=req.quantity,
-        contact_phone=req.contact_phone or (user.phone if user and user.phone else "9999999999"),
+        contact_phone=contact_phone,
         notes=req.notes
     )
     db.add(demand)

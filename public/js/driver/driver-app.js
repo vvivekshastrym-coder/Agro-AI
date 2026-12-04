@@ -136,19 +136,51 @@
     }
     app.innerHTML =
       '<section class="card"><h2>' + esc(t('signin.title')) + '</h2><p class="muted">' + esc(t('signin.lead')) + '</p>' +
-      '<div class="form-error"></div>' +
-      '<label for="si_phone">' + esc(t('signin.phone')) + '</label><input id="si_phone" type="tel" inputmode="numeric" autocomplete="tel" maxlength="14" placeholder="98765 43210" />' +
-      '<div class="actions"><button class="btn btn-primary" id="si_send">' + esc(t('signin.send')) + '</button></div>' +
+      '<div class="form-error" aria-live="assertive"></div>' +
+      '<div role="tablist" aria-label="Verification method" style="display:grid;grid-template-columns:1fr 1fr;gap:6px;background:#F5EFE0;padding:4px;border-radius:12px;margin:12px 0;">' +
+      '<button type="button" role="tab" id="si_tab_mob" aria-selected="true" class="btn btn-primary" style="margin:0;">Verify with Mobile (OTP)</button>' +
+      '<button type="button" role="tab" id="si_tab_eml" aria-selected="false" class="btn btn-outline" style="margin:0;">Verify with Email (OTP)</button></div>' +
+      '<div id="si_mob_panel"><label for="si_phone">' + esc(t('signin.phone')) + '</label><input id="si_phone" type="tel" inputmode="numeric" autocomplete="tel-national" maxlength="15" placeholder="98765 43210" />' +
+      '<div class="actions"><button class="btn btn-primary" id="si_send">' + esc(t('signin.send')) + '</button></div></div>' +
+      '<div id="si_eml_panel" hidden><label for="si_email">Email address</label><input id="si_email" type="email" autocomplete="email" maxlength="254" placeholder="you@example.com" />' +
+      '<div class="actions"><button class="btn btn-primary" id="si_send_eml">Send OTP</button></div></div>' +
       '<div id="si_codeBox" hidden><label for="si_code">' + esc(t('signin.code')) + '</label>' +
       '<input id="si_code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" />' +
       '<div class="actions"><button class="btn btn-primary" id="si_verify">' + esc(t('signin.verify')) + '</button></div>' +
       '<p class="hint" id="si_cool"></p></div>' +
       '<p class="muted small" style="margin-top:16px;">' + esc(t('signin.google')) + '</p></section>';
     const card = $('.card', app);
+    let siMode = 'mobile';
+    const switchSiTab = (m) => {
+      siMode = m;
+      $('#si_mob_panel').hidden = m !== 'mobile';
+      $('#si_eml_panel').hidden = m !== 'email';
+      $('#si_codeBox').hidden = true;
+      $('#si_tab_mob').className = m === 'mobile' ? 'btn btn-primary' : 'btn btn-outline';
+      $('#si_tab_eml').className = m === 'email' ? 'btn btn-primary' : 'btn btn-outline';
+      $('#si_tab_mob').setAttribute('aria-selected', String(m === 'mobile'));
+      $('#si_tab_eml').setAttribute('aria-selected', String(m === 'email'));
+      $('.form-error', card).innerHTML = '';
+    };
+    $('#si_tab_mob').addEventListener('click', () => switchSiTab('mobile'));
+    $('#si_tab_eml').addEventListener('click', () => switchSiTab('email'));
     $('#si_send').addEventListener('click', async (e) => {
       busy(e.target, true);
       try {
-        await api('/auth/phone-otp/send', { method: 'POST', body: { phone: val('si_phone') } });
+        await api('/auth/phone-otp/send', { method: 'POST', body: { phone: val('si_phone'), role: 'driver' } });
+        $('#si_codeBox').hidden = false; $('#si_code').focus(); $('.form-error', card).innerHTML = '';
+        cooldown('#si_cool');
+      } catch (err) {
+        if (err.status >= 500) {
+          $('.form-error', card).innerHTML = '<div class="alert alert-error" role="alert">We couldn\'t send an SMS right now. Verify with your email instead. <button type="button" class="btn btn-outline" id="si_fallback_eml" style="margin-top:8px;">Verify with Email (OTP)</button></div>';
+          $('#si_fallback_eml').addEventListener('click', () => { switchSiTab('email'); $('#si_email').focus(); });
+        } else { showError(card, err); }
+      } finally { busy(e.target, false); }
+    });
+    $('#si_send_eml').addEventListener('click', async (e) => {
+      busy(e.target, true);
+      try {
+        await api('/auth/email-otp/send', { method: 'POST', body: { email: val('si_email'), role: 'driver' } });
         $('#si_codeBox').hidden = false; $('#si_code').focus(); $('.form-error', card).innerHTML = '';
         cooldown('#si_cool');
       } catch (err) { showError(card, err); } finally { busy(e.target, false); }
@@ -156,8 +188,12 @@
     $('#si_verify').addEventListener('click', async (e) => {
       busy(e.target, true);
       try {
-        const r = await api('/auth/phone-otp/verify', { method: 'POST', body: { phone: val('si_phone'), otp: val('si_code') } });
-        setToken(r.access_token); go('#/apply');
+        const r = siMode === 'email'
+          ? await api('/auth/email-otp/verify', { method: 'POST', body: { email: val('si_email'), otp: val('si_code'), role: 'driver' } })
+          : await api('/auth/phone-otp/verify', { method: 'POST', body: { phone: val('si_phone'), otp: val('si_code'), role: 'driver' } });
+        setToken(r.access_token);
+        try { localStorage.setItem('kisanToken', r.access_token); } catch (_) {}
+        go('#/apply');
       } catch (err) { showError(card, err); } finally { busy(e.target, false); }
     });
   }
@@ -317,7 +353,10 @@
     }
     // step 6
     const missing = (S.data.checklist || []).filter((i) => !i.done && i.key !== 'consent');
-    return '<h2>' + esc(t('step.6')) + '</h2>' +
+    const phoneGateBanner = (!p.phone || !p.phone_verified)
+      ? '<div class="alert alert-error" role="alert"><strong>Verify your mobile number to submit.</strong> Your application progress is saved. Verify your mobile number in Step 1 (Personal details) once SMS is available.</div>'
+      : '';
+    return '<h2>' + esc(t('step.6')) + '</h2>' + phoneGateBanner +
       (missing.length
         ? '<div class="alert alert-warn">' + esc(t('consent.missing')) + '<ul class="plain">' + missing.map((m) => '<li><button type="button" class="btn btn-link" data-goto="' + m.step + '">' + esc(m.label) + '</button>' + (m.detail ? ' — ' + esc(m.detail) : '') + '</li>').join('') + '</ul></div>'
         : '<div class="alert alert-info">' + esc(t('consent.ready')) + '</div>') +
@@ -411,7 +450,11 @@
         send.addEventListener('click', async () => {
           busy(send, true);
           try { await api('/drivers/me/phone/send-otp', { method: 'POST', body: { phone: val('v_phone') } }); $('#v_codeBox').hidden = false; $('#v_code').focus(); cooldown('#v_cool'); }
-          catch (err) { showError($('#stepCard'), err); } finally { busy(send, false); }
+          catch (err) {
+            if (err.status >= 500) {
+              showError($('#stepCard'), new Error('SMS verification is temporarily unavailable right now. Your progress is saved — continue filling out the remaining steps and verify your mobile number before final submission.'));
+            } else { showError($('#stepCard'), err); }
+          } finally { busy(send, false); }
         });
         $('#v_verify').addEventListener('click', async (e) => {
           busy(e.target, true);

@@ -99,13 +99,12 @@ def verify_supabase_token(token: str) -> dict:
 
         iss = unverified.get("iss", "")
         if iss in ("https://accounts.google.com", "accounts.google.com"):
-            header = jwt.get_unverified_header(token)
-            alg = header.get("alg", "RS256")
+            # Google signs ID tokens with RS256 only; never take the algorithm from the token.
             key = _get_google_jwks_client().get_signing_key_from_jwt(token).key
             claims = jwt.decode(
                 token,
                 key,
-                algorithms=[alg],
+                algorithms=["RS256"],
                 options={
                     "require": ["exp", "sub", "aud", "iss"],
                     "verify_aud": False,  # validated against the explicit allowlist below
@@ -230,20 +229,36 @@ async def get_current_user(
 
     user = db.query(User).filter(User.id == uid).first()
     meta = claims.get("user_metadata") or {}
-    email = claims.get("email") or None
+    app_meta = claims.get("app_metadata") or {}
+    iss = str(claims.get("iss") or "")
+    is_google_token = iss in ("https://accounts.google.com", "accounts.google.com") or (
+        app_meta.get("provider") == "google"
+    ) or ("google" in (app_meta.get("providers") or []))
+    is_guest_token = bool(meta.get("is_guest"))
+
+    email = (claims.get("email") or "").strip().lower() or None
+    if email and email.endswith("@farmer.agroai.in"):
+        email = None
     phone = claims.get("phone") or None
     if email and not _email_is_verified(claims):
         # SECURITY: an unverified email must never be used to find/link an existing account,
         # otherwise anyone could sign up elsewhere with a victim's address and take it over.
         email = None
 
+    if user is None and is_google_token:
+        user = db.query(User).filter(User.google_sub == uid).first()
     if user is None and email:
         user = db.query(User).filter(User.email == email).first()
     if user is None and phone:
-        user = db.query(User).filter(User.phone == phone).first()
+        from ..services.sms_service import normalize_indian_phone
+        norm_p = normalize_indian_phone(phone) or phone
+        user = db.query(User).filter(User.phone.in_([phone, norm_p, f"+91{norm_p}"])).first()
+
+    import datetime as _dt
+    now_utc = _dt.datetime.now(_dt.timezone.utc)
 
     if user is not None:
-        # Existing account found; link and sync profile details if missing
+        # Existing account found; sync verified identity metadata if missing
         updated = False
         full_name = meta.get("full_name") or meta.get("name")
         if not user.full_name and full_name:
@@ -252,7 +267,19 @@ async def get_current_user(
         if not user.avatar_url and meta.get("avatar_url"):
             user.avatar_url = meta.get("avatar_url")
             updated = True
-        if not user.is_verified and (email or phone):
+        if email and getattr(user, "email_verified_at", None) is None and not is_guest_token:
+            user.email_verified_at = now_utc
+            updated = True
+        if phone and getattr(user, "phone_verified_at", None) is None and not is_guest_token:
+            user.phone_verified_at = now_utc
+            updated = True
+        if is_google_token and not getattr(user, "google_sub", None):
+            user.google_sub = uid
+            updated = True
+        if not getattr(user, "auth_provider", None):
+            user.auth_provider = "guest" if is_guest_token else ("google" if is_google_token else ("phone_otp" if phone else "email_otp"))
+            updated = True
+        if not user.is_verified and (email or phone) and not is_guest_token:
             user.is_verified = True
             updated = True
         if updated:
@@ -270,7 +297,11 @@ async def get_current_user(
             full_name=meta.get("full_name") or meta.get("name"),
             avatar_url=meta.get("avatar_url"),
             role=UserRole.farmer,
-            is_verified=bool(email or phone),
+            is_verified=bool((email or phone) and not is_guest_token),
+            email_verified_at=now_utc if (email and not is_guest_token) else None,
+            phone_verified_at=now_utc if (phone and not is_guest_token) else None,
+            google_sub=uid if is_google_token else None,
+            auth_provider="guest" if is_guest_token else ("google" if is_google_token else ("phone_otp" if phone else "email_otp")),
         )
         db.add(user)
         try:

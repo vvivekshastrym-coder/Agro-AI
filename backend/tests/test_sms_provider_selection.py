@@ -72,7 +72,7 @@ def test_2factor_error_is_not_shown_to_user(monkeypatch):
     calls = []
     monkeypatch.setattr(sms_service.httpx, "AsyncClient", _fake_client(_Resp(200, {"Status": "Error", "Details": "Invalid API Key"}), calls))
     res = asyncio.run(sms_service.send_sms_otp("9876543210", "123456"))
-    assert res["success"] is False and res["code"] == "TWOFACTOR_ERROR"
+    assert res["success"] is False and res["code"] == "SMS_DISPATCH_FAILED"
     assert "Invalid API Key" not in res["message"] and "secret-key" not in res["message"]
     assert res["guest_fallback_available"] is True
 
@@ -104,4 +104,4 @@ def test_fast2sms_string_error_message(monkeypatch):
     calls = []
     monkeypatch.setattr(sms_service.httpx, "AsyncClient", _fake_client(_Resp(401, {"return": False, "message": "Invalid Authentication"}), calls))
     res = asyncio.run(sms_service.send_sms_otp("9876543210", "111111"))
-    assert res["success"] is False and res["code"] == "FAST2SMS_ERROR"
+    assert res["success"] is False and res["code"] == "SMS_DISPATCH_FAILED"

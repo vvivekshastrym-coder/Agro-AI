@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "mobile:prepare": "npm run mobile:build",
     "mobile:build": "npm --prefix agro-ai-app ci && npm --prefix agro-ai-app run build",
+    "test:guest-session": "node --test scripts/tests/guest-session-singleflight.test.cjs",
     "mobile:sync": "npm run mobile:prepare && npx cap sync android",
     "mobile:open": "npx cap open android",
     "flutter:sync": "node scripts/sync-flutter-app.mjs",

@@ -52,6 +52,28 @@ def auth(sub):
     return {"Authorization": f"Bearer {token(sub)}"}
 
 
+def local_test_admin():
+    """Provision an isolated test admin; never authenticate tests with a real account credential."""
+    uid = f"mart_test_admin_{uuid.uuid4().hex[:10]}"
+    email = f"{uid}@example.test"
+    db = SessionLocal()
+    try:
+        db.add(User(id=uid, email=email, full_name="Mart Test Admin", role=UserRole.admin,
+                    is_active=True, is_verified=True))
+        db.flush()
+        admin = AdminUser(id=str(uuid.uuid4()), user_id=uid, role=AdminUserRole.super_admin,
+                          hierarchy_level="SUPER_ADMIN_HEAD", is_active=True, mfa_enforced=True,
+                          session_version=1)
+        db.add(admin)
+        db.commit()
+    finally:
+        db.close()
+    from app.routers.admin import create_admin_jwt
+    access = create_admin_jwt(uid, email, "Mart Test Admin", AdminUserRole.super_admin.value,
+                              session_version=1, mfa_verified=True)
+    return {"Authorization": f"Bearer {access}"}
+
+
 def test_categories_and_catalog_available():
     """Reference produce categories and item catalog are populated and accessible."""
     res = client.get("/api/mart/categories")
@@ -96,8 +118,7 @@ def test_seller_approval_and_listing_lifecycle():
     """
     farmer_id = f"farmer_ramesh_{int(time.time())}"
     farmer_auth = auth(farmer_id)
-    login_res = client.post("/api/admin/login", json={"email": "vvivekshastrym@gmail.com", "password": "Vivek@123"}).json()
-    admin_auth = {"Authorization": f"Bearer {login_res['access_token']}"}
+    admin_auth = local_test_admin()
 
     # 1. Submit seller application
     apply_res = client.post("/api/mart/seller/apply", headers=farmer_auth, json={
@@ -310,6 +331,9 @@ def test_trust_passport_and_evidence():
     assert passport["farm_name"] == "Green Organic Valley"
     assert len(passport["verified_facts"]) >= 3
     assert any(f["title"] == "Organic Cultivation" and f["status"] == "VERIFIED" for f in passport["verified_facts"])
+    detail = client.get(f"/api/mart/listings/{l_id}")
+    assert detail.status_code == 200
+    assert "contact_phone" not in detail.json()
 
 
 def test_ai_listing_assistant():
@@ -365,6 +389,12 @@ def test_surplus_rescue_and_harvest_circle():
     })
     assert offer_res.status_code == 200
     offer_id = offer_res.json()["id"]
+
+    no_phone = client.post("/api/mart/harvest-circle/demand", json={
+        "offer_id": offer_id, "quantity": 1.0, "pincode": "571401"
+    })
+    assert no_phone.status_code == 422
+    assert no_phone.json()["detail"]["error"]["code"] == "PHONE_REQUIRED"
 
     # 3. Customer joins Harvest Circle and pledges 30 kg demand
     demand_res = client.post("/api/mart/harvest-circle/demand", json={

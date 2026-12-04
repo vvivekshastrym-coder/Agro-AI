@@ -4,15 +4,17 @@ import os
 from unittest.mock import patch, AsyncMock
 from fastapi.testclient import TestClient
 from app.main import app
-from app.routers.auth import _OTP_STORE, _hash_otp
+from app.routers.auth import _OTP_STORE, _OTP_IP_SENDS, _hash_otp
 
 client = TestClient(app)
 
 @pytest.fixture(autouse=True)
 def clean_otp_store():
     _OTP_STORE.clear()
+    _OTP_IP_SENDS.clear()
     yield
     _OTP_STORE.clear()
+    _OTP_IP_SENDS.clear()
 
 
 def test_otp_send_fails_gracefully_when_no_provider():
@@ -47,7 +49,7 @@ def test_otp_send_success_with_provider_mock():
         data = resp.json()
         assert data["status"] == "sent"
         assert data["sms_sent"] is True
-        assert data["provider"] == "twilio"
+        assert "provider" not in data  # Security: never expose upstream provider names
         assert data["phone_masked"] == "+91 ******3210"
         assert "otp_code" not in data  # CRITICAL: NEVER exposed
         assert "code" not in data
@@ -128,12 +130,13 @@ def test_otp_rate_limiting_cooldown():
 
 
 def test_twilio_trial_restriction_error_21608():
-    """Twilio Error 21608 (Trial unverified number) must return TWILIO_DESTINATION_UNVERIFIED without exposing secrets."""
+    """SMS failure must suggest Email OTP fallback and never expose provider names or secrets."""
     mock_send = AsyncMock(return_value={
         "success": False,
         "provider": "twilio",
         "code": "TWILIO_DESTINATION_UNVERIFIED",
-        "message": "SMS verification is temporarily unavailable for this number. Please try again later or continue as Guest Farmer.",
+        "message": "We couldn't send an SMS right now. Verify with your email instead.",
+        "suggest_email_otp": True,
         "guest_fallback_available": True
     })
     with patch("app.routers.auth.send_sms_otp", mock_send):
@@ -141,13 +144,13 @@ def test_twilio_trial_restriction_error_21608():
         assert resp.status_code == 502
         data = resp.json()
         err = data["detail"]["error"]
-        assert err["code"] == "TWILIO_DESTINATION_UNVERIFIED"
-        assert "SMS verification is temporarily unavailable for this number" in err["message"]
-        assert "continue as Guest Farmer" in err["message"]
+        assert err["code"] == "SMS_DESTINATION_UNVERIFIED"  # provider name never reaches clients
+        assert "verify with your email" in err["message"].lower()
+        assert err["suggest_email_otp"] is True
         assert err["guest_fallback_available"] is True
-        assert err["provider"] == "twilio"
+        assert "provider" not in err
 
-        # Zero leakage of credentials or sensitive internals
+        # Zero leakage of credentials, provider names, or sensitive internals
         assert "TWILIO_AUTH_TOKEN" not in resp.text
         assert "AC7efbc452" not in resp.text
         assert "password" not in resp.text
@@ -180,7 +183,9 @@ def test_twilio_service_direct_error_handling():
                 res = await _send_via_twilio("9876543210", "Your Agro AI code is 123456")
                 assert res["success"] is False
                 assert res["code"] == "TWILIO_DESTINATION_UNVERIFIED"
-                assert "continue as Guest Farmer" in res["message"]
+                assert "verify with your email" in res["message"].lower()
+                assert "+919876543210" not in res["message"]
+                assert "continue as Guest Farmer" not in res["message"]
                 assert res["guest_fallback_available"] is True
 
             # 2. Twilio 21408 Region / Geo permissions disabled
@@ -194,7 +199,7 @@ def test_twilio_service_direct_error_handling():
                 res = await _send_via_twilio("9876543210", "Your Agro AI code is 123456")
                 assert res["success"] is False
                 assert res["code"] == "TWILIO_REGION_RESTRICTED"
-                assert "continue as Guest Farmer" in res["message"]
+                assert "verify with your email" in res["message"].lower()
 
             # 3. Twilio 21211 Invalid mobile number
             mock_resp_21211 = MagicMock()
@@ -207,7 +212,7 @@ def test_twilio_service_direct_error_handling():
                 res = await _send_via_twilio("0000000000", "Your Agro AI code is 123456")
                 assert res["success"] is False
                 assert res["code"] == "INVALID_MOBILE_NUMBER"
-                assert "continue as Guest Farmer" in res["message"]
+                assert "verify with your email" in res["message"].lower()
 
             # 4. Twilio 20003 Account suspended or insufficient funds
             mock_resp_20003 = MagicMock()
@@ -220,7 +225,7 @@ def test_twilio_service_direct_error_handling():
                 res = await _send_via_twilio("9876543210", "Your Agro AI code is 123456")
                 assert res["success"] is False
                 assert res["code"] == "SMS_SERVICE_UNAVAILABLE"
-                assert "continue as Guest Farmer" in res["message"]
+                assert "verify with your email" in res["message"].lower()
 
     asyncio.run(_run())
 

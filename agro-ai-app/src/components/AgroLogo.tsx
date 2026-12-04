@@ -1,5 +1,5 @@
 import { useState } from "react";
-import logoAsset from "../assets/logo.png";
+import logoAsset from "../assets/logo-192.png";
 
 interface AgroLogoProps {
   className?: string;

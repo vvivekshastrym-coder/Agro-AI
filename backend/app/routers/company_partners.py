@@ -203,7 +203,7 @@ async def send_owner_otp(body: PhoneSend, request: Request, db: Session = Depend
     if not V.normalize_indian_phone_e164(body.phone):
         raise _err(422, "INVALID_PHONE", "Enter a valid 10-digit Indian mobile number.")
     from . import auth as auth_router  # same SMS dispatch and per-phone / per-IP limits as sign-in
-    await auth_router.send_phone_otp(auth_router.PhoneOtpSendRequest(phone=body.phone), request, db)
+    await auth_router.send_phone_otp(auth_router.PhoneOtpSendRequest(phone=body.phone, role="driver"), request, db, user)
     return {"status": "sent", "message": "We sent a 6-digit code by SMS."}
 
 

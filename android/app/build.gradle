@@ -19,13 +19,23 @@ android {
     signingConfigs {
         release {
             // Credentials come ONLY from the environment (CI secrets / local shell). Never commit them.
-            def ksFile = file(System.getenv("KEYSTORE_FILE") ?: 'agroai-upload-key.jks')
-            if (ksFile.exists() && System.getenv("KEYSTORE_PASSWORD") && System.getenv("KEY_PASSWORD")) {
-                storeFile ksFile
-                storePassword System.getenv("KEYSTORE_PASSWORD")
-                keyAlias System.getenv("KEY_ALIAS") ?: "agroai-key"
-                keyPassword System.getenv("KEY_PASSWORD")
+            def ksPath = System.getenv("KEYSTORE_FILE")
+            def ksPassword = System.getenv("KEYSTORE_PASSWORD")
+            def keyAliasValue = System.getenv("KEY_ALIAS")
+            def keyPasswordValue = System.getenv("KEY_PASSWORD")
+            if (!ksPath || !ksPassword || !keyAliasValue || !keyPasswordValue) {
+                throw new GradleException("Release signing is not configured. Set KEYSTORE_FILE, KEYSTORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD.")
             }
+
+            def ksFile = file(ksPath)
+            if (!ksFile.exists() || !ksFile.isFile()) {
+                throw new GradleException("Release keystore was not found at KEYSTORE_FILE.")
+            }
+
+            storeFile ksFile
+            storePassword ksPassword
+            keyAlias keyAliasValue
+            keyPassword keyPasswordValue
         }
     }
     buildTypes {

@@ -45,6 +45,13 @@ APP_SEO_ROUTES: Dict[str, dict] = {
         "changefreq": "daily",
         "priority": "0.9",
     },
+    "/my-land": {
+        "name": "My Land & FRUITS",
+        "title": "My Land Records & FRUITS ID | Agro AI",
+        "description": "Manage your saved farm parcels, FRUITS ID details, and agriculture scheme applications in Agro AI.",
+        "changefreq": "weekly",
+        "priority": "0.8",
+    },
     "/plans": {
         "name": "Free Plan",
         "title": "Agro AI Free Plan: 10 Daily Leaf Diagnoses",

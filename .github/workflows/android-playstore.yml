@@ -37,18 +37,39 @@ jobs:
           fi
           npx cap sync android
 
-      # The upload key is created ONCE offline and stored as GitHub Actions secrets
-      # (ANDROID_KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD).
-      # It is never generated in CI, never committed, and never uploaded as an artifact.
-      - name: Restore Upload Keystore from secrets
+      # Configure these four repository Actions secrets under
+      # Settings > Secrets and variables > Actions:
+      # ANDROID_KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD.
+      # Never commit the keystore or its passwords.
+      - name: Validate signing secrets and restore upload keystore
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
-            echo "::error::ANDROID_KEYSTORE_BASE64 secret is not set; refusing to build an unsigned/ad-hoc release."
+          set -euo pipefail
+          for secret_name in ANDROID_KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            case "$secret_name" in
+              ANDROID_KEYSTORE_BASE64) secret_value="$ANDROID_KEYSTORE_BASE64" ;;
+              KEYSTORE_PASSWORD) secret_value="$KEYSTORE_PASSWORD" ;;
+              KEY_ALIAS) secret_value="$KEY_ALIAS" ;;
+              KEY_PASSWORD) secret_value="$KEY_PASSWORD" ;;
+            esac
+            if [ -z "$secret_value" ]; then
+              echo "::error::Required Actions secret '${secret_name}' is missing or empty. Add it under repository Settings > Secrets and variables > Actions."
+              exit 1
+            fi
+          done
+
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/upload-key.jks"
+          chmod 600 "$RUNNER_TEMP/upload-key.jks"
+          if ! keytool -list -keystore "$RUNNER_TEMP/upload-key.jks" \
+            -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null 2>&1; then
+            rm -f "$RUNNER_TEMP/upload-key.jks"
+            echo "::error::The keystore could not be opened with KEYSTORE_PASSWORD or does not contain KEY_ALIAS."
             exit 1
           fi
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/upload-key.jks"
 
       - name: Build Signed Release AAB & Release APK
         working-directory: android
@@ -58,9 +79,10 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
+          set -euo pipefail
           chmod +x gradlew
+          trap 'rm -f "$KEYSTORE_FILE"' EXIT
           ./gradlew bundleRelease assembleRelease
-          rm -f "$KEYSTORE_FILE"
 
       - name: Collect Build Artifacts
         run: |

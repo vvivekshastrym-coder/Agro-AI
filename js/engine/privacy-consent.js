@@ -230,9 +230,9 @@
     cancelSubscription,
   };
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', showConsentBannerIfNeeded);
-  } else {
+  if (document.body) {
     showConsentBannerIfNeeded();
+  } else {
+    document.addEventListener('DOMContentLoaded', showConsentBannerIfNeeded, { once: true });
   }
 })();

@@ -1,6 +1,13 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useAuth, signOut } from "../lib/useAuth";
+import {
+  useAuth,
+  signOut,
+  signInWithPhone,
+  verifyPhoneOtp,
+  signInWithEmail,
+  verifyEmailOtp,
+} from "../lib/useAuth";
 import { useApp } from "../lib/AppContext";
 import { getDictionary } from "../lib/i18n";
 import {
@@ -22,7 +29,14 @@ import {
 } from "../lib/farmerProfile";
 
 export default function FarmerProfile() {
-  const { user, isPhoneVerified } = useAuth();
+  const { user, isPhoneVerified, isEmailVerified, accountSecurity, refreshAccountSecurity } = useAuth();
+  const [linkMode, setLinkMode] = useState<"mobile" | "email" | null>(null);
+  const [linkInput, setLinkInput] = useState("");
+  const [linkCodeSent, setLinkCodeSent] = useState(false);
+  const [linkCode, setLinkCode] = useState("");
+  const [linkBusy, setLinkBusy] = useState(false);
+  const [linkNotice, setLinkNotice] = useState<string | null>(null);
+  const [linkError, setLinkError] = useState<string | null>(null);
   const navigate = useNavigate();
   const { language, setLanguage, setLocation, refreshProfile } = useApp();
 
@@ -300,28 +314,203 @@ export default function FarmerProfile() {
           </div>
         </div>
 
-        {/* Read-Only Verified Phone Number Card */}
-        <div className="p-4 rounded-2xl bg-white border border-forest/15 shadow-sm space-y-2">
+        {/* Account Security Card (Real Sign-In Method + Identity Linking) */}
+        <div className="p-4 rounded-2xl bg-white border border-forest/15 shadow-sm space-y-3">
           <div className="flex items-center justify-between">
-            <label className="text-xs font-bold text-ink uppercase tracking-wider">
-              {t.phoneLabel}
-            </label>
-            {phoneVerified ? (
-              <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
-                {t.verifiedPhoneBadge}
-              </span>
-            ) : (
-              <span className="text-[11px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full">
-                Phone Unverified
-              </span>
-            )}
+            <h3 className="text-xs font-bold text-forest uppercase tracking-wider">
+              {prefLang === "kn" ? "ಖಾತೆ ಭದ್ರತೆ" : "Account security"}
+            </h3>
+            <span className="text-[11px] font-bold text-forest bg-forest/10 px-2.5 py-0.5 rounded-full">
+              {accountSecurity?.sign_in_method || (phoneVerified ? "Mobile OTP" : isEmailVerified ? "Email OTP" : "Signed in")}
+            </span>
           </div>
-          <input
-            type="text"
-            readOnly
-            value={phone || (user?.email ? user.email : "No phone associated")}
-            className="w-full h-11 px-3.5 rounded-xl border border-forest/15 bg-forest/5 text-forest font-mono text-sm font-semibold cursor-not-allowed"
-          />
+
+          <div className="divide-y divide-line text-xs">
+            <div className="py-2 flex items-center justify-between gap-2">
+              <span className="text-ink-soft font-medium">{prefLang === "kn" ? "ಸೈನ್-ಇನ್ ವಿಧಾನ" : "Sign-in method"}</span>
+              <span className="font-bold text-ink">
+                {accountSecurity?.sign_in_method || (phoneVerified ? "Mobile OTP" : isEmailVerified ? "Email OTP" : "Signed in")}
+              </span>
+            </div>
+
+            <div className="py-2 flex items-center justify-between gap-2">
+              <span className="text-ink-soft font-medium">{prefLang === "kn" ? "ಮೊಬೈಲ್" : "Mobile"}</span>
+              <div className="flex items-center gap-2">
+                {phoneVerified ? (
+                  <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
+                    ✓ {prefLang === "kn" ? "ಪರಿಶೀಲಿತ" : "Verified"} {accountSecurity?.phone_masked || phone}
+                  </span>
+                ) : (
+                  <>
+                    <span className="text-amber-700 font-semibold">{prefLang === "kn" ? "ಪರಿಶೀಲಿಸಲಾಗಿಲ್ಲ" : "Not verified"}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLinkMode("mobile");
+                        setLinkInput("");
+                        setLinkCode("");
+                        setLinkCodeSent(false);
+                        setLinkError(null);
+                      }}
+                      className="rounded-full border border-forest bg-cream px-2.5 py-0.5 text-[11px] font-bold text-forest"
+                    >
+                      {prefLang === "kn" ? "ಮೊಬೈಲ್ ಸೇರಿಸಿ" : "Add mobile"}
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+
+            <div className="py-2 flex items-center justify-between gap-2">
+              <span className="text-ink-soft font-medium">{prefLang === "kn" ? "ಇಮೇಲ್" : "Email"}</span>
+              <div className="flex items-center gap-2">
+                {isEmailVerified ? (
+                  <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
+                    ✓ {prefLang === "kn" ? "ಪರಿಶೀಲಿತ" : "Verified"} {accountSecurity?.email_masked || user?.email || ""}
+                  </span>
+                ) : (
+                  <>
+                    <span className="text-amber-700 font-semibold">{prefLang === "kn" ? "ಪರಿಶೀಲಿಸಲಾಗಿಲ್ಲ" : "Not verified"}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLinkMode("email");
+                        setLinkInput("");
+                        setLinkCode("");
+                        setLinkCodeSent(false);
+                        setLinkError(null);
+                      }}
+                      className="rounded-full border border-forest bg-cream px-2.5 py-0.5 text-[11px] font-bold text-forest"
+                    >
+                      {prefLang === "kn" ? "ಇಮೇಲ್ ಸೇರಿಸಿ" : "Add email"}
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+
+            <div className="py-2 flex items-center justify-between gap-2">
+              <span className="text-ink-soft font-medium">Google</span>
+              <span className={`font-bold ${accountSecurity?.google_linked ? "text-emerald-700" : "text-ink-soft"}`}>
+                {accountSecurity?.google_linked
+                  ? prefLang === "kn"
+                    ? "✓ ಜೋಡಿಸಲಾಗಿದೆ"
+                    : "✓ Linked"
+                  : prefLang === "kn"
+                    ? "ಜೋಡಿಸಲಾಗಿಲ್ಲ"
+                    : "Not linked"}
+              </span>
+            </div>
+          </div>
+
+          {linkNotice && (
+            <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-2.5 text-xs text-emerald-800 font-semibold">
+              {linkNotice}
+            </div>
+          )}
+
+          {linkMode && (
+            <div className="rounded-xl bg-cream border border-line p-3 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-forest">
+                  {linkMode === "mobile"
+                    ? prefLang === "kn"
+                      ? "ಮೊಬೈಲ್ ಸಂಖ್ಯೆ ಜೋಡಿಸಿ (OTP)"
+                      : "Verify & link mobile (OTP)"
+                    : prefLang === "kn"
+                      ? "ಇಮೇಲ್ ಜೋಡಿಸಿ (OTP)"
+                      : "Verify & link email (OTP)"}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setLinkMode(null)}
+                  className="text-xs text-ink-soft underline"
+                >
+                  Cancel
+                </button>
+              </div>
+
+              {!linkCodeSent ? (
+                <div className="flex gap-2">
+                  <input
+                    type={linkMode === "mobile" ? "tel" : "email"}
+                    value={linkInput}
+                    onChange={(e) => setLinkInput(e.target.value)}
+                    placeholder={linkMode === "mobile" ? "98765 43210" : "you@example.com"}
+                    className="flex-1 rounded-xl border border-line bg-white px-3 py-2 text-xs font-medium"
+                  />
+                  <button
+                    type="button"
+                    disabled={linkBusy}
+                    onClick={async () => {
+                      setLinkError(null);
+                      setLinkBusy(true);
+                      if (linkMode === "mobile") {
+                        const r = await signInWithPhone(linkInput, { intent: "link" });
+                        setLinkBusy(false);
+                        if (r.error) setLinkError(r.error);
+                        else setLinkCodeSent(true);
+                      } else {
+                        try {
+                          await signInWithEmail(linkInput, { intent: "link" });
+                          setLinkCodeSent(true);
+                        } catch (err: unknown) {
+                          setLinkError(err instanceof Error ? err.message : "Failed to send code.");
+                        } finally {
+                          setLinkBusy(false);
+                        }
+                      }
+                    }}
+                    className="rounded-xl bg-forest px-3.5 py-2 text-xs font-bold text-cream disabled:opacity-50"
+                  >
+                    {linkBusy ? "…" : "Send OTP"}
+                  </button>
+                </div>
+              ) : (
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={linkCode}
+                    onChange={(e) => setLinkCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                    placeholder="6-digit OTP"
+                    className="flex-1 rounded-xl border border-line bg-white px-3 py-2 text-xs font-bold tracking-widest"
+                  />
+                  <button
+                    type="button"
+                    disabled={linkBusy || linkCode.length !== 6}
+                    onClick={async () => {
+                      setLinkError(null);
+                      setLinkBusy(true);
+                      const res =
+                        linkMode === "mobile"
+                          ? await verifyPhoneOtp(linkInput, linkCode, { intent: "link" })
+                          : await verifyEmailOtp(linkInput, linkCode, { intent: "link" });
+                      setLinkBusy(false);
+                      if (res.error) {
+                        setLinkError(res.error);
+                        return;
+                      }
+                      await refreshAccountSecurity();
+                      setLinkMode(null);
+                      setLinkNotice(
+                        prefLang === "kn"
+                          ? "ಖಾತೆಗೆ ಯಶಸ್ವಿಯಾಗಿ ಜೋಡಿಸಲಾಗಿದೆ!"
+                          : "Successfully verified and linked to your account!",
+                      );
+                    }}
+                    className="rounded-xl bg-forest px-3.5 py-2 text-xs font-bold text-cream disabled:opacity-50"
+                  >
+                    Verify
+                  </button>
+                </div>
+              )}
+
+              {linkError && <div className="text-xs text-red-700">{linkError}</div>}
+            </div>
+          )}
+
           <p className="text-[10px] text-ink-soft leading-normal">{t.phoneNoticeKYC}</p>
         </div>
 

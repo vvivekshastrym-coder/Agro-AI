@@ -114,6 +114,15 @@ def register(seller_type="general", h=None, **overrides):
             "district": "Mandya", "state": "Karnataka", "pincode": "571401", "pan": pan,
             "gstin": rand_gstin(pan) if seller_type == "fertilizer_only" else None,
             "upi_id": f"test{uuid.uuid4().hex[:6]}@okaxis", "accept_seller_terms": True, "declare_information_true": True}
+    claims = jwt.decode(h["Authorization"].split()[1], deps.GUEST_SESSION_SECRET, algorithms=["HS256"],
+                        audience="authenticated", issuer="agro-ai-local")
+    if claims.get("phone") and "otp" not in overrides:
+        # Simulate provider-issued OTP for phone-owning test accounts; never send real SMS.
+        from app.routers import auth as auth_router
+        digits = claims["phone"].replace("+91", "").replace(" ", "")
+        body.update({"mobile": claims["phone"], "otp": "123456"})
+        auth_router._OTP_STORE[digits] = {"otp_hash": auth_router._hash_otp(digits, "123456"),
+                                         "expires_at": time.time() + 300, "attempts": 0}
     body.update(overrides)
     return h, client.post("/api/mart/v1/seller/register", headers=h, json=body)
 

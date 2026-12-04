@@ -45,10 +45,18 @@ async def get_internal_dataset_classes():
     }
 
 
+def _require_dataset_admin():
+    # Imported lazily: routers.admin imports a large dependency tree.
+    from .admin import require_admin
+    from ..database.models import AdminUserRole
+    return require_admin(AdminUserRole.super_admin, AdminUserRole.admin)
+
+
 @router.post("/ingest")
 async def trigger_dataset_ingestion(
     req: IngestRequest,
     db: Session = Depends(get_db),
+    _admin=Depends(_require_dataset_admin()),
 ):
     """POST /api/internal/datasets/ingest
 

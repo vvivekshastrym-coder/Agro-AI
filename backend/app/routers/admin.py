@@ -5142,6 +5142,17 @@ async def test_hybrid_rag_and_verification(
     return {"query": body.query, "retrieved_chunks": chunks, "verification": ev}
 
 
+@router.get("/auth/provider-health")
+async def get_auth_provider_health(
+    admin: AdminUser = Depends(require_admin(AdminUserRole.super_admin)),
+    db: Session = Depends(get_db),
+):
+    """Super Admin real-time SMS and Email OTP delivery health & degraded status (zero fake numbers)."""
+    from ..services.otp_health import get_super_admin_provider_health
+    return get_super_admin_provider_health(db)
+
+
+
 
 
 

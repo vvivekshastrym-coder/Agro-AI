@@ -91,7 +91,10 @@ export default function Mart() {
   const [pincode, setPincode] = useState("");
   const [sort, setSort] = useState<Sort>("newest");
   const [inStock, setInStock] = useState(false);
-  const [applied, setApplied] = useState({ q: "", pincode: "" });
+  const [minPrice, setMinPrice] = useState("");
+  const [maxPrice, setMaxPrice] = useState("");
+  const [sellerType, setSellerType] = useState<"" | "general" | "fertilizer_only">("");
+  const [applied, setApplied] = useState({ q: "", pincode: "", minPrice: "", maxPrice: "" });
   const [items, setItems] = useState<MartProduct[]>([]);
   const [access, setAccess] = useState<MartAccess | null>(null);
   const [total, setTotal] = useState(0);
@@ -109,22 +112,34 @@ export default function Mart() {
   }, []);
 
   useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setPage(1);
+      setApplied({ q: query.trim(), pincode: pincode.trim(), minPrice, maxPrice });
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [query, pincode, minPrice, maxPrice]);
+
+  useEffect(() => {
     const ctrl = new AbortController();
     setLoading(true); setError("");
-    fetchMartProducts({ q: applied.q, category, sort, in_stock: inStock, pincode: applied.pincode, page, page_size: 24 }, ctrl.signal)
+    fetchMartProducts({ q: applied.q, category, sort, in_stock: inStock, pincode: applied.pincode,
+      min_price_paise: applied.minPrice ? Math.round(Number(applied.minPrice) * 100) : undefined,
+      max_price_paise: applied.maxPrice ? Math.round(Number(applied.maxPrice) * 100) : undefined,
+      seller_type: sellerType || undefined, page, page_size: 24 }, ctrl.signal)
       .then(r => { setItems(cur => (page === 1 ? r.items : [...cur, ...r.items])); setTotal(r.total); setAccess(r.access); })
       .catch(e => { if (!ctrl.signal.aborted) setError((e as Error).message); })
       .finally(() => { if (!ctrl.signal.aborted) setLoading(false); });
     return () => ctrl.abort();
-  }, [applied, category, sort, inStock, page]);
+  }, [applied, category, sort, inStock, sellerType, page]);
 
   if (selected) return <Detail id={selected} config={config} onBack={() => setSelected(null)} />;
-  const apply = () => { setPage(1); setApplied({ q: query.trim(), pincode: pincode.trim() }); };
+  const apply = () => { setPage(1); setApplied({ q: query.trim(), pincode: pincode.trim(), minPrice, maxPrice }); };
 
   return <div className="flex flex-col gap-4 p-4 lg:p-8">
     <div><div className="text-xs text-ink-soft">Marketplace</div><h1 className="text-xl font-semibold text-forest">Agro AI Mart</h1>
       <p className="text-sm text-ink-soft">Farm inputs, tools and produce from sellers verified by the Agro AI team.</p>
-      {access?.ordering.enabled && <div className="mt-2 flex gap-3 text-sm font-semibold text-forest"><Link to="/mart/cart">Cart</Link><Link to="/mart/orders">My orders</Link><Link to="/mart/help">Help</Link></div>}</div>
+      <div className="mt-2 flex gap-3 text-sm font-semibold text-forest"><Link to="/mart/seller">Seller workspace / Apply</Link>{access?.ordering.enabled && <><Link to="/mart/cart">Cart</Link><Link to="/mart/orders">My orders</Link><Link to="/mart/help">Help</Link></>}</div>
+    </div>
     <div className="flex gap-2 overflow-x-auto">
       <button onClick={() => { setCategory(""); setPage(1); }} className={`shrink-0 rounded-full border px-4 py-2 text-sm ${category === "" ? "border-forest bg-forest text-white" : "border-line bg-white text-ink"}`}>All</button>
       {categories.map(c => <button key={c.id} onClick={() => { setCategory(c.slug); setPage(1); }}
@@ -135,6 +150,10 @@ export default function Mart() {
       <input className="rounded-lg border border-line px-3 py-2 text-sm" aria-label="Delivery PIN code" placeholder="Delivery PIN (optional)" inputMode="numeric" maxLength={6} value={pincode} onChange={e => setPincode(e.target.value.replace(/\D/g, ""))} onKeyDown={e => e.key === "Enter" && apply()} />
       <select className="rounded-lg border border-line px-3 py-2 text-sm" aria-label="Sort products" value={sort} onChange={e => { setSort(e.target.value as Sort); setPage(1); }}>
         <option value="newest">Newest</option><option value="price_asc">Price: low to high</option><option value="price_desc">Price: high to low</option><option value="name">Name</option></select>
+      <input className="rounded-lg border border-line px-3 py-2 text-sm" aria-label="Minimum price" placeholder="Min price ₹" type="number" min="0" step="0.01" value={minPrice} onChange={e => setMinPrice(e.target.value)} />
+      <input className="rounded-lg border border-line px-3 py-2 text-sm" aria-label="Maximum price" placeholder="Max price ₹" type="number" min="0" step="0.01" value={maxPrice} onChange={e => setMaxPrice(e.target.value)} />
+      <select className="rounded-lg border border-line px-3 py-2 text-sm" aria-label="Seller type" value={sellerType} onChange={e => { setSellerType(e.target.value as typeof sellerType); setPage(1); }}>
+        <option value="">All seller types</option><option value="general">General sellers</option><option value="fertilizer_only">Fertiliser-only sellers</option></select>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={inStock} onChange={e => { setInStock(e.target.checked); setPage(1); }} /> In stock only</label>
       <button onClick={apply} className="rounded-lg bg-forest px-4 py-2 text-sm font-semibold text-white">Search</button>
     </section>

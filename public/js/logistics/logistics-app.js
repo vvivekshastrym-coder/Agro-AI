@@ -126,8 +126,8 @@
       '<div class="type-grid">' +
       card(t('landing.driver_title'), t('landing.driver_points'), '/logistics/register/driver', t('landing.driver_cta'), false) +
       card(t('landing.company_title'), t('landing.company_points'), '/logistics/register/company', t('landing.company_cta'), true) + '</div>' +
-      '<p class="small muted">' + esc(t('landing.existing')) + ' <a href="/logistics/partner-login" data-nav>' + esc(t('nav.signin')) + '</a> · ' +
-      esc(t('landing.farmer')) + ' <a href="/">' + esc(t('landing.farmer_cta')) + '</a></p>' +
+      '<p class="small muted">' + esc(t('landing.existing')) + ' <a href="/logistics/partner-login" data-nav>' + esc(t('nav.signin')) + '</a></p>' +
+      '<section class="card"><h2>' + esc(t('landing.farmer_booking_title')) + '</h2><p>' + esc(t('landing.farmer_booking_body')) + '</p></section>' +
       '<section class="card"><h2>' + esc(t('landing.how_title')) + '</h2><ol class="steps-list">' + t('landing.how').map((s) => '<li>' + esc(s) + '</li>').join('') + '</ol></section>' +
       '<section class="card"><h2>' + esc(t('landing.docs_title')) + '</h2><div class="type-grid">' +
       '<div><h3>' + esc(t('landing.driver_title')) + '</h3><ul class="plain">' + t('landing.docs_driver').map((d) => '<li>' + esc(d) + '</li>').join('') + '</ul></div>' +

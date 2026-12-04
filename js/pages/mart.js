@@ -8,6 +8,7 @@
   let currentPin = localStorage.getItem('agro_mart_pincode') || '571401';
   let activeCategory = 'all';
   let martListings = [];
+  let martLoadError = '';
   let cart = JSON.parse(localStorage.getItem('agro_mart_cart') || '[]');
   let isSeller = false;
   let sellerProfile = null;
@@ -31,6 +32,7 @@
               <span>🏪</span> Agro AI Mart
             </h1>
             <p style="font-size: 13px; color: var(--text-muted); margin: 2px 0 0;">Direct from local farms · 0% middleman commission</p>
+            <a href="/mart.html" class="btn btn-outline" style="display:inline-block;margin-top:8px;padding:6px 10px;font-size:12px;">Browse the full Agro AI Mart →</a>
           </div>
           <button id="martSellerShortcutBtn" class="btn btn-outline" style="padding: 6px 12px; font-size: 12px; border-radius: 999px; border-color: #0284c7; color: #0284c7;">
             🚜 Seller Hub
@@ -120,29 +122,31 @@
       if (res.ok) {
         const data = await res.json();
         martListings = data.items || data || [];
+        martLoadError = '';
       } else {
-        martListings = getFallbackListings();
+        martListings = [];
+        martLoadError = 'The live produce catalogue could not be loaded. Please try again.';
       }
-    } catch (e) {
-      martListings = getFallbackListings();
+    } catch {
+      martListings = [];
+      martLoadError = 'The live produce catalogue could not be loaded. Check your connection and try again.';
     }
     renderListingsGrid(container);
-  }
-
-  function getFallbackListings() {
-    return [
-      { id: 'lst_1', title: 'Farm Fresh Tomatoes (A-Grade)', category: 'vegetables', price_per_unit: 28, unit: 'kg', farmer_name: 'Shankar Gowda', farm_name: 'Gowda Organic Farms', village: 'Mandya', available_qty: 120, image_url: '' },
-      { id: 'lst_2', title: 'Crisp Red Onions', category: 'vegetables', price_per_unit: 34, unit: 'kg', farmer_name: 'Basavaraj Patil', farm_name: 'Patil Agri Fields', village: 'Dharwad', available_qty: 350, image_url: '' },
-      { id: 'lst_3', title: 'Organic Spinach (Palak)', category: 'greens', price_per_unit: 15, unit: 'bunch', farmer_name: 'Kavitha R', farm_name: 'Kavitha Farmstead', village: 'Maddur', available_qty: 45, image_url: '' },
-      { id: 'lst_4', title: 'Tender Green Chillies', category: 'vegetables', price_per_unit: 45, unit: 'kg', farmer_name: 'Ramesh Nayak', farm_name: 'Green Field Acres', village: 'Tumakuru', available_qty: 60, image_url: '' },
-      { id: 'lst_5', title: 'Fresh Desi Papaya', category: 'fruits', price_per_unit: 35, unit: 'kg', farmer_name: 'Venkatesh Rao', farm_name: 'Rao Orchard', village: 'Ramanagara', available_qty: 85, image_url: '' },
-      { id: 'lst_6', title: 'Fresh Farm Potatoes', category: 'roots', price_per_unit: 26, unit: 'kg', farmer_name: 'Mahadevappa', farm_name: 'Cauvery River Farms', village: 'Srirangapatna', available_qty: 200, image_url: '' }
-    ];
   }
 
   function renderListingsGrid(container) {
     const grid = container.querySelector('#martListingsContainer');
     if (!grid) return;
+
+    if (martLoadError) {
+      grid.innerHTML = `<div class="glass-card" role="alert" style="grid-column:1/-1;padding:24px;text-align:center;">
+        <h3 style="margin:0 0 8px;font-size:15px;">Could not load live listings</h3>
+        <p style="font-size:12px;color:var(--text-muted);margin:0 0 12px;">${martLoadError}</p>
+        <button type="button" class="btn btn-outline" id="martRetryListings">Try again</button>
+      </div>`;
+      grid.querySelector('#martRetryListings')?.addEventListener('click', () => loadListings(container));
+      return;
+    }
 
     const filtered = activeCategory === 'all' 
       ? martListings 

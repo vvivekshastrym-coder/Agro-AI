@@ -1,24 +1,49 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { AppProvider } from "./lib/AppContext";
 import { AuthProvider, useAuth } from "./lib/useAuth";
 import { DesktopHeader, Sidebar, TopBar, BottomNav } from "./components/Shell";
 import { AgroLogo } from "./components/AgroLogo";
 import Login from "./pages/Login";
-import AuthCallback from "./pages/AuthCallback";
-import Onboarding from "./pages/Onboarding";
-import FarmerProfile from "./pages/FarmerProfile";
 import Home from "./pages/Home";
-import Diagnose from "./pages/Diagnose";
-import AgroGPT from "./pages/AgroGPT";
-import Weather from "./pages/Weather";
-import Market from "./pages/Market";
-import PestRadar from "./pages/PestRadar";
-import More from "./pages/More";
-import DroneServices from "./pages/DroneServices";
-import InputsCompare from "./pages/InputsCompare";
-import Mart from "./pages/Mart";
-import { MartCart, MartHelp, MartOrderDetail, MartOrderList } from "./pages/MartOrders";
+
+const AuthCallback = lazy(() => import("./pages/AuthCallback"));
+const Onboarding = lazy(() => import("./pages/Onboarding"));
+const FarmerProfile = lazy(() => import("./pages/FarmerProfile"));
+const Diagnose = lazy(() => import("./pages/Diagnose"));
+const AgroGPT = lazy(() => import("./pages/AgroGPT"));
+const Weather = lazy(() => import("./pages/Weather"));
+const Market = lazy(() => import("./pages/Market"));
+const PestRadar = lazy(() => import("./pages/PestRadar"));
+const More = lazy(() => import("./pages/More"));
+const DroneServices = lazy(() => import("./pages/DroneServices"));
+const InputsCompare = lazy(() => import("./pages/InputsCompare"));
+const Mart = lazy(() => import("./pages/Mart"));
+const MartSeller = lazy(() => import("./pages/MartSeller"));
+const MartCart = lazy(() =>
+  import("./pages/MartOrders").then((module) => ({ default: module.MartCart })),
+);
+const MartHelp = lazy(() =>
+  import("./pages/MartOrders").then((module) => ({ default: module.MartHelp })),
+);
+const MartOrderDetail = lazy(() =>
+  import("./pages/MartOrders").then((module) => ({
+    default: module.MartOrderDetail,
+  })),
+);
+const MartOrderList = lazy(() =>
+  import("./pages/MartOrders").then((module) => ({
+    default: module.MartOrderList,
+  })),
+);
+
+function RouteLoading() {
+  return (
+    <div role="status" className="min-h-32 p-6 text-center text-sm text-forest">
+      Loading...
+    </div>
+  );
+}
 
 function hasOAuthUrlParams(): boolean {
   const search = window.location.search || "";
@@ -56,10 +81,17 @@ function SplashScreen({ onDone }: { onDone: () => void }) {
       className="fixed inset-0 z-50 flex cursor-pointer flex-col items-center justify-center bg-gradient-to-br from-forest to-forest-deep px-6 text-center text-white"
     >
       <div className="mb-5 flex h-24 w-24 items-center justify-center overflow-hidden rounded-full border-2 border-white/30 bg-white shadow-lg">
-        <AgroLogo className="h-full w-full object-cover" textClassName="text-base font-bold text-forest" />
+        <AgroLogo
+          className="h-full w-full object-cover"
+          textClassName="text-base font-bold text-forest"
+        />
       </div>
-      <h1 className="font-display text-3xl font-bold tracking-tight">Agro AI</h1>
-      <p className="mt-2 text-sm text-white/85">The AI Operating System for your Farm</p>
+      <h1 className="font-display text-3xl font-bold tracking-tight">
+        Agro AI
+      </h1>
+      <p className="mt-2 text-sm text-white/85">
+        The AI Operating System for your Farm
+      </p>
       <p className="mt-6 text-xs text-white/65">Tap anywhere to continue</p>
     </div>
   );
@@ -70,42 +102,51 @@ function MainLayout() {
     <div className="min-h-screen bg-cream lg:grid lg:grid-cols-[260px_minmax(0,1fr)]">
       <Sidebar />
       <div className="min-w-0">
-        <div className="lg:hidden"><TopBar /></div>
+        <div className="lg:hidden">
+          <TopBar />
+        </div>
         <DesktopHeader />
         <main className="mx-auto w-full max-w-[720px] pb-24 lg:max-w-[1180px] lg:px-8 lg:pb-12">
-          <Routes>
-            <Route path="/" element={<Home />} />
-            <Route path="/diagnose" element={<Diagnose />} />
-            <Route path="/agro-gpt" element={<AgroGPT />} />
-            <Route path="/weather" element={<Weather />} />
-            <Route path="/market" element={<Market />} />
-            <Route path="/inputs" element={<InputsCompare />} />
-            <Route path="/mart" element={<Mart />} />
-            <Route path="/mart/cart" element={<MartCart />} />
-            <Route path="/mart/orders" element={<MartOrderList />} />
-            <Route path="/mart/orders/:id" element={<MartOrderDetail />} />
-            <Route path="/mart/help" element={<MartHelp />} />
-            <Route path="/pest-radar" element={<PestRadar />} />
-            <Route path="/more" element={<More />} />
-            <Route path="/drone-services" element={<DroneServices />} />
-            <Route path="/profile" element={<FarmerProfile />} />
-            <Route path="/login" element={<Navigate to="/" replace />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
+          <Suspense fallback={<RouteLoading />}>
+            <Routes>
+              <Route path="/" element={<Home />} />
+              <Route path="/diagnose" element={<Diagnose />} />
+              <Route path="/agro-gpt" element={<AgroGPT />} />
+              <Route path="/weather" element={<Weather />} />
+              <Route path="/market" element={<Market />} />
+              <Route path="/inputs" element={<InputsCompare />} />
+              <Route path="/mart" element={<Mart />} />
+              <Route path="/mart/seller" element={<MartSeller />} />
+              <Route path="/mart/cart" element={<MartCart />} />
+              <Route path="/mart/orders" element={<MartOrderList />} />
+              <Route path="/mart/orders/:id" element={<MartOrderDetail />} />
+              <Route path="/mart/help" element={<MartHelp />} />
+              <Route path="/pest-radar" element={<PestRadar />} />
+              <Route path="/more" element={<More />} />
+              <Route path="/drone-services" element={<DroneServices />} />
+              <Route path="/profile" element={<FarmerProfile />} />
+              <Route path="/login" element={<Navigate to="/" replace />} />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </Suspense>
         </main>
       </div>
-      <div className="fixed inset-x-0 bottom-0 z-20 lg:hidden"><BottomNav /></div>
+      <div className="fixed inset-x-0 bottom-0 z-20 lg:hidden">
+        <BottomNav />
+      </div>
     </div>
   );
 }
 
 function AuthenticatedRoutes() {
   return (
-    <Routes>
-      <Route path="/auth/callback" element={<AuthCallback />} />
-      <Route path="/onboarding" element={<Onboarding />} />
-      <Route path="/*" element={<MainLayout />} />
-    </Routes>
+    <Suspense fallback={<RouteLoading />}>
+      <Routes>
+        <Route path="/auth/callback" element={<AuthCallback />} />
+        <Route path="/onboarding" element={<Onboarding />} />
+        <Route path="/*" element={<MainLayout />} />
+      </Routes>
+    </Suspense>
   );
 }
 
@@ -113,7 +154,12 @@ function RedirectToLoginWithReturn() {
   const location = useLocation();
   useEffect(() => {
     const full = `${location.pathname}${location.search}`;
-    if (full && full !== "/" && full !== "/login" && !full.startsWith("/auth/callback")) {
+    if (
+      full &&
+      full !== "/" &&
+      full !== "/login" &&
+      !full.startsWith("/auth/callback")
+    ) {
       try {
         sessionStorage.setItem("agro_return_to", full);
       } catch {
@@ -153,12 +199,14 @@ function AppRouter() {
 
     return (
       <AppProvider>
-        <Routes>
-          <Route path="/auth/callback" element={<AuthCallback />} />
-          <Route path="/login" element={<Login />} />
-          <Route path="/" element={<Navigate to="/login" replace />} />
-          <Route path="*" element={<RedirectToLoginWithReturn />} />
-        </Routes>
+        <Suspense fallback={<RouteLoading />}>
+          <Routes>
+            <Route path="/auth/callback" element={<AuthCallback />} />
+            <Route path="/login" element={<Login />} />
+            <Route path="/" element={<Navigate to="/login" replace />} />
+            <Route path="*" element={<RedirectToLoginWithReturn />} />
+          </Routes>
+        </Suspense>
       </AppProvider>
     );
   }

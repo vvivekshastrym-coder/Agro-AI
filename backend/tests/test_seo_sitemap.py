@@ -46,7 +46,7 @@ def test_sitemap_xml_valid_and_all_18_routes_200_with_unique_seo():
 
 
 def test_structured_data_present_on_app_routes_and_articles():
-    for path in ["/diagnose", "/agrogpt", "/weather", "/mandi", "/plans", "/about", "/contact"]:
+    for path in ["/diagnose", "/agrogpt", "/weather", "/mandi", "/schemes", "/my-land", "/plans", "/about", "/contact"]:
         html_text = client.get(path).text
         assert '"@type": "Organization"' in html_text
         assert '"@type": "WebSite"' in html_text
@@ -96,8 +96,17 @@ def test_static_generated_dist_seo_files_exist():
         "dist/plans.html",
         "dist/about.html",
         "dist/contact.html",
+        "dist/my-land.html",
         "dist/guides.html",
         "dist/guides/crop-diseases.html",
     ]:
         assert (ROOT / rel).is_file(), f"Missing {rel}"
     ET.fromstring((ROOT / "sitemap.xml").read_text(encoding="utf-8"))
+
+
+def test_my_land_direct_route_renders_with_its_own_seo_page():
+    response = client.get("/my-land")
+    assert response.status_code == 200
+    assert '<link rel="canonical" href="https://www.agroai.live/my-land">' in response.text
+    assert "My Land &amp; FRUITS" in response.text
+    assert "AgroSchemesLand.switchTab('myland')" in response.text

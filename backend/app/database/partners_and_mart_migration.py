@@ -8,7 +8,7 @@ import logging
 from sqlalchemy import Engine, inspect, text
 
 logger = logging.getLogger(__name__)
-MIGRATION_NAME = "partners_and_mart_v4"
+MIGRATION_NAME = "partners_and_mart_v5"
 
 COMBINED_ALTERS = [
     """ALTER TABLE mart_categories
@@ -64,13 +64,74 @@ COMBINED_ALTERS = [
     """ALTER TABLE logistics_admin_actions
         ADD COLUMN IF NOT EXISTS target_type VARCHAR(40) DEFAULT 'application',
         ADD COLUMN IF NOT EXISTS target_id VARCHAR(80)""",
+    """ALTER TABLE users
+        ADD COLUMN IF NOT EXISTS phone_verified_at TIMESTAMPTZ,
+        ADD COLUMN IF NOT EXISTS email_verified_at TIMESTAMPTZ,
+        ADD COLUMN IF NOT EXISTS google_sub VARCHAR(128),
+        ADD COLUMN IF NOT EXISTS auth_provider VARCHAR(40)""",
+    """ALTER TABLE phone_otp_records
+        ADD COLUMN IF NOT EXISTS locked_until DOUBLE PRECISION DEFAULT 0""",
 ]
+
+
+RLS_LOCKDOWN_NAME = "backend_tables_rls_v2"
+# Backend-only tables: the website and app never query these through Supabase's REST API,
+# so the public (anon) and signed-in (authenticated) API roles get no access at all.
+# The backend connects as the table owner, which row-level security does not restrict.
+_BACKEND_ONLY_PREFIXES = (
+    "mart_", "driver_", "logistics_", "individual_driver", "company_", "transport_companies",
+    "phone_otp_records", "email_otp_records", "otp_provider_health",
+)
+
+
+def _lock_down_table(conn, table_name: str) -> None:
+    """Enable row-level security and remove API-role grants for one table (Supabase)."""
+    try:
+        with conn.begin_nested():
+            conn.exec_driver_sql(f'ALTER TABLE public."{table_name}" ENABLE ROW LEVEL SECURITY')
+            conn.exec_driver_sql(
+                "DO $$ BEGIN "
+                "IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN "
+                f"EXECUTE 'REVOKE ALL ON public.\"{table_name}\" FROM anon, authenticated'; "
+                "END IF; END $$"
+            )
+    except Exception as err:
+        logger.warning("RLS lockdown skipped for %s: %s", table_name, err)
+
+
+def _apply_rls_lockdown(engine: Engine) -> None:
+    """One-time pass: lock down backend-only tables that were created without RLS."""
+    with engine.begin() as conn:
+        if conn.execute(
+            text("SELECT 1 FROM drone_schema_migrations WHERE name = :name"), {"name": RLS_LOCKDOWN_NAME}
+        ).first():
+            return
+        rows = conn.execute(text(
+            "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "WHERE n.nspname = 'public' AND c.relkind = 'r' AND NOT c.relrowsecurity"
+        )).all()
+        for (name,) in rows:
+            if name.startswith(_BACKEND_ONLY_PREFIXES):
+                _lock_down_table(conn, name)
+        conn.execute(
+            text("INSERT INTO drone_schema_migrations (name) VALUES (:name) ON CONFLICT (name) DO NOTHING"),
+            {"name": RLS_LOCKDOWN_NAME},
+        )
+    logger.info("Applied PostgreSQL migration: %s", RLS_LOCKDOWN_NAME)
 
 
 def apply_partners_and_mart_migration(engine: Engine) -> bool:
     if not engine.dialect.name.startswith("postgres"):
         return False
+    applied = _provision(engine)
+    try:
+        _apply_rls_lockdown(engine)
+    except Exception as err:
+        logger.warning("RLS lockdown pass failed: %s", err)
+    return applied
 
+
+def _provision(engine: Engine) -> bool:
     from .connection import Base
     from . import models  # noqa: F401
 
@@ -96,6 +157,8 @@ def apply_partners_and_mart_migration(engine: Engine) -> bool:
                 with conn.begin_nested():
                     table.create(bind=conn, checkfirst=False)
                 existing.add(table.name)
+                # Never leave a new table readable through Supabase's public REST API.
+                _lock_down_table(conn, table.name)
             except Exception as tbl_err:
                 logger.warning("Table create skipped for %s: %s", table.name, tbl_err)
 

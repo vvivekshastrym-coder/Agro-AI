@@ -6,7 +6,7 @@
   var API = '/api/mart/v1';
   var app = document.getElementById('app');
   var live = document.getElementById('live');
-  var state = { q: '', category: '', sort: 'newest', inStock: false, pincode: '', page: 1, cats: [], access: null, compliance: null };
+  var state = { q: '', category: '', sort: 'newest', inStock: false, pincode: '', minPrice: '', maxPrice: '', sellerType: '', page: 1, cats: [], access: null, compliance: null };
 
   function esc(v) {
     return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
@@ -48,10 +48,14 @@
       '<h1>Agro AI Mart</h1>' +
       '<p class="muted">Farm inputs, tools and produce from sellers verified by the Agro AI team. ' +
       'Prices and stock are set by each seller and checked by our team before listing.</p>' +
+      '<p><a class="btn btn-outline" href="#seller">Sell on Agro AI Mart</a></p>' +
       '<div class="mart-cats" id="cats" role="toolbar" aria-label="Categories"></div>' +
       '<form class="mart-tools" id="tools" role="search">' +
       '<input type="search" id="q" placeholder="Search products or brands" aria-label="Search products" maxlength="80" />' +
       '<input id="pin" inputmode="numeric" maxlength="6" placeholder="Delivery PIN (optional)" aria-label="Delivery PIN code" />' +
+      '<input id="minPrice" type="number" min="0" step="0.01" placeholder="Min price ₹" aria-label="Minimum price" />' +
+      '<input id="maxPrice" type="number" min="0" step="0.01" placeholder="Max price ₹" aria-label="Maximum price" />' +
+      '<select id="sellerType" aria-label="Seller type"><option value="">All seller types</option><option value="general">General sellers</option><option value="fertilizer_only">Fertiliser-only sellers</option></select>' +
       '<select id="sort" aria-label="Sort"><option value="newest">Newest</option><option value="price_asc">Price: low to high</option>' +
       '<option value="price_desc">Price: high to low</option><option value="name">Name</option></select>' +
       '<label class="check"><input type="checkbox" id="instock" /> In stock</label>' +
@@ -61,11 +65,24 @@
       e.preventDefault();
       state.q = document.getElementById('q').value.trim();
       state.pincode = document.getElementById('pin').value.trim();
+      state.minPrice = document.getElementById('minPrice').value;
+      state.maxPrice = document.getElementById('maxPrice').value;
+      state.sellerType = document.getElementById('sellerType').value;
       state.sort = document.getElementById('sort').value;
       state.inStock = document.getElementById('instock').checked;
       state.page = 1;
       loadProducts();
     });
+    var searchTimer;
+    ['q', 'pin', 'minPrice', 'maxPrice'].forEach(function (id) {
+      document.getElementById(id).addEventListener('input', function () {
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(function () { document.getElementById('tools').requestSubmit(); }, 350);
+      });
+    });
+    document.getElementById('sellerType').addEventListener('change', function () { document.getElementById('tools').requestSubmit(); });
+    document.getElementById('sort').addEventListener('change', function () { document.getElementById('tools').requestSubmit(); });
+    document.getElementById('instock').addEventListener('change', function () { document.getElementById('tools').requestSubmit(); });
   }
 
   function renderCats() {
@@ -90,6 +107,9 @@
     if (state.category) qs.set('category', state.category);
     if (state.inStock) qs.set('in_stock', 'true');
     if (state.pincode) qs.set('pincode', state.pincode);
+    if (state.minPrice !== '') qs.set('min_price_paise', String(Math.round(Number(state.minPrice) * 100)));
+    if (state.maxPrice !== '') qs.set('max_price_paise', String(Math.round(Number(state.maxPrice) * 100)));
+    if (state.sellerType) qs.set('seller_type', state.sellerType);
     get('/products?' + qs.toString()).then(function (d) {
       res.setAttribute('aria-busy', 'false');
       if (!d.items.length) {
@@ -165,6 +185,7 @@
   }
 
   function route() {
+    if (window.MartSeller && window.MartSeller.route()) return;
     var m = location.hash.match(/^#p\/([A-Za-z0-9\-]{1,64})$/);
     if (m) { renderDetail(m[1]); return; }
     if (window.MartCheckout && window.MartCheckout.route(app)) return;

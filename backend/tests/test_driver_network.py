@@ -36,6 +36,19 @@ def H(sub, **kw):
     return {"Authorization": f"Bearer {token(sub, **kw)}"}
 
 
+def simulate_verified_driver_phone(h):
+    """Simulate a successful provider OTP in backend-only flow tests (no SMS is sent)."""
+    claims = jwt.decode(h["Authorization"].split()[1], deps.GUEST_SESSION_SECRET, algorithms=["HS256"],
+                        audience="authenticated", issuer="agro-ai-local")
+    db = SessionLocal()
+    try:
+        profile = db.query(DriverProfile).filter(DriverProfile.user_id == claims["sub"]).one()
+        profile.phone_verified = True
+        db.commit()
+    finally:
+        db.close()
+
+
 def make_admin(role):
     uid = f"adm-{role.value}-{uuid.uuid4().hex[:6]}"
     client.get("/api/auth/me", headers=H(uid))  # provisions the users row
@@ -240,6 +253,7 @@ def test_expiry_job_requires_cron_secret(monkeypatch):
 # ─── end-to-end ─────────────────────────────────────────────────────────────
 def build_complete_application(h):
     assert client.post("/api/drivers/me/start", headers=h).status_code == 201
+    simulate_verified_driver_phone(h)  # provider success fixture; live delivery is tested manually
     r = client.patch("/api/drivers/me/profile", headers=h, json={
         "full_name": "Ravi Kumar", "date_of_birth": "1990-05-04", "address_line": "12, Main Road",
         "village_or_area": "Hosahalli", "district": "Mandya", "state": "Karnataka", "pincode": "571401",
@@ -417,10 +431,21 @@ def test_duplicates_block_submit_and_flag_for_admin():
 def test_submit_rate_limit_and_underage():
     h = H(f"farmer_{uuid.uuid4().hex[:8]}", phone="9876500031")
     client.post("/api/drivers/me/start", headers=h)
+    simulate_verified_driver_phone(h)
     r = client.patch("/api/drivers/me/profile", headers=h, json={"date_of_birth": (TODAY.replace(year=TODAY.year - 16)).isoformat()})
     assert r.status_code == 422 and r.json()["detail"]["error"]["code"] == "UNDERAGE"
     codes = [client.post("/api/drivers/me/submit", headers=h).status_code for _ in range(6)]
     assert codes[:5] == [422] * 5 and codes[5] == 429
+
+
+def test_driver_submission_requires_verified_mobile():
+    h = H(f"farmer_{uuid.uuid4().hex[:8]}", email=f"driver-{uuid.uuid4().hex[:8]}@example.com")
+    assert client.post("/api/drivers/me/start", headers=h).status_code == 201
+    profile = client.get("/api/drivers/me", headers=h).json()["profile"]
+    assert profile["phone_verified"] is False
+    response = client.post("/api/drivers/me/submit", headers=h)
+    assert response.status_code == 403
+    assert response.json()["detail"]["error"]["code"] == "PHONE_VERIFICATION_REQUIRED"
 
 
 def test_waitlist_and_booking_switch():

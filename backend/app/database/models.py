@@ -58,6 +58,10 @@ class User(Base):
     account_status = Column(String(32), default='active')  # pending_age_verification | pending_parental_consent | active | suspended
     consent_version = Column(String(20), nullable=True)
     consent_timestamp = Column(DateTime(timezone=True), nullable=True)
+    phone_verified_at = Column(DateTime(timezone=True), nullable=True)
+    email_verified_at = Column(DateTime(timezone=True), nullable=True)
+    google_sub = Column(String(128), nullable=True, index=True)
+    auth_provider = Column(String(40), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 
@@ -2552,6 +2556,38 @@ class PhoneOtpRecord(Base):
     send_count = Column(Integer, default=1, nullable=False)
     window_start = Column(Float, nullable=False)
     attempts = Column(Integer, default=0, nullable=False)
+    locked_until = Column(Float, default=0.0, nullable=True)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class EmailOtpRecord(Base):
+    """Database-backed 6-digit Email OTP persistence across serverless and distributed instances."""
+    __tablename__ = 'email_otp_records'
+
+    email = Column(String(255), primary_key=True)
+    otp_hash = Column(String(128), nullable=False)
+    expires_at = Column(Float, nullable=False, index=True)
+    last_sent_at = Column(Float, nullable=False)
+    send_count = Column(Integer, default=1, nullable=False)
+    window_start = Column(Float, nullable=False)
+    attempts = Column(Integer, default=0, nullable=False)
+    locked_until = Column(Float, default=0.0, nullable=True)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class OtpProviderHealth(Base):
+    """Real server-recorded SMS and Email OTP delivery telemetry and auto-expiring degraded state."""
+    __tablename__ = 'otp_provider_health'
+
+    channel = Column(String(20), primary_key=True)  # 'sms' | 'email'
+    total_sends = Column(Integer, default=0, nullable=False)
+    total_successes = Column(Integer, default=0, nullable=False)
+    total_failures = Column(Integer, default=0, nullable=False)
+    consecutive_failures = Column(Integer, default=0, nullable=False)
+    degraded_until = Column(Float, default=0.0, nullable=False)
+    last_error_code = Column(String(64), nullable=True)
+    last_success_at = Column(DateTime(timezone=True), nullable=True)
+    last_failure_at = Column(DateTime(timezone=True), nullable=True)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
 

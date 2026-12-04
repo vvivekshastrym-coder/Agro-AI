@@ -1,20 +1,65 @@
+import datetime as _dt_mod
+import hashlib
+import hmac
 import logging
 import os
+import re as _re
+import secrets
 import time
+import urllib.parse
 import uuid
-import jwt
-from fastapi import APIRouter, Depends, HTTPException, status, Request
-from sqlalchemy.orm import Session
-from pydantic import BaseModel, Field
-from typing import Optional, Dict, List, Any
+from typing import Any, Dict, List, Optional
 
+import httpx
+import jwt
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from pydantic import BaseModel, Field
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+
+from ..auth.deps import GUEST_SESSION_SECRET, get_current_user, get_optional_current_user
 from ..database.connection import get_db
-from ..database.models import User, UserRole, PhoneOtpRecord
-from ..auth.deps import get_current_user, get_optional_current_user, GUEST_SESSION_SECRET
+from ..database.models import (
+    EmailOtpRecord,
+    PhoneOtpRecord,
+    PrivacyAuditLog,
+    User,
+    UserRole,
+)
+from ..services.email_otp_service import (
+    EMAIL_FAILURE_USER_MSG,
+    mask_email,
+    normalize_email,
+    send_email_otp,
+    verify_via_supabase_auth_email,
+)
+from ..services.otp_health import is_channel_degraded, record_otp_delivery
+from ..services.sms_service import (
+    SMS_FALLBACK_USER_MSG,
+    mask_indian_phone,
+    normalize_indian_phone,
+    send_sms_otp,
+    verify_via_supabase_auth_phone,
+)
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+OTP_EXPIRY_SECONDS = 600       # 10 minutes
+OTP_COOLDOWN_SECONDS = 60      # 60-second server-enforced resend cooldown
+MAX_OTP_ATTEMPTS = 5           # max 5 verification attempts per code
+OTP_LOCKOUT_SECONDS = 900      # 15-minute temporary lockout after repeated failures
+
+ALLOWED_REDIRECT_ORIGINS = {
+    "https://agroai.live",
+    "https://www.agroai.live",
+    "http://localhost:5173",
+    "http://localhost:8000",
+    "http://127.0.0.1:5173",
+    "http://127.0.0.1:8000",
+}
+ALLOWED_CUSTOM_SCHEMES = {"com.agroai.kisan"}
 
 _RETIRED = {
     "error": {
@@ -25,11 +70,85 @@ _RETIRED = {
 }
 
 
+def validate_redirect_url(raw_url: Optional[str], default: str = "/") -> str:
+    """Strict allow-list against open-redirect attacks on OAuth / post-login callbacks."""
+    candidate = (raw_url or "").strip()
+    if not candidate:
+        return default
+    # Allow clean single-slash relative paths (reject protocol-relative // or backslash /\)
+    if candidate.startswith("/"):
+        if candidate.startswith("//") or candidate.startswith("/\\") or "\n" in candidate or "\r" in candidate:
+            return default
+        return candidate
+    try:
+        parsed = urllib.parse.urlsplit(candidate)
+    except Exception:
+        return default
+    if parsed.scheme in ALLOWED_CUSTOM_SCHEMES:
+        return candidate
+    origin = f"{parsed.scheme}://{parsed.netloc}".lower()
+    if origin in ALLOWED_REDIRECT_ORIGINS:
+        return candidate
+    return default
+
+
+def _is_guest_account(u: User) -> bool:
+    uid = u.id or ""
+    return (
+        uid == "farmer_guest"
+        or uid.startswith("guest_")
+        or getattr(u, "auth_provider", None) == "guest"
+        or (not u.email and not u.phone and not u.is_verified and (u.full_name or "") == "Guest Farmer")
+    )
+
+
+def _clean_user_email(email: Optional[str]) -> Optional[str]:
+    if not email:
+        return None
+    low = email.strip().lower()
+    if low.endswith("@farmer.agroai.in"):
+        return None
+    return email
+
+
 def _user_payload(u: User) -> dict:
+    is_guest = _is_guest_account(u)
+    real_email = _clean_user_email(u.email)
+    phone_ver_dt = getattr(u, "phone_verified_at", None)
+    email_ver_dt = getattr(u, "email_verified_at", None)
+    google_linked = bool(getattr(u, "google_sub", None))
+
+    # Backwards-compatible truth for legacy phone accounts verified before 0021 migration
+    phone_verified = bool(
+        not is_guest
+        and u.phone
+        and (
+            phone_ver_dt is not None
+            or (u.is_verified and getattr(u, "auth_provider", None) in ("phone_otp", None) and (u.id or "").startswith("farmer_"))
+        )
+    )
+    email_verified = bool(not is_guest and real_email and (email_ver_dt is not None or google_linked))
+
+    provider = getattr(u, "auth_provider", None)
+    if is_guest:
+        sign_in_method = "Guest Farmer"
+    elif provider == "google" or (google_linked and not provider):
+        sign_in_method = "Google"
+    elif provider == "email_otp":
+        sign_in_method = "Email OTP"
+    elif provider == "phone_otp" or phone_verified:
+        sign_in_method = "Mobile OTP"
+    elif email_verified:
+        sign_in_method = "Email OTP"
+    else:
+        sign_in_method = "Signed in"
+
     return {
         "farmer_id": u.id,
-        "email": u.email,
+        "email": real_email,
+        "email_masked": mask_email(real_email) if real_email else None,
         "phone": u.phone,
+        "phone_masked": mask_indian_phone(u.phone) if u.phone else None,
         "full_name": u.full_name,
         "preferred_language": u.preferred_language,
         "role": u.role.value if u.role else None,
@@ -38,6 +157,13 @@ def _user_payload(u: User) -> dict:
         "account_status": getattr(u, "account_status", "active"),
         "country_code": getattr(u, "country_code", "IN"),
         "consent_version": getattr(u, "consent_version", None),
+        "is_guest": is_guest,
+        "sign_in_method": sign_in_method,
+        "phone_verified": phone_verified,
+        "phone_verified_at": phone_ver_dt.isoformat() if phone_ver_dt else None,
+        "email_verified": email_verified,
+        "email_verified_at": email_ver_dt.isoformat() if email_ver_dt else None,
+        "google_linked": google_linked,
     }
 
 
@@ -48,8 +174,29 @@ class ProfileUpdate(BaseModel):
 
 @router.get("/me")
 async def me(user: User = Depends(get_current_user)):
-    """Returns the verified identity behind the bearer token."""
+    """Returns the verified identity and Account Security state behind the bearer token."""
     return _user_payload(user)
+
+
+@router.get("/otp-config")
+async def otp_public_config(db: Session = Depends(get_db)):
+    """Public non-sensitive OTP health & UX configuration (never exposes provider names or counts)."""
+    site_key = (os.getenv("TURNSTILE_SITE_KEY") or os.getenv("VITE_TURNSTILE_SITE_KEY") or "").strip() or None
+    return {
+        "sms_degraded": is_channel_degraded(db, "sms"),
+        "email_degraded": is_channel_degraded(db, "email"),
+        "cooldown_seconds": OTP_COOLDOWN_SECONDS,
+        "otp_length": 6,
+        "expiry_minutes": OTP_EXPIRY_SECONDS // 60,
+        "max_attempts": MAX_OTP_ATTEMPTS,
+        "support_email": "agroai2050@gmail.com",
+        "turnstile_site_key": site_key,
+    }
+
+
+@router.get("/validate-redirect")
+async def check_redirect(next: Optional[str] = Query(None)):
+    return {"safe_redirect": validate_redirect_url(next, "/")}
 
 
 @router.patch("/me")
@@ -69,27 +216,28 @@ async def update_me(body: ProfileUpdate, user: User = Depends(get_current_user),
 
 _GUEST_IP_RATE: Dict[str, List[float]] = {}
 
+
 @router.post("/guest-session")
 async def create_guest_session(request: Request, db: Session = Depends(get_db)):
     """Issues an isolated, short-lived identity for this guest session with rate limiting."""
     client_ip = (request.client.host if request.client else "unknown")
     now_ts = time.time()
-    # Rate limit: max 30 guest session allocations per client IP per 10 minutes
     timestamps = [t for t in _GUEST_IP_RATE.get(client_ip, []) if now_ts - t < 600]
     if len(timestamps) >= 30:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail={"error": {"code": "GUEST_SESSION_RATE_LIMITED", "message": "Too many guest sessions requested. Please wait before creating more."}}
+            detail={"error": {"code": "GUEST_SESSION_RATE_LIMITED", "message": "Too many guest sessions requested. Please wait before creating more."}},
         )
     timestamps.append(now_ts)
     _GUEST_IP_RATE[client_ip] = timestamps
 
-    guest_id = str(uuid.uuid4())
+    guest_id = f"guest_{uuid.uuid4()}"
     user = User(
         id=guest_id,
         full_name="Guest Farmer",
         role=UserRole.farmer,
         is_verified=False,
+        auth_provider="guest",
     )
     db.add(user)
     db.commit()
@@ -104,52 +252,62 @@ async def create_guest_session(request: Request, db: Session = Depends(get_db)):
             "name": "Guest Farmer",
             "full_name": "Guest Farmer",
             "is_guest": True,
-        }
+        },
     }
     guest_token = jwt.encode(payload, GUEST_SESSION_SECRET, algorithm="HS256")
     return {
         "access_token": guest_token,
         "token_type": "bearer",
-        "user": _user_payload(user)
+        "user": _user_payload(user),
     }
 
-
-import hmac
-import hashlib
-import secrets
-import re as _re
-from ..services.sms_service import send_sms_otp, normalize_indian_phone
 
 def generate_otp() -> str:
     """Generate a cryptographically secure 6-digit OTP."""
     return str(secrets.randbelow(900000) + 100000)
 
-def _hash_otp(phone: str, code: str) -> str:
-    """Computes a cryptographically secure HMAC-SHA256 hash of phone + OTP."""
-    secret = GUEST_SESSION_SECRET.encode()
-    return hmac.new(secret, f"{phone}:{code}".encode(), hashlib.sha256).hexdigest()
 
-# In-memory secure OTP store: phone -> {
-#     "otp_hash": str,
-#     "expires_at": float,    # 5 minutes validity
-#     "last_sent_at": float,  # for 60s cooldown
-#     "send_count": int,      # max 3 sends per 10m window
-#     "window_start": float,
-#     "attempts": int         # max 3 verification attempts
-# }
+def _hash_otp(identifier: str, code: str) -> str:
+    """Computes a cryptographically secure HMAC-SHA256 hash of identifier + OTP."""
+    secret = GUEST_SESSION_SECRET.encode()
+    return hmac.new(secret, f"{identifier}:{code}".encode(), hashlib.sha256).hexdigest()
+
+
+# In-memory secure OTP stores (paired with DB tables phone_otp_records & email_otp_records)
 _OTP_STORE: Dict[str, Dict[str, Any]] = {}
+_EMAIL_OTP_STORE: Dict[str, Dict[str, Any]] = {}
 
 
 class PhoneOtpSendRequest(BaseModel):
-    phone: str = Field(..., min_length=10, max_length=15)
+    phone: str = Field(..., min_length=5, max_length=24)
     role: Optional[str] = "farmer"
+    intent: Optional[str] = "signin"  # signin | link
+    captcha_token: Optional[str] = None
 
 
 class PhoneOtpVerifyRequest(BaseModel):
-    phone: str = Field(..., min_length=10, max_length=15)
-    otp: Optional[str] = Field(None, min_length=4, max_length=6)
-    token: Optional[str] = Field(None, min_length=4, max_length=6)
+    phone: str = Field(..., min_length=5, max_length=24)
+    otp: Optional[str] = Field(None, min_length=4, max_length=8)
+    token: Optional[str] = Field(None, min_length=4, max_length=8)
     role: Optional[str] = "farmer"
+    intent: Optional[str] = "signin"  # signin | link
+    redirect_to: Optional[str] = None
+
+
+class EmailOtpSendRequest(BaseModel):
+    email: str = Field(..., min_length=5, max_length=254)
+    role: Optional[str] = "farmer"
+    intent: Optional[str] = "signin"  # signin | link
+    captcha_token: Optional[str] = None
+
+
+class EmailOtpVerifyRequest(BaseModel):
+    email: str = Field(..., min_length=5, max_length=254)
+    otp: Optional[str] = Field(None, min_length=4, max_length=8)
+    token: Optional[str] = Field(None, min_length=4, max_length=8)
+    role: Optional[str] = "farmer"
+    intent: Optional[str] = "signin"  # signin | link
+    redirect_to: Optional[str] = None
 
 
 class GoogleSessionExchangeRequest(BaseModel):
@@ -165,7 +323,7 @@ class GoogleSessionExchangeRequest(BaseModel):
 
 
 _OTP_IP_SENDS: Dict[str, List[float]] = {}
-OTP_IP_MAX_SENDS_PER_HOUR = int(os.getenv("OTP_IP_MAX_SENDS_PER_HOUR", "10"))
+OTP_IP_MAX_SENDS_PER_HOUR = int(os.getenv("OTP_IP_MAX_SENDS_PER_HOUR", "15"))
 
 
 def _client_ip(request: Request) -> str:
@@ -183,10 +341,82 @@ _OTP_RATE_LIMITED = HTTPException(
 )
 
 
-def _enforce_otp_ip_limit(request: Request, db: Optional[Session] = None) -> None:
-    """Per-IP cap on OTP sends so one client cannot cycle many numbers (SMS pumping / cost abuse).
-    The in-process list is a fast first check; the shared DB counter (api_rate_limits) holds the
-    limit across serverless instances. Both return the same generic message (no enumeration)."""
+def _audit_lockout(db: Session, *, channel: str, masked_target: str, reason: str, ip: str, actor_id: Optional[str] = None) -> None:
+    """Persist structured security audit log for OTP lockouts (zero plaintext PII or codes)."""
+    logger.warning("OTP lockout triggered: channel=%s target=%s reason=%s", channel, masked_target, reason)
+    try:
+        db.add(
+            PrivacyAuditLog(
+                id=str(uuid.uuid4()),
+                actor_user_id=actor_id or "anonymous",
+                target_user_id=actor_id or masked_target,
+                event_type="OTP_LOCKOUT",
+                details={
+                    "channel": channel,
+                    "masked_identifier": masked_target,
+                    "reason": reason,
+                    "ip_prefix": (ip.rsplit(".", 1)[0] + ".0") if "." in ip else "redacted",
+                },
+            )
+        )
+        db.commit()
+    except Exception:
+        try:
+            db.rollback()
+        except Exception:
+            pass
+
+
+async def _verify_optional_turnstile(captcha_token: Optional[str], ip: str, required: bool) -> None:
+    secret = (os.getenv("TURNSTILE_SECRET_KEY") or "").strip()
+    if not secret or not required:
+        return
+    if not captcha_token:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"error": {"code": "CAPTCHA_REQUIRED", "message": "Please complete the security check and try again."}},
+        )
+    try:
+        async with httpx.AsyncClient(timeout=6.0) as client:
+            resp = await client.post(
+                "https://challenges.cloudflare.com/turnstile/v0/siteverify",
+                data={"secret": secret, "response": captcha_token, "remoteip": ip},
+            )
+        if not resp.json().get("success"):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail={"error": {"code": "CAPTCHA_FAILED", "message": "Security verification failed. Please try again."}},
+            )
+    except HTTPException:
+        raise
+    except Exception:
+        logger.warning("Turnstile verification endpoint unreachable; falling back to rate limits.")
+
+
+def _is_play_reviewer_match(channel: str, identifier: str, submitted_code: Optional[str] = None) -> bool:
+    """Controlled reviewer account check for Google Play review (never a global bypass)."""
+    if (os.getenv("PLAY_REVIEWER_ENABLED") or "").strip().lower() not in ("1", "true", "yes"):
+        return False
+    expected_code = (os.getenv("PLAY_REVIEWER_OTP_CODE") or "").strip()
+    if len(expected_code) != 6 or not expected_code.isdigit():
+        return False
+    if channel == "sms":
+        rev_phone = normalize_indian_phone(os.getenv("PLAY_REVIEWER_PHONE") or "")
+        if not rev_phone or identifier != rev_phone:
+            return False
+    elif channel == "email":
+        rev_email = normalize_email(os.getenv("PLAY_REVIEWER_EMAIL") or "")
+        if not rev_email or identifier != rev_email:
+            return False
+    else:
+        return False
+    if submitted_code is None:
+        return True
+    return hmac.compare_digest(_hash_otp(identifier, expected_code), _hash_otp(identifier, submitted_code))
+
+
+def _enforce_otp_ip_limit(request: Request, db: Optional[Session] = None, endpoint: str = "/api/auth/otp") -> None:
+    """Per-IP cap on OTP sends across in-process and shared DB counters."""
     ip = _client_ip(request)
     now_ts = time.time()
     recent = [t for t in _OTP_IP_SENDS.get(ip, []) if now_ts - t < 3600]
@@ -199,35 +429,80 @@ def _enforce_otp_ip_limit(request: Request, db: Optional[Session] = None) -> Non
         return
     from ..services.security_rate_limiter import check_rate_limit
     try:
-        check_rate_limit(db, bucket_key=f"otp_send_ip:{ip}", limit=OTP_IP_MAX_SENDS_PER_HOUR,
-                         window_seconds=3600, ip_address=ip, endpoint="/api/auth/phone-otp/send")
+        check_rate_limit(
+            db,
+            bucket_key=f"otp_send_ip:{ip}",
+            limit=OTP_IP_MAX_SENDS_PER_HOUR,
+            window_seconds=3600,
+            ip_address=ip,
+            endpoint=endpoint,
+        )
     except HTTPException as exc:
         if exc.status_code in (status.HTTP_429_TOO_MANY_REQUESTS, status.HTTP_403_FORBIDDEN):
             raise _OTP_RATE_LIMITED
         raise
-    except Exception as exc:  # shared store unavailable: keep the per-process and per-phone limits
-        logger.warning("Shared OTP IP rate limiter unavailable: %s", exc)
+    except Exception as exc:
+        logger.warning("Shared OTP IP rate limiter unavailable: %s", type(exc).__name__)
         try:
             db.rollback()
         except Exception:
             pass
 
 
+def _mint_session_token(user: User, is_new_user: bool = False) -> str:
+    real_email = _clean_user_email(user.email)
+    payload = {
+        "sub": user.id,
+        "aud": "authenticated",
+        "iss": "agro-ai-local",
+        "exp": int(time.time()) + 86400 * 30,
+        "phone": user.phone,
+        "email": real_email,
+        "is_new_user": is_new_user,
+        "user_metadata": {
+            "name": user.full_name,
+            "full_name": user.full_name,
+            "avatar_url": user.avatar_url or "",
+        },
+    }
+    return jwt.encode(payload, GUEST_SESSION_SECRET, algorithm="HS256")
+
+
+def _require_authenticated_link_target(current_user: Optional[User]) -> User:
+    if not isinstance(current_user, User) or _is_guest_account(current_user):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={"error": {"code": "REAUTH_REQUIRED", "message": "Please sign in to your account before linking another verification method."}},
+        )
+    return current_user
+
+
 @router.post("/phone-otp/send")
-async def send_phone_otp(body: PhoneOtpSendRequest, request: Request, db: Session = Depends(get_db)):
+async def send_phone_otp(
+    body: PhoneOtpSendRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: Optional[User] = Depends(get_optional_current_user),
+):
     """
-    Generates a cryptographically secure 6-digit OTP and dispatches it via real SMS.
-    Enforces cooldown and window limits across distributed instances.
+    Generates a cryptographically secure 6-digit OTP and dispatches it via SMS.
+    Enforces strict Indian normalization, 60s server cooldown, 3-per-10m window, lockout, and health tracking.
     """
-    _enforce_otp_ip_limit(request, db)
+    if body.intent == "link":
+        _require_authenticated_link_target(current_user)
+
     digits = normalize_indian_phone(body.phone)
     if len(digits) != 10:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail={"error": {"code": "INVALID_PHONE", "message": "Enter a valid 10-digit Indian mobile number."}}
+            detail={"error": {"code": "INVALID_PHONE", "message": "Enter a valid 10-digit Indian mobile number starting with 6–9."}},
         )
 
+    _enforce_otp_ip_limit(request, db, "/api/auth/phone-otp/send")
+    ip = _client_ip(request)
+    masked = f"+91 ******{digits[-4:]}"
     now = time.time()
+
     import sys
     is_testing = "pytest" in sys.modules or os.getenv("ENVIRONMENT") == "test"
     db_rec = None
@@ -235,144 +510,224 @@ async def send_phone_otp(body: PhoneOtpSendRequest, request: Request, db: Sessio
         try:
             db_rec = db.query(PhoneOtpRecord).filter(PhoneOtpRecord.phone == digits).first()
         except Exception:
-            pass
+            try:
+                db.rollback()
+            except Exception:
+                pass
     mem_rec = _OTP_STORE.get(digits)
+
+    locked_until = (
+        (getattr(db_rec, "locked_until", 0) or 0)
+        if db_rec is not None
+        else ((mem_rec.get("locked_until", 0) if mem_rec else 0) or 0)
+    )
+    if locked_until > now:
+        wait_s = max(1, int(locked_until - now))
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail={
+                "error": {
+                    "code": "ACCOUNT_TEMPORARILY_LOCKED",
+                    "message": "Too many verification attempts. Please wait before requesting a new code.",
+                    "retry_after_seconds": wait_s,
+                }
+            },
+        )
 
     last_sent = db_rec.last_sent_at if db_rec else (mem_rec.get("last_sent_at", 0) if mem_rec else 0)
     window_start = db_rec.window_start if db_rec else (mem_rec.get("window_start", now) if mem_rec else now)
     send_count = db_rec.send_count if db_rec else (mem_rec.get("send_count", 0) if mem_rec else 0)
 
-    # 1. Cooldown enforcement: must wait 60s between OTP requests
-    if last_sent and (now - last_sent < 60):
-        remaining = int(60 - (now - last_sent))
+    # 1. Server-enforced 60-second cooldown
+    if last_sent and (now - last_sent < OTP_COOLDOWN_SECONDS):
+        remaining = max(1, int(OTP_COOLDOWN_SECONDS - (now - last_sent)))
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail={"error": {"code": "RATE_LIMITED", "message": f"Please wait {remaining} seconds before requesting a new OTP."}}
+            detail={
+                "error": {
+                    "code": "RATE_LIMITED",
+                    "message": f"Please wait {remaining} seconds before requesting a new OTP.",
+                    "retry_after_seconds": remaining,
+                }
+            },
         )
 
     # 2. Window rate limit: max 3 requests per 10-minute window
     if (now - window_start) < 600:
         if send_count >= 3:
+            _audit_lockout(db, channel="sms", masked_target=masked, reason="MAX_RESEND_EXCEEDED", ip=ip)
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail={"error": {"code": "MAX_RESEND_EXCEEDED", "message": "Too many OTP requests. Please wait 10 minutes before requesting again."}}
+                detail={
+                    "error": {
+                        "code": "MAX_RESEND_EXCEEDED",
+                        "message": "Too many OTP requests. Please wait 10 minutes before requesting again.",
+                        "retry_after_seconds": max(1, int(600 - (now - window_start))),
+                    }
+                },
             )
     else:
         window_start = now
         send_count = 0
 
-    # 3. Generate unpredictable 6-digit OTP
-    code = generate_otp()
+    await _verify_optional_turnstile(body.captcha_token, ip, required=(send_count >= 2))
 
-    # 4. Dispatch real SMS via configured provider (Twilio, MSG91, 2Factor, Fast2SMS)
+    # 3. Controlled Play Store reviewer account (only when explicitly enabled in env)
+    if _is_play_reviewer_match("sms", digits):
+        rev_code = (os.getenv("PLAY_REVIEWER_OTP_CODE") or "").strip()
+        rev_hash = _hash_otp(digits, rev_code)
+        _OTP_STORE[digits] = {
+            "otp_hash": rev_hash,
+            "expires_at": now + OTP_EXPIRY_SECONDS,
+            "last_sent_at": now,
+            "window_start": window_start,
+            "send_count": send_count + 1,
+            "attempts": 0,
+            "locked_until": 0.0,
+        }
+        return {
+            "status": "sent",
+            "sent": True,
+            "sms_sent": True,
+            "delivery": "sms",
+            "cooldown_seconds": OTP_COOLDOWN_SECONDS,
+            "phone_masked": masked,
+            "message": f"If {masked} can receive SMS, a 6-digit verification code has been sent.",
+        }
+
+    # 4. Generate unpredictable 6-digit OTP and dispatch SMS
+    code = generate_otp()
     sms_res = await send_sms_otp(digits, code)
 
     if not sms_res.get("success"):
         err_code = sms_res.get("code") or "SMS_DISPATCH_FAILED"
-        err_msg = sms_res.get("message") or "SMS verification is temporarily unavailable for this number. Please try again later or continue as Guest Farmer."
-        if err_code in ("INVALID_PHONE", "INVALID_MOBILE_NUMBER"):
+        is_client_err = err_code in ("INVALID_PHONE", "INVALID_MOBILE_NUMBER")
+        degraded = is_channel_degraded(db, "sms") if is_client_err else record_otp_delivery(db, "sms", success=False, error_code=err_code)
+
+        if is_client_err:
             status_code = status.HTTP_400_BAD_REQUEST
+            err_msg = "Enter a valid 10-digit Indian mobile number, or verify with your email instead."
         elif err_code in ("SMS_PROVIDER_NOT_CONFIGURED", "SMS_SERVICE_UNAVAILABLE"):
             status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+            err_msg = SMS_FALLBACK_USER_MSG
         else:
             status_code = status.HTTP_502_BAD_GATEWAY
+            err_msg = SMS_FALLBACK_USER_MSG
 
+        is_farmer = (body.role or "farmer").strip().lower() == "farmer" and body.intent != "link"
+        # Provider-specific codes stay in server records; clients get provider-neutral codes.
+        client_code = "SMS_" + err_code[len("TWILIO_"):] if err_code.startswith("TWILIO_") else err_code
         raise HTTPException(
             status_code=status_code,
             detail={
                 "error": {
-                    "code": err_code,
+                    "code": client_code,
                     "message": err_msg,
-                    "provider": sms_res.get("provider"),
-                    "guest_fallback_available": True
+                    "suggest_email_otp": True,
+                    "sms_degraded": degraded,
+                    "guest_fallback_available": is_farmer,
                 }
-            }
+            },
         )
 
-    # 5. Persist hashed OTP to database (and memory mirror)
-    new_hash = _hash_otp(digits, code)
+    record_otp_delivery(db, "sms", success=True)
+    delegated = bool(sms_res.get("delegated_verify"))
+    new_hash = "SUPABASE_DELEGATED" if delegated else _hash_otp(digits, code)
     new_send_count = send_count + 1
 
     _OTP_STORE[digits] = {
         "otp_hash": new_hash,
-        "expires_at": now + 300,
+        "expires_at": now + OTP_EXPIRY_SECONDS,
         "last_sent_at": now,
         "window_start": window_start,
         "send_count": new_send_count,
         "attempts": 0,
+        "locked_until": 0.0,
+        "delegated_verify": delegated,
     }
 
     try:
+        PhoneOtpRecord.__table__.create(bind=db.get_bind(), checkfirst=True)
         if not db_rec:
             db_rec = PhoneOtpRecord(
                 phone=digits,
                 otp_hash=new_hash,
-                expires_at=now + 300,
+                expires_at=now + OTP_EXPIRY_SECONDS,
                 last_sent_at=now,
                 window_start=window_start,
                 send_count=new_send_count,
-                attempts=0
+                attempts=0,
+                locked_until=0.0,
             )
             db.add(db_rec)
         else:
             db_rec.otp_hash = new_hash
-            db_rec.expires_at = now + 300
+            db_rec.expires_at = now + OTP_EXPIRY_SECONDS
             db_rec.last_sent_at = now
             db_rec.window_start = window_start
             db_rec.send_count = new_send_count
             db_rec.attempts = 0
+            db_rec.locked_until = 0.0
         db.commit()
-    except Exception as dbe:
+    except Exception:
         try:
             db.rollback()
         except Exception:
             pass
 
-    masked = f"+91 ******{digits[-4:]}"
+    # Uniform response (no account enumeration)
     return {
         "status": "sent",
         "sent": True,
         "sms_sent": True,
         "delivery": "sms",
-        "provider": sms_res.get("provider"),
+        "cooldown_seconds": OTP_COOLDOWN_SECONDS,
         "phone_masked": masked,
-        "message": f"OTP sent successfully to {masked}"
+        "message": f"If {masked} can receive SMS, a 6-digit verification code has been sent.",
     }
 
 
 @router.post("/phone-otp/verify")
-async def verify_phone_otp(body: PhoneOtpVerifyRequest, db: Session = Depends(get_db)):
+async def verify_phone_otp(
+    body: PhoneOtpVerifyRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: Optional[User] = Depends(get_optional_current_user),
+):
     """
-    Verifies the 6-digit OTP against the secure server hash.
-    Enforces 5-minute expiry, single-use invalidation, and maximum 3 failed attempts.
+    Verifies a 6-digit Mobile OTP (10-min expiry, max 5 attempts, temporary lockout, single-use).
+    When `intent == "link"`, attaches the verified mobile number to the authenticated user without creating duplicates.
     """
+    link_user = _require_authenticated_link_target(current_user) if body.intent == "link" else None
+
     digits = normalize_indian_phone(body.phone)
     code_clean = (body.otp or body.token or "").strip()
 
     if len(digits) != 10:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail={"error": {"code": "INVALID_PHONE", "message": "Invalid mobile number."}}
+            detail={"error": {"code": "INVALID_PHONE", "message": "Enter a valid 10-digit Indian mobile number."}},
         )
 
     if not code_clean or len(code_clean) != 6 or not code_clean.isdigit():
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail={"error": {"code": "INVALID_CODE_FORMAT", "message": "Please enter a valid 6-digit verification code."}}
+            detail={"error": {"code": "INVALID_CODE_FORMAT", "message": "Please enter a valid 6-digit verification code."}},
         )
+
+    now = time.time()
+    ip = _client_ip(request)
+    masked = f"+91 ******{digits[-4:]}"
 
     db_rec = None
     try:
         db_rec = db.query(PhoneOtpRecord).filter(PhoneOtpRecord.phone == digits).first()
     except Exception:
-        pass
+        try:
+            db.rollback()
+        except Exception:
+            pass
     mem_rec = _OTP_STORE.get(digits)
-
-    if not db_rec and not mem_rec:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail={"error": {"code": "NO_OTP_FOUND", "message": "No active verification code found. Please request a new OTP."}}
-        )
 
     import sys
     is_testing = "pytest" in sys.modules or os.getenv("ENVIRONMENT") == "test"
@@ -380,13 +735,32 @@ async def verify_phone_otp(body: PhoneOtpVerifyRequest, db: Session = Depends(ge
         expected_hash = mem_rec.get("otp_hash", "")
         expires_at = mem_rec.get("expires_at", 0)
         attempts = mem_rec.get("attempts", 0)
+        locked_until = mem_rec.get("locked_until", 0) or 0
     else:
         expected_hash = db_rec.otp_hash if db_rec else (mem_rec.get("otp_hash", "") if mem_rec else "")
         expires_at = db_rec.expires_at if db_rec else (mem_rec.get("expires_at", 0) if mem_rec else 0)
         attempts = db_rec.attempts if db_rec else (mem_rec.get("attempts", 0) if mem_rec else 0)
+        locked_until = (getattr(db_rec, "locked_until", 0) or 0) if db_rec else ((mem_rec.get("locked_until", 0) if mem_rec else 0) or 0)
 
-    # Check 5-minute expiration
-    if time.time() > expires_at:
+    if locked_until > now:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail={
+                "error": {
+                    "code": "ACCOUNT_TEMPORARILY_LOCKED",
+                    "message": "Too many failed attempts. Please wait before trying again.",
+                    "retry_after_seconds": max(1, int(locked_until - now)),
+                }
+            },
+        )
+
+    if (not db_rec and not mem_rec) or expected_hash == "LOCKED":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"error": {"code": "NO_OTP_FOUND", "message": "No active verification code found. Please request a new OTP."}},
+        )
+
+    if now > expires_at:
         if db_rec:
             try:
                 db.delete(db_rec)
@@ -396,10 +770,9 @@ async def verify_phone_otp(body: PhoneOtpVerifyRequest, db: Session = Depends(ge
         _OTP_STORE.pop(digits, None)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail={"error": {"code": "EXPIRED_OTP", "message": "This verification code has expired. Please request a new code."}}
+            detail={"error": {"code": "EXPIRED_OTP", "message": "This verification code has expired. Please request a new code."}},
         )
 
-    # Increment verification attempt counter
     attempts += 1
     if db_rec:
         try:
@@ -410,29 +783,64 @@ async def verify_phone_otp(body: PhoneOtpVerifyRequest, db: Session = Depends(ge
     if mem_rec:
         mem_rec["attempts"] = attempts
 
-    if attempts > 3:
+    if attempts > MAX_OTP_ATTEMPTS:
+        lock_ts = now + OTP_LOCKOUT_SECONDS
         if db_rec:
             try:
-                db.delete(db_rec)
+                db_rec.otp_hash = "LOCKED"
+                db_rec.expires_at = 0
+                db_rec.locked_until = lock_ts
                 db.commit()
             except Exception:
                 db.rollback()
-        _OTP_STORE.pop(digits, None)
+        _OTP_STORE[digits] = {
+            **(mem_rec or {}),
+            "otp_hash": "LOCKED",
+            "expires_at": 0,
+            "locked_until": lock_ts,
+        }
+        _audit_lockout(db, channel="sms", masked_target=masked, reason="TOO_MANY_VERIFY_ATTEMPTS", ip=ip, actor_id=link_user.id if link_user else None)
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail={"error": {"code": "TOO_MANY_ATTEMPTS", "message": "Too many failed attempts. This OTP has been cancelled for security. Please request a new code."}}
+            detail={"error": {"code": "TOO_MANY_ATTEMPTS", "message": "Too many failed attempts. Verification is temporarily locked. Please try again later."}},
         )
 
-    # Constant-time comparison of HMAC-SHA256 hashes
-    submitted_hash = _hash_otp(digits, code_clean)
-    if not hmac.compare_digest(expected_hash, submitted_hash):
-        remaining = max(0, 3 - attempts)
+    if expected_hash == "SUPABASE_DELEGATED":
+        supa_ver = await verify_via_supabase_auth_phone(digits, code_clean)
+        code_ok = bool(supa_ver.get("success"))
+    else:
+        submitted_hash = _hash_otp(digits, code_clean)
+        code_ok = hmac.compare_digest(expected_hash, submitted_hash)
+
+    if not code_ok:
+        remaining = max(0, MAX_OTP_ATTEMPTS - attempts)
+        if remaining == 0:
+            lock_ts = now + OTP_LOCKOUT_SECONDS
+            if db_rec:
+                try:
+                    db_rec.otp_hash = "LOCKED"
+                    db_rec.expires_at = 0
+                    db_rec.locked_until = lock_ts
+                    db.commit()
+                except Exception:
+                    db.rollback()
+            _OTP_STORE[digits] = {
+                **(mem_rec or {}),
+                "otp_hash": "LOCKED",
+                "expires_at": 0,
+                "locked_until": lock_ts,
+            }
+            _audit_lockout(db, channel="sms", masked_target=masked, reason="MAX_VERIFY_ATTEMPTS_REACHED", ip=ip, actor_id=link_user.id if link_user else None)
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail={"error": {"code": "TOO_MANY_ATTEMPTS", "message": "Too many failed attempts. Verification is temporarily locked. Please try again later."}},
+            )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail={"error": {"code": "INVALID_OTP", "message": f"Incorrect verification code. {remaining} attempt(s) remaining."}}
+            detail={"error": {"code": "INVALID_OTP", "message": f"Incorrect verification code. {remaining} attempt(s) remaining."}},
         )
 
-    # Single-use: immediately delete from database and memory store upon successful verification
+    # Single-use: burn OTP immediately upon success
     if db_rec:
         try:
             db.delete(db_rec)
@@ -441,7 +849,51 @@ async def verify_phone_otp(body: PhoneOtpVerifyRequest, db: Session = Depends(ge
             db.rollback()
     _OTP_STORE.pop(digits, None)
 
-    user = db.query(User).filter(User.phone == digits, User.id != "farmer_guest").first()
+    now_utc = _dt_mod.datetime.now(_dt_mod.timezone.utc)
+
+    # Identity Linking Mode: attach verified mobile to existing authenticated user
+    if link_user is not None:
+        conflict = (
+            db.query(User)
+            .filter(User.phone.in_([digits, f"+91{digits}"]), User.id != link_user.id)
+            .first()
+        )
+        if conflict is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={"error": {"code": "IDENTITY_ALREADY_IN_USE", "message": "This mobile number is already linked to another account."}},
+            )
+        link_user.phone = digits
+        link_user.phone_verified_at = now_utc
+        link_user.is_verified = True
+        db.add(
+            PrivacyAuditLog(
+                id=str(uuid.uuid4()),
+                actor_user_id=link_user.id,
+                target_user_id=link_user.id,
+                event_type="IDENTITY_LINKED",
+                details={"linked_channel": "phone_otp", "masked_phone": masked},
+            )
+        )
+        db.commit()
+        db.refresh(link_user)
+        signed_token = _mint_session_token(link_user, is_new_user=False)
+        return {
+            "status": "linked",
+            "linked": True,
+            "access_token": signed_token,
+            "token_type": "bearer",
+            "is_new_user": False,
+            "safe_redirect": validate_redirect_url(body.redirect_to, "/"),
+            "user": _user_payload(link_user),
+        }
+
+    # Standard Sign-In / Sign-Up Mode
+    user = (
+        db.query(User)
+        .filter(User.phone.in_([digits, f"+91{digits}"]), User.id != "farmer_guest")
+        .first()
+    )
     is_new_user = False
     if not user:
         user = db.query(User).filter(User.id == f"farmer_{digits}").first()
@@ -450,11 +902,13 @@ async def verify_phone_otp(body: PhoneOtpVerifyRequest, db: Session = Depends(ge
         user = User(
             id=f"farmer_{digits}",
             phone=digits,
-            email=f"{digits}@farmer.agroai.in",
+            email=None,
             full_name=f"Farmer ({digits[-4:]})",
             role=UserRole.farmer,
             is_active=True,
             is_verified=True,
+            phone_verified_at=now_utc,
+            auth_provider="phone_otp",
         )
         db.add(user)
         try:
@@ -467,27 +921,467 @@ async def verify_phone_otp(body: PhoneOtpVerifyRequest, db: Session = Depends(ge
         user.phone = digits
         user.is_active = True
         user.is_verified = True
+        user.phone_verified_at = now_utc
+        if not getattr(user, "auth_provider", None):
+            user.auth_provider = "phone_otp"
         db.commit()
+        db.refresh(user)
 
-    payload = {
-        "sub": user.id,
-        "aud": "authenticated",
-        "iss": "agro-ai-local",
-        "exp": int(time.time()) + 86400 * 30,
-        "phone": digits,
-        "email": user.email,
-        "is_new_user": is_new_user,
-        "user_metadata": {
-            "name": user.full_name,
-            "full_name": user.full_name,
-        }
-    }
-    signed_token = jwt.encode(payload, GUEST_SESSION_SECRET, algorithm="HS256")
+    signed_token = _mint_session_token(user, is_new_user=is_new_user)
     return {
         "status": "verified",
         "access_token": signed_token,
         "token_type": "bearer",
         "is_new_user": is_new_user,
+        "safe_redirect": validate_redirect_url(body.redirect_to, "/"),
+        "user": _user_payload(user),
+    }
+
+
+@router.post("/email-otp/send")
+async def send_email_otp_endpoint(
+    body: EmailOtpSendRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: Optional[User] = Depends(get_optional_current_user),
+):
+    """
+    Sends a 6-digit Email OTP code (10-min expiry, 60s server cooldown, uniform response against enumeration).
+    Works identically inside the website and Capacitor Android WebView (code entry, no magic link required).
+    """
+    if body.intent == "link":
+        _require_authenticated_link_target(current_user)
+
+    clean_email = normalize_email(body.email)
+    if not clean_email:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"error": {"code": "INVALID_EMAIL", "message": "Enter a valid email address."}},
+        )
+
+    _enforce_otp_ip_limit(request, db, "/api/auth/email-otp/send")
+    ip = _client_ip(request)
+    masked = mask_email(clean_email)
+    now = time.time()
+
+    import sys
+    is_testing = "pytest" in sys.modules or os.getenv("ENVIRONMENT") == "test"
+    db_rec = None
+    if not (is_testing and clean_email not in _EMAIL_OTP_STORE):
+        try:
+            EmailOtpRecord.__table__.create(bind=db.get_bind(), checkfirst=True)
+            db_rec = db.query(EmailOtpRecord).filter(EmailOtpRecord.email == clean_email).first()
+        except Exception:
+            try:
+                db.rollback()
+            except Exception:
+                pass
+    mem_rec = _EMAIL_OTP_STORE.get(clean_email)
+
+    locked_until = (
+        (getattr(db_rec, "locked_until", 0) or 0)
+        if db_rec is not None
+        else ((mem_rec.get("locked_until", 0) if mem_rec else 0) or 0)
+    )
+    if locked_until > now:
+        wait_s = max(1, int(locked_until - now))
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail={
+                "error": {
+                    "code": "ACCOUNT_TEMPORARILY_LOCKED",
+                    "message": "Too many verification attempts. Please wait before requesting a new code.",
+                    "retry_after_seconds": wait_s,
+                }
+            },
+        )
+
+    last_sent = db_rec.last_sent_at if db_rec else (mem_rec.get("last_sent_at", 0) if mem_rec else 0)
+    window_start = db_rec.window_start if db_rec else (mem_rec.get("window_start", now) if mem_rec else now)
+    send_count = db_rec.send_count if db_rec else (mem_rec.get("send_count", 0) if mem_rec else 0)
+
+    if last_sent and (now - last_sent < OTP_COOLDOWN_SECONDS):
+        remaining = max(1, int(OTP_COOLDOWN_SECONDS - (now - last_sent)))
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail={
+                "error": {
+                    "code": "RATE_LIMITED",
+                    "message": f"Please wait {remaining} seconds before requesting a new code.",
+                    "retry_after_seconds": remaining,
+                }
+            },
+        )
+
+    if (now - window_start) < 600:
+        if send_count >= 4:
+            _audit_lockout(db, channel="email", masked_target=masked, reason="MAX_RESEND_EXCEEDED", ip=ip)
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail={
+                    "error": {
+                        "code": "MAX_RESEND_EXCEEDED",
+                        "message": "Too many email code requests. Please wait 10 minutes before trying again.",
+                        "retry_after_seconds": max(1, int(600 - (now - window_start))),
+                    }
+                },
+            )
+    else:
+        window_start = now
+        send_count = 0
+
+    await _verify_optional_turnstile(body.captcha_token, ip, required=(send_count >= 2))
+
+    if _is_play_reviewer_match("email", clean_email):
+        rev_code = (os.getenv("PLAY_REVIEWER_OTP_CODE") or "").strip()
+        rev_hash = _hash_otp(clean_email, rev_code)
+        _EMAIL_OTP_STORE[clean_email] = {
+            "otp_hash": rev_hash,
+            "expires_at": now + OTP_EXPIRY_SECONDS,
+            "last_sent_at": now,
+            "window_start": window_start,
+            "send_count": send_count + 1,
+            "attempts": 0,
+            "locked_until": 0.0,
+        }
+        return {
+            "status": "sent",
+            "sent": True,
+            "delivery": "email",
+            "cooldown_seconds": OTP_COOLDOWN_SECONDS,
+            "email_masked": masked,
+            "message": f"If {masked} is valid, we sent a 6-digit verification code.",
+        }
+
+    code = generate_otp()
+    email_res = await send_email_otp(clean_email, code)
+
+    if not email_res.get("success"):
+        err_code = email_res.get("code") or "EMAIL_DISPATCH_FAILED"
+        if err_code != "INVALID_EMAIL":
+            # Keep the provider's reason (e.g. over_email_send_rate_limit) for the admin health view.
+            record_otp_delivery(db, "email", success=False,
+                                error_code=(email_res.get("provider_code") or err_code)[:50])
+        if err_code == "INVALID_EMAIL":
+            status_code = status.HTTP_400_BAD_REQUEST
+        elif err_code == "EMAIL_RATE_LIMITED":
+            status_code = status.HTTP_429_TOO_MANY_REQUESTS
+        else:
+            status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+        raise HTTPException(
+            status_code=status_code,
+            detail={
+                "error": {
+                    "code": err_code,
+                    "message": email_res.get("message") or EMAIL_FAILURE_USER_MSG,
+                    "support_email": "agroai2050@gmail.com",
+                }
+            },
+        )
+
+    record_otp_delivery(db, "email", success=True)
+    delegated = bool(email_res.get("delegated_verify"))
+    new_hash = "SUPABASE_DELEGATED" if delegated else _hash_otp(clean_email, code)
+    new_send_count = send_count + 1
+
+    _EMAIL_OTP_STORE[clean_email] = {
+        "otp_hash": new_hash,
+        "expires_at": now + OTP_EXPIRY_SECONDS,
+        "last_sent_at": now,
+        "window_start": window_start,
+        "send_count": new_send_count,
+        "attempts": 0,
+        "locked_until": 0.0,
+        "delegated_verify": delegated,
+    }
+
+    try:
+        EmailOtpRecord.__table__.create(bind=db.get_bind(), checkfirst=True)
+        if not db_rec:
+            db_rec = EmailOtpRecord(
+                email=clean_email,
+                otp_hash=new_hash,
+                expires_at=now + OTP_EXPIRY_SECONDS,
+                last_sent_at=now,
+                window_start=window_start,
+                send_count=new_send_count,
+                attempts=0,
+                locked_until=0.0,
+            )
+            db.add(db_rec)
+        else:
+            db_rec.otp_hash = new_hash
+            db_rec.expires_at = now + OTP_EXPIRY_SECONDS
+            db_rec.last_sent_at = now
+            db_rec.window_start = window_start
+            db_rec.send_count = new_send_count
+            db_rec.attempts = 0
+            db_rec.locked_until = 0.0
+        db.commit()
+    except Exception:
+        try:
+            db.rollback()
+        except Exception:
+            pass
+
+    # Identical response whether or not email is already registered (no enumeration)
+    return {
+        "status": "sent",
+        "sent": True,
+        "delivery": "email",
+        "cooldown_seconds": OTP_COOLDOWN_SECONDS,
+        "email_masked": masked,
+        "message": f"If {masked} is valid, we sent a 6-digit verification code.",
+    }
+
+
+@router.post("/email-otp/verify")
+async def verify_email_otp_endpoint(
+    body: EmailOtpVerifyRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: Optional[User] = Depends(get_optional_current_user),
+):
+    """
+    Verifies a 6-digit Email OTP code (10-min expiry, max 5 attempts, lockout + audit log, single-use).
+    Supports authenticated identity linking (`intent == "link"`) with zero duplicate accounts.
+    """
+    link_user = _require_authenticated_link_target(current_user) if body.intent == "link" else None
+
+    clean_email = normalize_email(body.email)
+    code_clean = (body.otp or body.token or "").strip()
+
+    if not clean_email:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"error": {"code": "INVALID_EMAIL", "message": "Enter a valid email address."}},
+        )
+
+    if not code_clean or len(code_clean) != 6 or not code_clean.isdigit():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"error": {"code": "INVALID_CODE_FORMAT", "message": "Please enter a valid 6-digit verification code."}},
+        )
+
+    now = time.time()
+    ip = _client_ip(request)
+    masked = mask_email(clean_email)
+
+    db_rec = None
+    try:
+        EmailOtpRecord.__table__.create(bind=db.get_bind(), checkfirst=True)
+        db_rec = db.query(EmailOtpRecord).filter(EmailOtpRecord.email == clean_email).first()
+    except Exception:
+        try:
+            db.rollback()
+        except Exception:
+            pass
+    mem_rec = _EMAIL_OTP_STORE.get(clean_email)
+
+    import sys
+    is_testing = "pytest" in sys.modules or os.getenv("ENVIRONMENT") == "test"
+    if is_testing and mem_rec is not None:
+        expected_hash = mem_rec.get("otp_hash", "")
+        expires_at = mem_rec.get("expires_at", 0)
+        attempts = mem_rec.get("attempts", 0)
+        locked_until = mem_rec.get("locked_until", 0) or 0
+    else:
+        expected_hash = db_rec.otp_hash if db_rec else (mem_rec.get("otp_hash", "") if mem_rec else "")
+        expires_at = db_rec.expires_at if db_rec else (mem_rec.get("expires_at", 0) if mem_rec else 0)
+        attempts = db_rec.attempts if db_rec else (mem_rec.get("attempts", 0) if mem_rec else 0)
+        locked_until = (getattr(db_rec, "locked_until", 0) or 0) if db_rec else ((mem_rec.get("locked_until", 0) if mem_rec else 0) or 0)
+
+    if locked_until > now:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail={
+                "error": {
+                    "code": "ACCOUNT_TEMPORARILY_LOCKED",
+                    "message": "Too many failed attempts. Please wait before trying again.",
+                    "retry_after_seconds": max(1, int(locked_until - now)),
+                }
+            },
+        )
+
+    if (not db_rec and not mem_rec) or expected_hash == "LOCKED":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"error": {"code": "NO_OTP_FOUND", "message": "No active verification code found. Please request a new code."}},
+        )
+
+    if now > expires_at:
+        if db_rec:
+            try:
+                db.delete(db_rec)
+                db.commit()
+            except Exception:
+                db.rollback()
+        _EMAIL_OTP_STORE.pop(clean_email, None)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"error": {"code": "EXPIRED_OTP", "message": "This verification code has expired. Please request a new code."}},
+        )
+
+    attempts += 1
+    if db_rec:
+        try:
+            db_rec.attempts = attempts
+            db.commit()
+        except Exception:
+            db.rollback()
+    if mem_rec:
+        mem_rec["attempts"] = attempts
+
+    if attempts > MAX_OTP_ATTEMPTS:
+        lock_ts = now + OTP_LOCKOUT_SECONDS
+        if db_rec:
+            try:
+                db_rec.otp_hash = "LOCKED"
+                db_rec.expires_at = 0
+                db_rec.locked_until = lock_ts
+                db.commit()
+            except Exception:
+                db.rollback()
+        _EMAIL_OTP_STORE[clean_email] = {
+            **(mem_rec or {}),
+            "otp_hash": "LOCKED",
+            "expires_at": 0,
+            "locked_until": lock_ts,
+        }
+        _audit_lockout(db, channel="email", masked_target=masked, reason="TOO_MANY_VERIFY_ATTEMPTS", ip=ip, actor_id=link_user.id if link_user else None)
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail={"error": {"code": "TOO_MANY_ATTEMPTS", "message": "Too many failed attempts. Verification is temporarily locked. Please try again later."}},
+        )
+
+    if expected_hash == "SUPABASE_DELEGATED":
+        supa_ver = await verify_via_supabase_auth_email(clean_email, code_clean)
+        code_ok = bool(supa_ver.get("success"))
+    else:
+        submitted_hash = _hash_otp(clean_email, code_clean)
+        code_ok = hmac.compare_digest(expected_hash, submitted_hash)
+
+    if not code_ok:
+        remaining = max(0, MAX_OTP_ATTEMPTS - attempts)
+        if remaining == 0:
+            lock_ts = now + OTP_LOCKOUT_SECONDS
+            if db_rec:
+                try:
+                    db_rec.otp_hash = "LOCKED"
+                    db_rec.expires_at = 0
+                    db_rec.locked_until = lock_ts
+                    db.commit()
+                except Exception:
+                    db.rollback()
+            _EMAIL_OTP_STORE[clean_email] = {
+                **(mem_rec or {}),
+                "otp_hash": "LOCKED",
+                "expires_at": 0,
+                "locked_until": lock_ts,
+            }
+            _audit_lockout(db, channel="email", masked_target=masked, reason="MAX_VERIFY_ATTEMPTS_REACHED", ip=ip, actor_id=link_user.id if link_user else None)
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail={"error": {"code": "TOO_MANY_ATTEMPTS", "message": "Too many failed attempts. Verification is temporarily locked. Please try again later."}},
+            )
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={"error": {"code": "INVALID_OTP", "message": f"Incorrect verification code. {remaining} attempt(s) remaining."}},
+        )
+
+    # Single-use: burn OTP immediately upon success
+    if db_rec:
+        try:
+            db.delete(db_rec)
+            db.commit()
+        except Exception:
+            db.rollback()
+    _EMAIL_OTP_STORE.pop(clean_email, None)
+
+    now_utc = _dt_mod.datetime.now(_dt_mod.timezone.utc)
+
+    # Identity Linking Mode: attach verified email to existing authenticated user
+    if link_user is not None:
+        conflict = (
+            db.query(User)
+            .filter(func.lower(User.email) == clean_email, User.id != link_user.id)
+            .first()
+        )
+        if conflict is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={"error": {"code": "IDENTITY_ALREADY_IN_USE", "message": "This email address is already linked to another account."}},
+            )
+        link_user.email = clean_email
+        link_user.email_verified_at = now_utc
+        link_user.is_verified = True
+        db.add(
+            PrivacyAuditLog(
+                id=str(uuid.uuid4()),
+                actor_user_id=link_user.id,
+                target_user_id=link_user.id,
+                event_type="IDENTITY_LINKED",
+                details={"linked_channel": "email_otp", "masked_email": masked},
+            )
+        )
+        db.commit()
+        db.refresh(link_user)
+        signed_token = _mint_session_token(link_user, is_new_user=False)
+        return {
+            "status": "linked",
+            "linked": True,
+            "access_token": signed_token,
+            "token_type": "bearer",
+            "is_new_user": False,
+            "safe_redirect": validate_redirect_url(body.redirect_to, "/"),
+            "user": _user_payload(link_user),
+        }
+
+    # Standard Sign-In / Sign-Up Mode
+    user = (
+        db.query(User)
+        .filter(func.lower(User.email) == clean_email, User.id != "farmer_guest")
+        .first()
+    )
+    is_new_user = False
+    if not user:
+        is_new_user = True
+        local_label = clean_email.split("@", 1)[0][:24] or "Farmer"
+        user = User(
+            id=str(uuid.uuid4()),
+            email=clean_email,
+            phone=None,
+            full_name=f"Farmer ({local_label})",
+            role=UserRole.farmer,
+            is_active=True,
+            is_verified=True,
+            email_verified_at=now_utc,
+            auth_provider="email_otp",
+        )
+        db.add(user)
+        try:
+            db.commit()
+            db.refresh(user)
+        except Exception:
+            db.rollback()
+            user = db.query(User).filter(func.lower(User.email) == clean_email).first()
+    else:
+        user.email = clean_email
+        user.is_active = True
+        user.is_verified = True
+        user.email_verified_at = now_utc
+        if not getattr(user, "auth_provider", None):
+            user.auth_provider = "email_otp"
+        db.commit()
+        db.refresh(user)
+
+    signed_token = _mint_session_token(user, is_new_user=is_new_user)
+    return {
+        "status": "verified",
+        "access_token": signed_token,
+        "token_type": "bearer",
+        "is_new_user": is_new_user,
+        "safe_redirect": validate_redirect_url(body.redirect_to, "/"),
         "user": _user_payload(user),
     }
 
@@ -583,6 +1477,10 @@ async def delete_my_account(
     # 4. Anonymize PII and disable user record (immediately invalidates bearer token on subsequent calls)
     user.email = None
     user.phone = None
+    user.phone_verified_at = None
+    user.email_verified_at = None
+    user.google_sub = None
+    user.auth_provider = None
     user.full_name = "Deleted User"
     user.avatar_url = None
     user.password_hash = None

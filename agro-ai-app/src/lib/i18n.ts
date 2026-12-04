@@ -20,6 +20,11 @@ export interface Translations {
   emailPlaceholder: string;
   sendLinkBtn: string;
   checkEmailMsg: string;
+  emailCodePrompt: string;
+  sendCodeBtn: string;
+  verifyCodeBtn: string;
+  changeEmail: string;
+  smsFallback: string;
 
   // OTP Screen
   otpTitle: string;
@@ -118,7 +123,12 @@ export const I18N: Record<LanguageCode, Translations> = {
     emailLabel: "ಇಮೇಲ್ ವಿಳಾಸ",
     emailPlaceholder: "you@example.com",
     sendLinkBtn: "ಲಾಗಿನ್ ಲಿಂಕ್ ಕಳುಹಿಸಿ",
-    checkEmailMsg: "ನಿಮ್ಮ ಇಮೇಲ್ ಪರೀಕ್ಷಿಸಿ. ಲಾಗಿನ್ ಲಿಂಕ್ ಕಳುಹಿಸಲಾಗಿದೆ.",
+    checkEmailMsg: "ನಿಮ್ಮ ಇಮೇಲ್‌ಗೆ 6 ಅಂಕಿಯ ಕೋಡ್ ಕಳುಹಿಸಲಾಗಿದೆ.",
+    emailCodePrompt: "ನಿಮ್ಮ ಇಮೇಲ್‌ಗೆ ಕಳುಹಿಸಿದ 6 ಅಂಕಿಯ ಕೋಡ್ ನಮೂದಿಸಿ.",
+    sendCodeBtn: "OTP ಕಳುಹಿಸಿ",
+    verifyCodeBtn: "ಕೋಡ್ ಪರಿಶೀಲಿಸಿ",
+    changeEmail: "ಇಮೇಲ್ ಬದಲಾಯಿಸಿ",
+    smsFallback: "ಈಗ SMS ಕಳುಹಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಇಮೇಲ್ ಮೂಲಕ ಪರಿಶೀಲಿಸಿ.",
 
     otpTitle: "OTP ಪರಿಶೀಲಿಸಿ",
     otpSubtitle: "ನಿಮ್ಮ ಮೊಬೈಲ್ ಸಂಖ್ಯೆಗೆ 6-ಅಂಕಿಯ OTP ಕೋಡ್ ಕಳುಹಿಸಲಾಗಿದೆ.",
@@ -213,7 +223,12 @@ export const I18N: Record<LanguageCode, Translations> = {
     emailLabel: "Email address",
     emailPlaceholder: "you@example.com",
     sendLinkBtn: "Send sign-in link",
-    checkEmailMsg: "Check your email for a sign-in link.",
+    checkEmailMsg: "Check your email for a 6-digit sign-in code.",
+    emailCodePrompt: "Enter the 6-digit code sent to your email.",
+    sendCodeBtn: "Send OTP",
+    verifyCodeBtn: "Verify code",
+    changeEmail: "Change email",
+    smsFallback: "We couldn't send an SMS right now. Please verify with your email instead.",
 
     otpTitle: "Verify OTP",
     otpSubtitle: "Enter the 6-digit OTP code sent to your mobile number.",
@@ -308,7 +323,12 @@ export const I18N: Record<LanguageCode, Translations> = {
     emailLabel: "ईमेल पता",
     emailPlaceholder: "you@example.com",
     sendLinkBtn: "साइन-इन लिंक भेजें",
-    checkEmailMsg: "साइन-इन लिंक के लिए अपना ईमेल चेक करें।",
+    checkEmailMsg: "6-अंकों के साइन-इन कोड के लिए अपना ईमेल चेक करें।",
+    emailCodePrompt: "अपने ईमेल पर भेजा गया 6-अंकों का कोड दर्ज करें।",
+    sendCodeBtn: "OTP भेजें",
+    verifyCodeBtn: "कोड सत्यापित करें",
+    changeEmail: "ईमेल बदलें",
+    smsFallback: "अभी SMS नहीं भेज सके। कृपया ईमेल से सत्यापित करें।",
 
     otpTitle: "OTP सत्यापित करें",
     otpSubtitle: "आपके मोबाइल नंबर पर भेजा गया 6-अंकों का OTP कोड दर्ज करें।",
@@ -405,6 +425,11 @@ export const I18N: Record<LanguageCode, Translations> = {
     get emailPlaceholder() { return I18N.en.emailPlaceholder; },
     get sendLinkBtn() { return I18N.en.sendLinkBtn; },
     get checkEmailMsg() { return I18N.en.checkEmailMsg; },
+    get emailCodePrompt() { return I18N.en.emailCodePrompt; },
+    get sendCodeBtn() { return I18N.en.sendCodeBtn; },
+    get verifyCodeBtn() { return I18N.en.verifyCodeBtn; },
+    get changeEmail() { return I18N.en.changeEmail; },
+    get smsFallback() { return I18N.en.smsFallback; },
 
     get otpTitle() { return I18N.en.otpTitle; },
     get otpSubtitle() { return I18N.en.otpSubtitle; },
@@ -501,6 +526,11 @@ export const I18N: Record<LanguageCode, Translations> = {
     get emailPlaceholder() { return I18N.en.emailPlaceholder; },
     get sendLinkBtn() { return I18N.en.sendLinkBtn; },
     get checkEmailMsg() { return I18N.en.checkEmailMsg; },
+    get emailCodePrompt() { return I18N.en.emailCodePrompt; },
+    get sendCodeBtn() { return I18N.en.sendCodeBtn; },
+    get verifyCodeBtn() { return I18N.en.verifyCodeBtn; },
+    get changeEmail() { return I18N.en.changeEmail; },
+    get smsFallback() { return I18N.en.smsFallback; },
 
     get otpTitle() { return I18N.en.otpTitle; },
     get otpSubtitle() { return I18N.en.otpSubtitle; },

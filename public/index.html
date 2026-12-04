@@ -143,7 +143,7 @@
 <script>
   // Immediate cache purging for new release & auto-reload when updated
   (function(){
-    var CURRENT_BUILD = 'agroai-b20261112-v17';
+    var CURRENT_BUILD = 'agroai-b20261202-v19';
     if(localStorage.getItem('agroai_build_version') !== CURRENT_BUILD){
       localStorage.setItem('agroai_build_version', CURRENT_BUILD);
       localStorage.removeItem('agroai_custom_logo');
@@ -162,18 +162,17 @@
 </script>
 
 <!-- Fonts (self-hosted locally; zero external Google Fonts requests) -->
+<link rel="preload" href="/fonts/font-3.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/font-10.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/css/fonts.css">
 
-<!-- Google Identity Services -->
-<script src="https://accounts.google.com/gsi/client" async defer></script>
 <!-- Supabase Client -->
-<script src="/js/vendor/supabase.js"></script>
-<script src="/js/engine/supabase.js"></script>
-<!-- Firebase Module -->
-<script type="module" src="/js/engine/firebase.js"></script>
-<script src="/js/engine/feature-access.js"></script>
-<script src="/js/engine/privacy-consent.js"></script>
-<script src="/js/engine/schemes-land.js"></script>
+<script defer src="/js/vendor/supabase.js"></script>
+<script defer src="/js/engine/supabase.js"></script>
+<script defer src="/js/engine/singleflight.js"></script>
+<!-- Firebase is imported only when a phone verification flow needs its fallback. -->
+<script defer src="/js/engine/feature-access.js"></script>
+<script defer src="/js/engine/schemes-land.js"></script>
 <script>
   // Universal API Router: seamless connectivity for Mobile App (Capacitor), Firebase Hosting, and Web
   (function () {
@@ -594,6 +593,14 @@
   .drv-links a{ color:var(--forest); font-weight:600; text-decoration:underline; text-underline-offset:2px; padding:4px 2px; }
   .drv-links a:focus-visible{ outline:3px solid var(--forest); outline-offset:2px; border-radius:4px; }
   @media (max-width:380px){ .role-opt{ padding:10px 6px; font-size:12.5px; } }
+  .otp-method-tabs{ display:grid; grid-template-columns:1fr 1fr; gap:6px; background:#F5EFE0; border:1px solid var(--line); border-radius:14px; padding:4px; margin-bottom:14px; }
+  .otp-method-tab{ border:0; border-radius:10px; padding:10px 8px; font:inherit; font-size:12.5px; font-weight:700; color:var(--ink-soft); background:transparent; cursor:pointer; transition:all 0.15s ease; text-align:center; line-height:1.25; }
+  .otp-method-tab.active{ background:var(--forest); color:#FFF8EC; box-shadow:0 2px 6px rgba(31,77,43,0.18); }
+  .otp-method-tab:focus-visible{ outline:3px solid var(--saffron); outline-offset:2px; }
+  .otp-degraded-banner{ margin:0 0 12px; padding:10px 12px; border-radius:12px; background:#FFF8EC; border:1.5px solid var(--saffron); color:#6B3B0A; font-size:12.5px; line-height:1.45; }
+  .acct-sec-action{ border:1.5px solid var(--forest); background:#FFF8EC; color:var(--forest); border-radius:999px; padding:4px 10px; font:inherit; font-size:11.5px; font-weight:700; cursor:pointer; margin-left:8px; }
+  .acct-sec-action:hover{ background:#E7F0E8; }
+  @media (max-width:380px){ .otp-method-tab{ font-size:11.5px; padding:9px 5px; } }
   #acctDriverAppLink:not([hidden]){ display:inline-block; }
   #authGuestBtn[hidden]{ display:none !important; }
   .lang-grid{ display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:20px; }
@@ -756,13 +763,14 @@
 </style>
 </head>
 <body class="authing">
+  <script src="/js/engine/privacy-consent.js"></script>
 
   <!-- ================= SPLASH SCREEN & APP LOGO FLOW ================= -->
   <!-- Official Agro AI emblem -->
   <div id="splashScreen" onclick="hideSplash()">
     <div class="splash-content">
       <div class="splash-logo-wrap">
-        <img id="appLogoImg" class="splash-logo-img" src="/icons/agro-ai-logo-v2.png" alt="Agro AI" onerror="if(!this.dataset.triedFallback){this.dataset.triedFallback='1';this.src='/icons/icon-512x512-v3.png';}else{this.style.display='none';this.parentNode.innerHTML='<span style=\'font-weight:800;font-size:20px;color:#1F4D2B;\'>Agro AI</span>';}">
+        <img id="appLogoImg" class="splash-logo-img" src="/icons/icon-192x192-v3.png" width="192" height="192" fetchpriority="high" decoding="async" alt="Agro AI" onerror="if(!this.dataset.triedFallback){this.dataset.triedFallback='1';this.src='/icons/icon-512x512-v3.png';}else{this.style.display='none';this.parentNode.innerHTML='<span style=\'font-weight:800;font-size:20px;color:#1F4D2B;\'>Agro AI</span>';}">
       </div>
       <div class="splash-brand-title" id="splashTitle">Agro AI</div>
       <div class="splash-brand-sub" id="splashSub">The AI Operating System for your Farm</div>
@@ -791,6 +799,10 @@
         window.location.search.indexOf('error=') !== -1 ||
         window.location.hash.indexOf('access_token=') !== -1 ||
         window.location.hash.indexOf('error_description=') !== -1;
+      var isNativeApp = Boolean(
+        (window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()) ||
+        window.location.protocol === 'capacitor:'
+      );
 
       var hasStoredAuth = false;
       var splashAlreadyShown = false;
@@ -814,7 +826,9 @@
         }
       } catch(e){}
 
-      if (isOAuthReturn || hasStoredAuth || splashAlreadyShown) {
+      // Keep the branded splash in the native app. On the website, render the
+      // login screen immediately; it already carries the same Agro AI branding.
+      if (!isNativeApp || isOAuthReturn || hasStoredAuth || splashAlreadyShown) {
         if (s) {
           s.classList.add('splash-hide');
           s.style.display = 'none';
@@ -836,7 +850,7 @@
   <div class="topbar">
     <div class="brand" onclick="go('home')">
       <div class="brand-mark" id="topBrandMark">
-        <img id="topLogoImg" src="/icons/agro-ai-logo-v2.png" alt="Agro AI" style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:block;" onerror="if(!this.dataset.triedFallback){this.dataset.triedFallback='1';this.src='/icons/icon-512x512-v3.png';}else{this.style.display='none';this.parentNode.innerHTML='<span style=\'font-weight:800;font-size:11px;color:#1F4D2B;\'>Agro AI</span>';}">
+        <img id="topLogoImg" src="/icons/icon-192x192-v3.png" width="192" height="192" decoding="async" alt="Agro AI" style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:block;" onerror="if(!this.dataset.triedFallback){this.dataset.triedFallback='1';this.src='/icons/icon-512x512-v3.png';}else{this.style.display='none';this.parentNode.innerHTML='<span style=\'font-weight:800;font-size:11px;color:#1F4D2B;\'>Agro AI</span>';}">
       </div>
       <div class="brand-name" id="topBrandName">Agro AI</div>
     </div>
@@ -847,7 +861,6 @@
           <li><a href="/logistics" id="lxOverview">Logistics Overview</a></li>
           <li><a href="/logistics/register/driver" id="lxDriver">Register as Driver</a></li>
           <li><a href="/logistics/register/company" id="lxCompany">Register as Transport Company</a></li>
-          <li><a href="/" onclick="event.preventDefault();closeLogisticsMenu();startFarmerRegistration();" id="lxFarmer">Register as Farmer</a></li>
           <li><a href="/login?as=driver" id="lxLogin">Partner Login</a></li>
         </ul>
       </div>
@@ -863,7 +876,7 @@
     <!-- ============ AUTH: WELCOME ============ -->
     <section class="auth-view active" data-view="auth-welcome">
       <div class="auth-logo" id="authLogoMark">
-        <img id="authLogoImg" src="/icons/agro-ai-logo-v2.png" alt="Agro AI" style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:block;" onerror="if(!this.dataset.triedFallback){this.dataset.triedFallback='1';this.src='/icons/icon-512x512-v3.png';}else{this.style.display='none';this.parentNode.innerHTML='<span style=\'font-weight:800;font-size:11px;color:#1F4D2B;\'>Agro AI</span>';}">
+        <img id="authLogoImg" src="/icons/icon-192x192-v3.png" width="192" height="192" decoding="async" alt="Agro AI" style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:block;" onerror="if(!this.dataset.triedFallback){this.dataset.triedFallback='1';this.src='/icons/icon-512x512-v3.png';}else{this.style.display='none';this.parentNode.innerHTML='<span style=\'font-weight:800;font-size:11px;color:#1F4D2B;\'>Agro AI</span>';}">
       </div>
       <h1 class="auth-title display" id="authWelcomeTitle">Agro AI</h1>
       <p class="auth-sub" id="authWelcomeSub">The AI operating system for your farm — weather, mandi prices, crop diagnosis and more, in your language.</p>
@@ -897,16 +910,40 @@
           </button>
         </div>
 
-        <div class="auth-divider" id="authDividerText">or continue with phone</div>
+        <div class="auth-divider" id="authDividerText">or continue with OTP</div>
 
         <div class="auth-phone-block" id="authPhoneBlock">
-          <label class="field-label" id="authPhoneLabel" for="phoneInput">Mobile number</label>
-          <div class="phone-row">
-            <div class="cc-box">+91</div>
-            <input class="field-input" id="phoneInput" type="tel" maxlength="14" placeholder="98765 43210" inputmode="numeric" autocomplete="tel-national">
+          <div id="authLinkBanner" hidden style="margin:0 0 12px;padding:10px 12px;border-radius:12px;background:#E7F0E8;border:1px solid #B7D3BE;color:var(--forest);font-size:12.5px;font-weight:600;display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <span id="authLinkBannerText">Link a second sign-in method to your account</span>
+            <button type="button" onclick="cancelIdentityLinkFlow()" style="border:0;background:none;color:var(--forest);font-weight:700;cursor:pointer;text-decoration:underline;font-size:12px;">Cancel</button>
           </div>
-          <button class="btn btn-primary btn-block" id="authSendOtpBtn" onclick="sendOtp()">Send OTP</button>
-          <div id="authOtpError" role="alert" style="display:none;margin-top:10px;padding:10px 12px;border-radius:12px;background:#FDF2EF;border:1px solid #F3C4B8;color:#9A2E1A;font-size:12.5px;line-height:1.45;"></div>
+
+          <div id="authSmsDegradedBanner" class="otp-degraded-banner" role="status" aria-live="polite" hidden>
+            <span id="authSmsDegradedText">SMS delivery may be delayed right now. Verify with Email (OTP) for instant access.</span>
+            <button type="button" id="authSmsDegradedSwitchBtn" onclick="switchOtpTab('email', true)" style="display:inline-block;margin-top:6px;border:0;background:var(--saffron);color:#1C281E;font-weight:700;font-size:12px;padding:5px 11px;border-radius:999px;cursor:pointer;">Verify with Email (OTP)</button>
+          </div>
+
+          <div class="otp-method-tabs" role="tablist" aria-label="Verification method">
+            <button type="button" role="tab" id="otpTabMobile" class="otp-method-tab active" aria-selected="true" aria-controls="otpPanelMobile" onclick="switchOtpTab('mobile', true)">Verify with Mobile (OTP)</button>
+            <button type="button" role="tab" id="otpTabEmail" class="otp-method-tab" aria-selected="false" aria-controls="otpPanelEmail" onclick="switchOtpTab('email', true)">Verify with Email (OTP)</button>
+          </div>
+
+          <div id="otpPanelMobile" role="tabpanel" aria-labelledby="otpTabMobile">
+            <label class="field-label" id="authPhoneLabel" for="phoneInput">Mobile number</label>
+            <div class="phone-row">
+              <div class="cc-box" aria-hidden="true">+91</div>
+              <input class="field-input" id="phoneInput" type="tel" maxlength="15" placeholder="98765 43210" inputmode="numeric" autocomplete="tel-national" aria-describedby="authOtpError">
+            </div>
+            <button class="btn btn-primary btn-block" id="authSendOtpBtn" onclick="startPhoneOtp()">Send OTP</button>
+          </div>
+
+          <div id="otpPanelEmail" role="tabpanel" aria-labelledby="otpTabEmail" hidden>
+            <label class="field-label" id="authEmailLabel" for="authEmailInput">Email address</label>
+            <input class="field-input" id="authEmailInput" type="email" maxlength="254" autocomplete="email" placeholder="you@example.com" style="margin-bottom:12px;" aria-describedby="authOtpError">
+            <button type="button" class="btn btn-primary btn-block" id="authSendEmailOtpBtn" onclick="startEmailOtp()">Send OTP</button>
+          </div>
+
+          <div id="authOtpError" role="alert" aria-live="assertive" style="display:none;margin-top:10px;padding:11px 13px;border-radius:12px;background:#FDF2EF;border:1px solid #F3C4B8;color:#9A2E1A;font-size:12.5px;line-height:1.5;"></div>
         </div>
       </div>
       <button class="btn btn-outline btn-block" id="authGuestBtn" onclick="continueAsGuest()" style="margin-top:10px;">🌾 Explore as Guest Farmer</button>
@@ -924,13 +961,15 @@
 
     <!-- ============ AUTH: OTP ============ -->
     <section class="auth-view" data-view="auth-otp">
-      <button class="backlink" onclick="goAuth('auth-welcome')" id="otpBackBtn" style="margin:0 0 16px;">← Change number</button>
+      <button class="backlink" onclick="changeOtpIdentity()" id="otpBackBtn" style="margin:0 0 16px;">← Change number</button>
       <div class="auth-logo" style="width:68px;height:68px;margin:0 auto 16px;">
-        <img src="/icons/agro-ai-logo-v2.png" alt="Agro AI" style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:block;" onerror="if(!this.dataset.triedFallback){this.dataset.triedFallback='1';this.src='/icons/icon-512x512-v3.png';}else{this.style.display='none';this.parentNode.innerHTML='<span style=\'font-weight:800;font-size:11px;color:#1F4D2B;\'>Agro AI</span>';}">
+        <img src="/icons/icon-192x192-v3.png" width="192" height="192" decoding="async" alt="Agro AI" style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:block;" onerror="if(!this.dataset.triedFallback){this.dataset.triedFallback='1';this.src='/icons/icon-512x512-v3.png';}else{this.style.display='none';this.parentNode.innerHTML='<span style=\'font-weight:800;font-size:11px;color:#1F4D2B;\'>Agro AI</span>';}">
       </div>
-      <h1 class="auth-title display" style="font-size:21px;" id="otpTitle">Verify your number</h1>
+      <h1 class="auth-title display" style="font-size:21px;" id="otpTitle">Verify your number - code sent via SMS</h1>
       <p class="auth-sub" id="otpSubText">Enter the 6-digit code sent via SMS to your mobile number.</p>
-      <input class="otp-input" id="otpInput" type="tel" maxlength="6" inputmode="numeric" placeholder="••••••" autocomplete="one-time-code" oninput="this.value=this.value.replace(/\D/g,'')">
+      <label class="sr-only" for="otpInput" id="otpInputSrLabel">6-digit verification code</label>
+      <input class="otp-input" id="otpInput" type="text" maxlength="6" inputmode="numeric" pattern="[0-9]{6}" placeholder="••••••" autocomplete="one-time-code" oninput="handleOtpCodeInput(this)">
+      <div id="otpVerifyError" role="alert" aria-live="assertive" style="display:none;margin-top:10px;padding:10px 12px;border-radius:12px;background:#FDF2EF;border:1px solid #F3C4B8;color:#9A2E1A;font-size:12.5px;line-height:1.45;text-align:center;"></div>
       <div style="height:16px;"></div>
       <button class="btn btn-primary btn-block" id="otpVerifyBtn" onclick="verifyOtp()">Verify &amp; continue</button>
       <div class="resend-line" id="resendLine">Resend OTP in <span id="resendTimer">01:00</span></div>
@@ -939,7 +978,7 @@
     <!-- ============ AUTH: PROFILE SETUP ============ -->
     <section class="auth-view" data-view="auth-profile">
       <div class="auth-logo" style="width:68px;height:68px;margin:0 auto 16px;">
-        <img src="/icons/agro-ai-logo-v2.png" alt="Agro AI" style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:block;" onerror="if(!this.dataset.triedFallback){this.dataset.triedFallback='1';this.src='/icons/icon-512x512-v3.png';}else{this.style.display='none';this.parentNode.innerHTML='<span style=\'font-weight:800;font-size:11px;color:#1F4D2B;\'>Agro AI</span>';}">
+        <img src="/icons/icon-192x192-v3.png" width="192" height="192" decoding="async" alt="Agro AI" style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:block;" onerror="if(!this.dataset.triedFallback){this.dataset.triedFallback='1';this.src='/icons/icon-512x512-v3.png';}else{this.style.display='none';this.parentNode.innerHTML='<span style=\'font-weight:800;font-size:11px;color:#1F4D2B;\'>Agro AI</span>';}">
       </div>
       <h1 class="auth-title display" style="font-size:21px;" id="profTitle">Set up your profile</h1>
       <p class="auth-sub" id="profSub">Takes 30 seconds — this helps Agro GPT give advice that's actually relevant to your farm.</p>
@@ -966,8 +1005,14 @@
       <span class="field-label" id="profLblLang">Preferred language</span>
       <div class="lang-grid" id="profLangGrid"></div>
 
+      <div id="profSecondMethodCard" style="margin:0 0 16px;padding:12px 14px;border-radius:14px;background:#FFF8EC;border:1px solid #E5DEC9;font-size:12.5px;color:var(--ink);">
+        <div style="font-weight:700;color:var(--forest);margin-bottom:4px;" id="profSecondMethodTitle">Add a second way to sign in (optional)</div>
+        <div class="muted" style="font-size:12px;margin-bottom:8px;" id="profSecondMethodSub">Link both mobile and email in Account Security anytime so you never lose access.</div>
+        <button type="button" class="acct-sec-action" style="margin-left:0;" id="profSecondMethodBtn" onclick="completeProfileAndLinkBackup()">Add backup sign-in method</button>
+      </div>
+
       <button class="btn btn-primary btn-block" id="profStartBtn" onclick="completeProfile()">Get started</button>
-      <div class="resend-line"><a id="profSkipBtn" onclick="completeProfile(true)">Skip for now</a></div>
+      <div class="resend-line"><button type="button" id="profSkipBtn" onclick="completeProfile(true)" style="border:0;padding:0;background:none;font:inherit;color:var(--forest);font-weight:600;cursor:pointer;">Skip for now</button></div>
     </section>
 
     <!-- ============ HOME ============ -->
@@ -982,7 +1027,7 @@
           </div>
         </div>
         <div class="hero-logo-badge" style="width:62px;height:62px;border-radius:50%;background:#ffffff;box-shadow:0 4px 14px rgba(0,0,0,0.14), 0 0 0 2.5px var(--forest);overflow:hidden;flex-shrink:0;">
-          <img src="/icons/agro-ai-logo-v2.png" alt="Agro AI" style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:block;" onerror="if(!this.dataset.triedFallback){this.dataset.triedFallback='1';this.src='/icons/icon-512x512-v3.png';}else{this.style.display='none';this.parentNode.innerHTML='<span style=\'font-weight:800;font-size:11px;color:#1F4D2B;\'>Agro AI</span>';}">
+          <img src="/icons/icon-192x192-v3.png" width="192" height="192" decoding="async" alt="Agro AI" style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:block;" onerror="if(!this.dataset.triedFallback){this.dataset.triedFallback='1';this.src='/icons/icon-512x512-v3.png';}else{this.style.display='none';this.parentNode.innerHTML='<span style=\'font-weight:800;font-size:11px;color:#1F4D2B;\'>Agro AI</span>';}">
         </div>
       </div>
 
@@ -1059,7 +1104,7 @@
           <div style="font-size:12.5px;line-height:1.45;">
             <div style="font-weight:700;color:var(--ink);" id="dailyWaStatus">WhatsApp notifications off</div>
             <div style="color:var(--ink-soft);" id="dailyWaDesc">
-              Get a free personalized daily brief delivered to your phone at 6:30 AM IST. <a href="javascript:void(0)" onclick="changeDailyBriefPhone()" style="color:var(--forest);font-weight:600;text-decoration:underline;margin-left:4px;" id="dailyWaChangeLink">Set up WhatsApp notifications →</a>
+              Get a free personalized daily brief delivered to your phone at 6:30 AM IST. <button type="button" onclick="changeDailyBriefPhone()" style="border:0;padding:0;background:none;font:inherit;color:var(--forest);font-weight:600;text-decoration:underline;margin-left:4px;cursor:pointer;" id="dailyWaChangeLink">Set up WhatsApp notifications →</button>
             </div>
           </div>
         </div>
@@ -1226,8 +1271,8 @@
               <div id="agroGptConvList" style="display:flex;flex-direction:column;gap:4px;max-height:360px;overflow-y:auto;padding-right:2px;"></div>
             </div>
             <div style="border-top:1px solid var(--line);padding-top:10px;margin-top:10px;display:flex;flex-direction:column;gap:8px;font-size:12.5px;">
-              <a href="javascript:void(0)" onclick="go('account')" style="color:var(--ink);text-decoration:none;display:flex;align-items:center;gap:6px;font-weight:600;" id="gptSideProfile">👤 Profile &amp; farm</a>
-              <a href="javascript:void(0)" onclick="signOut()" style="color:var(--ink-soft);text-decoration:none;" id="gptSideSignOut">Sign out</a>
+              <button type="button" onclick="go('account')" style="border:0;padding:0;background:none;color:var(--ink);text-align:left;display:flex;align-items:center;gap:6px;font:inherit;font-weight:600;cursor:pointer;" id="gptSideProfile">👤 Profile &amp; farm</button>
+              <button type="button" onclick="signOut()" style="border:0;padding:0;background:none;color:var(--ink-soft);text-align:left;font:inherit;cursor:pointer;" id="gptSideSignOut">Sign out</button>
             </div>
           </aside>
 
@@ -1454,11 +1499,13 @@
         <div class="kv-row"><span class="k" id="acctLblLang">Language</span><span class="v" id="acctLangRow">English</span></div>
       </div>
 
-      <div class="section-title" style="margin-top:0;" id="acctSecLogin">Login &amp; security</div>
+      <div class="section-title" style="margin-top:0;" id="acctSecLogin">Account security</div>
       <div class="card" style="margin-bottom:16px;">
         <div class="kv-row"><span class="k" id="acctLblMethod">Sign-in method</span><span class="v" id="acctMethod">Not signed in</span></div>
-        <div class="kv-row"><span class="k" id="acctLbl2fa">Two-factor verification</span><span class="v pill pill-forest" id="acctVal2fa">—</span></div>
-        <div class="kv-row"><span class="k" id="acctLblSessions">Active sessions</span><span class="v" id="acctValSessions">—</span></div>
+        <div class="kv-row" style="align-items:center;"><span class="k" id="acctLblMobileStatus">Mobile</span><span class="v" id="acctValMobile">Not verified</span></div>
+        <div class="kv-row" style="align-items:center;"><span class="k" id="acctLblEmailStatus">Email</span><span class="v" id="acctValEmail">Not verified</span></div>
+        <div class="kv-row" style="align-items:center;"><span class="k" id="acctLblGoogleStatus">Google</span><span class="v" id="acctValGoogle">Not linked</span></div>
+        <div class="kv-row"><span class="k" id="acctLblSessions">Active session</span><span class="v" id="acctValSessions">—</span></div>
         <div style="display:flex;gap:10px;margin-top:14px;">
           <button class="btn btn-outline" style="flex:1" id="acctExportBtn" onclick="exportDataWhatsApp()">⬇ Export my data</button>
           <button class="btn btn-outline" style="flex:1;border-color:var(--danger);color:var(--danger);" id="acctDeleteBtn" onclick="requestDeleteAccount()">Delete account</button>
@@ -2625,13 +2672,23 @@ const I18N = {
     drv_status_rejected: "Not approved",
     drv_status_suspended: "Suspended",
     google_btn: "Continue with Google",
-    auth_divider: "or continue with phone",
+    auth_divider: "or continue with OTP",
+    auth_tab_mobile: "Verify with Mobile (OTP)",
+    auth_tab_email: "Verify with Email (OTP)",
     auth_phone_lbl: "Mobile number",
     auth_send_otp: "Send OTP",
+    auth_email_otp: "Verify with Email (OTP)",
+    auth_email_label: "Email address",
+    auth_send_email_otp: "Send OTP",
+    auth_sms_fallback: "We couldn't send an SMS right now. Verify with your email instead.",
+    auth_switch_email_btn: "Verify with Email instead",
+    auth_sms_degraded_notice: "SMS delivery may be delayed right now. Verify with Email (OTP) for instant access.",
     auth_guest_btn: "🌾 Explore as Guest Farmer",
     auth_fine_print: "By continuing, you agree to Agro AI's <a href='/terms' onclick=\"openLegalDocModal('terms', event)\" target='_blank' rel='noopener' style='color:inherit;text-decoration:underline;font-weight:600;'>Terms of Service</a> and <a href='/privacy' onclick=\"openLegalDocModal('privacy', event)\" target='_blank' rel='noopener' style='color:inherit;text-decoration:underline;font-weight:600;'>Privacy Policy</a>.<br>We never share your farm data without your consent.",
-    otp_back: "← Back",
-    otp_title: "Verify your number",
+    otp_back: "← Change number",
+    otp_back_email: "← Change email",
+    otp_title: "Verify your number - code sent via SMS",
+    otp_title_email: "Verify your email - code sent to your email",
     otp_verify: "Verify & continue",
     prof_title: "Set up your profile",
     prof_sub: "Takes 30 seconds — this helps Agro GPT give advice that's actually relevant to your farm.",
@@ -2740,10 +2797,18 @@ const I18N = {
     acct_lbl_land: "Land size",
     acct_lbl_crop: "Primary crop",
     acct_lbl_lang: "Language",
-    acct_sec_login: "Login & security",
+    acct_sec_login: "Account security",
     acct_lbl_method: "Sign-in method",
-    acct_lbl_2fa: "Two-factor verification",
-    acct_lbl_sessions: "Active sessions",
+    acct_lbl_mobile: "Mobile",
+    acct_lbl_email: "Email",
+    acct_lbl_google: "Google",
+    acct_verified: "Verified",
+    acct_not_verified: "Not verified",
+    acct_linked: "Linked",
+    acct_not_linked: "Not linked",
+    acct_add_mobile: "Add mobile",
+    acct_add_email: "Add email",
+    acct_lbl_sessions: "Active session",
     acct_export_btn: "⬇ Export my data",
     acct_delete_btn: "Delete account",
     acct_sign_out_btn: "Sign out",
@@ -2844,14 +2909,36 @@ const I18N = {
     drv_status_rejected: "ಅನುಮೋದನೆಯಾಗಿಲ್ಲ",
     drv_status_suspended: "ತಾತ್ಕಾಲಿಕವಾಗಿ ಸ್ಥಗಿತ",
     google_btn: "Google ಮೂಲಕ ಮುಂದುವರಿಯಿರಿ",
-    auth_divider: "ಅಥವಾ ಮೊಬೈಲ್ ಮೂಲಕ ಮುಂದುವರಿಯಿರಿ",
+    auth_divider: "ಅಥವಾ OTP ಮೂಲಕ ಪರಿಶೀಲಿಸಿ",
+    auth_tab_mobile: "ಮೊಬೈಲ್ ಮೂಲಕ ಪರಿಶೀಲಿಸಿ (OTP)",
+    auth_tab_email: "ಇಮೇಲ್ ಮೂಲಕ ಪರಿಶೀಲಿಸಿ (OTP)",
     auth_phone_lbl: "ಮೊಬೈಲ್ ಸಂಖ್ಯೆ",
     auth_send_otp: "OTP ಕಳುಹಿಸಿ",
-    auth_guest_btn: "🌾 ರೈತರಾಗಿ ಮುಂದುವರಿಯಿರಿ (ತ್ವರಿತ ಪ್ರವೇಶ)",
+    auth_email_otp: "ಇಮೇಲ್ ಮೂಲಕ ಪರಿಶೀಲಿಸಿ (OTP)",
+    auth_email_label: "ಇಮೇಲ್ ವಿಳಾಸ",
+    auth_send_email_otp: "OTP ಕಳುಹಿಸಿ",
+    auth_sms_fallback: "ಈಗ SMS ಕಳುಹಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ನಿಮ್ಮ ಇಮೇಲ್ ಮೂಲಕ ಪರಿಶೀಲಿಸಿ.",
+    auth_switch_email_btn: "ಇಮೇಲ್ ಮೂಲಕ ಪರಿಶೀಲಿಸಿ",
+    auth_sms_degraded_notice: "ಪ್ರಸ್ತುತ SMS ತಡವಾಗಬಹುದು. ತಕ್ಷಣ ಲಾಗಿನ್ ಆಗಲು ಇಮೇಲ್ (OTP) ಬಳಸಿ.",
+    auth_guest_btn: "🌾 ಅತಿಥಿ ರೈತರಾಗಿ ಮುಂದುವರಿಯಿರಿ",
     auth_fine_print: "ಮುಂದುವರಿಯುವ ಮೂಲಕ, ನೀವು ಆಗ್ರೋ AI ನ <a href='/terms' onclick=\"openLegalDocModal('terms', event)\" target='_blank' rel='noopener' style='color:inherit;text-decoration:underline;font-weight:600;'>ಸೇವಾ ನಿಯಮಗಳು</a> ಮತ್ತು <a href='/privacy' onclick=\"openLegalDocModal('privacy', event)\" target='_blank' rel='noopener' style='color:inherit;text-decoration:underline;font-weight:600;'>ಗೌಪ್ಯತಾ ನೀತಿಯನ್ನು</a> ಒಪ್ಪುತ್ತೀರಿ.<br>ನಿಮ್ಮ ಒಪ್ಪಿಗೆಯಿಲ್ಲದೆ ನಿಮ್ಮ ಕೃಷಿ ಡೇಟಾವನ್ನು ಹಂಚಿಕೊಳ್ಳುವುದಿಲ್ಲ.",
-    otp_back: "← ಹಿಂದಕ್ಕೆ",
-    otp_title: "ನಿಮ್ಮ ಸಂಖ್ಯೆಯನ್ನು ಪರಿಶೀಲಿಸಿ",
+    otp_back: "← ಸಂಖ್ಯೆ ಬದಲಾಯಿಸಿ",
+    otp_back_email: "← ಇಮೇಲ್ ಬದಲಾಯಿಸಿ",
+    otp_title: "ನಿಮ್ಮ ಸಂಖ್ಯೆ ಪರಿಶೀಲಿಸಿ - SMS ಮೂಲಕ ಕೋಡ್ ಕಳುಹಿಸಲಾಗಿದೆ",
+    otp_title_email: "ನಿಮ್ಮ ಇಮೇಲ್ ಪರಿಶೀಲಿಸಿ - ಇಮೇಲ್‌ಗೆ ಕೋಡ್ ಕಳುಹಿಸಲಾಗಿದೆ",
     otp_verify: "ಪರಿಶೀಲಿಸಿ & ಮುಂದುವರಿಯಿರಿ",
+    acct_sec_login: "ಖಾತೆ ಭದ್ರತೆ",
+    acct_lbl_method: "ಸೈನ್-ಇನ್ ವಿಧಾನ",
+    acct_lbl_mobile: "ಮೊಬೈಲ್",
+    acct_lbl_email: "ಇಮೇಲ್",
+    acct_lbl_google: "Google",
+    acct_verified: "ಪರಿಶೀಲಿತ",
+    acct_not_verified: "ಪರಿಶೀಲಿಸಲಾಗಿಲ್ಲ",
+    acct_linked: "ಜೋಡಿಸಲಾಗಿದೆ",
+    acct_not_linked: "ಜೋಡಿಸಲಾಗಿಲ್ಲ",
+    acct_add_mobile: "ಮೊಬೈಲ್ ಸೇರಿಸಿ",
+    acct_add_email: "ಇಮೇಲ್ ಸೇರಿಸಿ",
+    acct_lbl_sessions: "ಸಕ್ರಿಯ ಅಧಿವೇಶನ",
     prof_title: "ನಿಮ್ಮ ಪ್ರೊಫೈಲ್ ರಚಿಸಿ",
     prof_sub: "30 ಸೆಕೆಂಡುಗಳು ಸಾಕು — ಇದು ನಿಮ್ಮ ಕೃಷಿಗೆ ಹೆಚ್ಚು ಸೂಕ್ತವಾದ ಸಲಹೆ ನೀಡಲು ಅಗ್ರೋ ಜಿಪಿಟಿಗೆ ಸಹಾಯ ಮಾಡುತ್ತದೆ.",
     prof_name: "ಪೂರ್ಣ ಹೆಸರು",
@@ -3043,6 +3130,10 @@ const I18N = {
       "auth_divider": "या फोन नंबर से जारी रखें",
       "auth_phone_lbl": "मोबाइल नंबर",
       "auth_send_otp": "OTP भेजें",
+      "auth_email_otp": "ईमेल से सत्यापित करें (OTP)",
+      "auth_email_label": "ईमेल पता",
+      "auth_send_email_otp": "ईमेल OTP भेजें",
+      "auth_sms_fallback": "अभी SMS नहीं भेज सके। कृपया ईमेल से सत्यापित करें।",
       "auth_guest_btn": "🌾 अतिथि किसान के रूप में देखें",
       "auth_fine_print": "जारी रखकर, आप एग्रो AI की <a href='/terms' onclick=\"openLegalDocModal('terms', event)\" target='_blank' rel='noopener' style='color:inherit;text-decoration:underline;font-weight:600;'>सेवा की शर्तों</a> और <a href='/privacy' onclick=\"openLegalDocModal('privacy', event)\" target='_blank' rel='noopener' style='color:inherit;text-decoration:underline;font-weight:600;'>गोपनीयता नीति</a> से सहमत होते हैं।<br>हम आपकी सहमति के बिना कभी भी आपका कृषि डेटा साझा नहीं करते हैं।",
       "otp_back": "← वापस",
@@ -3507,11 +3598,7 @@ function go(view){
   if(view === 'account') renderAccount();
   if(view === 'kisangpt') {
     if (typeof updateAgroGptAccessUI === 'function') updateAgroGptAccessUI();
-    if (typeof isRegisteredFarmer === 'function' && isRegisteredFarmer()) {
-      renderChat();
-      renderAgroGptHistory();
-      renderSuggestChips();
-    }
+    initChat();
   }
   if(view === 'weather') loadRealWeather();
   if(view === 'diagnose') { if(typeof refreshDiagnosisQuotaUI === 'function') refreshDiagnosisQuotaUI(); }
@@ -3843,7 +3930,20 @@ function applyLoginVariant(){
   const links = document.getElementById('drvLinks'); if(links) links.hidden = !isDriver;
   const languagePicker = document.getElementById('drvLanguage'); if(languagePicker) languagePicker.hidden = !isDriver;
   const languageSelect = document.getElementById('drvLanguageSelect'); if(languageSelect) languageSelect.value = isDriver ? getDriverLoginLanguage() : (['en', 'kn', 'hi'].includes(currentLang) ? currentLang : 'en');
-  const guest = document.getElementById('authGuestBtn'); if(guest) guest.hidden = isDriver;
+  const isSellerRedirect = (() => {
+    try { return /mart.*seller|\/mart\/sell/i.test(sessionStorage.getItem('authRedirect') || window.location.search || ''); } catch(_) { return false; }
+  })();
+  const isLinkIntent = Boolean(window._authLinkIntent);
+  const guest = document.getElementById('authGuestBtn');
+  if(guest) guest.hidden = isDriver || isSellerRedirect || isLinkIntent;
+  const farmerDict = (typeof I18N !== 'undefined' && I18N[language]) || (typeof I18N !== 'undefined' && I18N[currentLang]) || I18N.en;
+  set('otpTabMobile', farmerDict.auth_tab_mobile || I18N.en.auth_tab_mobile);
+  set('otpTabEmail', farmerDict.auth_tab_email || I18N.en.auth_tab_email);
+  set('authEmailLabel', farmerDict.auth_email_label || I18N.en.auth_email_label);
+  set('authSendEmailOtpBtn', farmerDict.auth_send_email_otp || I18N.en.auth_send_email_otp);
+  set('authSmsDegradedText', farmerDict.auth_sms_degraded_notice || I18N.en.auth_sms_degraded_notice);
+  set('authSmsDegradedSwitchBtn', farmerDict.auth_tab_email || I18N.en.auth_tab_email);
+  if(typeof refreshSmsDegradedBanner === 'function') refreshSmsDegradedBanner();
   const phone = document.getElementById('phoneInput');
   if(phone) phone.placeholder = isDriver ? t('drv_phone_ph') : '98765 43210';
   if(isDriver){
@@ -3932,6 +4032,26 @@ async function maybeRouteDriverAfterLogin(){
 
 /* ---- AUTHENTICATION: Supabase Auth; the backend verifies the access token on every API call ---- */
 const _origFetch = window.fetch.bind(window);
+const _singleFlight = window.AgroRequestSingleFlight?.singleFlight || function(operation){
+  let pending = null;
+  return function(){
+    if (pending) return pending;
+    pending = Promise.resolve().then(() => operation.apply(this, arguments)).finally(() => { pending = null; });
+    return pending;
+  };
+};
+const _getGuestSessionToken = _singleFlight(async function(){
+  const response = await _origFetch(_resolveBackendUrl('/api/auth/guest-session'), { method: 'POST' });
+  if (!response.ok) return null;
+  const data = await response.json();
+  const token = data.access_token || null;
+  if (token && session && (!session.signedIn || session.isGuest)) {
+    session.token = token;
+    session.userId = session.userId || data.user?.farmer_id;
+    try { localStorage.setItem('agroAiSession', JSON.stringify(session)); } catch (_) {}
+  }
+  return token;
+});
 const _API_RE = /^(\/api\/|https?:\/\/(localhost|127\.0\.0\.1)(:(8000|8080))?\/api\/|https:\/\/(www\.)?agroai\.live\/api\/)/;
 
 function _resolveBackendUrl(url) {
@@ -3991,16 +4111,7 @@ window.fetch = async function(input, init){
     // If making an API call and we have no token, auto-acquire signed guest token so farmer is never blocked
     if(!tok && !rawUrl.includes('/api/auth/guest-session') && !rawUrl.includes('/api/health')){
       try {
-        const gRes = await _origFetch(_resolveBackendUrl('/api/auth/guest-session'), { method: 'POST' });
-        if(gRes.ok){
-          const gData = await gRes.json();
-          tok = gData.access_token;
-          if(session && (!session.signedIn || session.isGuest)){
-            session.token = tok;
-            session.userId = session.userId || gData.user?.farmer_id;
-            localStorage.setItem('agroAiSession', JSON.stringify(session));
-          }
-        }
+        tok = await _getGuestSessionToken();
       } catch(e){ console.warn('Auto guest-token fetch notice:', e); }
     }
     if(tok){
@@ -4055,11 +4166,7 @@ window.fetch = async function(input, init){
         }
       }
       if(!newTok && (!session || !session.signedIn || session.isGuest) && !rawUrl.includes('/api/agro-gpt/')){
-        const guestRes = await _origFetch(_resolveBackendUrl('/api/auth/guest-session'), { method: 'POST' });
-        if(guestRes.ok){
-          const guestData = await guestRes.json();
-          newTok = guestData.access_token;
-        }
+        newTok = await _getGuestSessionToken();
       }
       if(newTok){
         if(session){
@@ -4364,7 +4471,7 @@ async function completeLogin(supaSession){
   session.isGuest = false;
   session.userId = backendUserId || u.id;
   session.token = backendToken;
-  session.method = (u.app_metadata && u.app_metadata.provider === 'phone') ? 'Phone OTP' : 'Google';
+  session.method = session.otpIdentityType === 'email' ? 'Email OTP' : ((u.app_metadata && u.app_metadata.provider === 'phone') ? 'Phone OTP' : 'Google');
   session.google = u.email ? { name: userName, email: u.email } : { name: userName, email: '' };
   session.phone = u.phone || session.phone;
   localStorage.setItem('agroAiSession', JSON.stringify(session));
@@ -4411,10 +4518,16 @@ window.addEventListener('agro:signed-in', e => { completeLogin(e.detail).catch(e
 function getCleanPhone(){
   const el = document.getElementById('phoneInput');
   if(!el) return '';
-  let val = (el.value || '').replace(/\D/g, '');
-  if(val.length === 12 && val.startsWith('91')) val = val.slice(2);
+  const raw = (el.value || '').trim();
+  const compact = raw.replace(/[\s\-().]/g, '');
+  if(compact.startsWith('+') && !compact.startsWith('+91')) return '';
+  if(compact.startsWith('00') && !compact.startsWith('0091')) return '';
+  let val = compact.replace(/\D/g, '');
+  if(val.length === 14 && (val.startsWith('9191') || val.startsWith('0091'))) val = val.slice(4);
+  else if(val.length === 13 && val.startsWith('910')) val = val.slice(3);
+  else if(val.length === 12 && val.startsWith('91')) val = val.slice(2);
   else if(val.length === 11 && val.startsWith('0')) val = val.slice(1);
-  return val;
+  return /^[6-9]\d{9}$/.test(val) ? val : '';
 }
 
 function isRegisteredFarmer(){
@@ -4468,12 +4581,6 @@ function toggleLogisticsMenu(force){
   if(open){ const first = list.querySelector('a'); first && first.focus(); }
 }
 function closeLogisticsMenu(){ toggleLogisticsMenu(false); }
-function startFarmerRegistration(){
-  // Existing farmer sign-up / onboarding (welcome screen) — reused, not rebuilt.
-  try { setRole('farmer'); } catch(_){}
-  const signedIn = (() => { try { return !!localStorage.getItem('kisanToken'); } catch(_){ return false; } })();
-  if(signedIn){ go('home'); } else if(typeof goAuth === 'function'){ goAuth('auth-welcome'); } else { location.href = '/'; }
-}
 document.addEventListener('keydown', (e) => {
   const list = document.getElementById('lxMenuList');
   if(e.key === 'Escape' && list && !list.hidden){ closeLogisticsMenu(); document.getElementById('lxMenuBtn').focus(); }
@@ -4592,185 +4699,430 @@ async function _getAgroFirebase() {
   return window.AgroFirebase || null;
 }
 
-async function sendOtp(){
+let _activeOtpTab = 'mobile';
+window._authLinkIntent = false;
+
+// Which method the "add a sign-in method" flow is linking ('mobile' | 'email'), or null.
+window._authLinkTarget = null;
+window._smsDegraded = false;
+
+function _isLinkingMobile(){
+  return Boolean(window._authLinkIntent && window._authLinkTarget === 'mobile');
+}
+
+// One place decides what the SMS-problem banner says. While a signed-in user is adding a
+// mobile number, "Verify with Email" would be a dead end (they already have a sign-in),
+// so the banner says plainly that a mobile number can't be added right now.
+function refreshSmsDegradedBanner(){
+  const banner = document.getElementById('authSmsDegradedBanner');
+  if(!banner) return;
+  banner.hidden = !window._smsDegraded || _activeOtpTab === 'email';
+  const txt = document.getElementById('authSmsDegradedText');
+  const btn = document.getElementById('authSmsDegradedSwitchBtn');
+  const dict = (typeof I18N !== 'undefined' && I18N[currentLang]) || I18N.en;
+  if(_isLinkingMobile()){
+    if(txt) txt.textContent = currentLang === 'kn'
+      ? 'ಪ್ರಸ್ತುತ SMS ಕೋಡ್ ಕಳುಹಿಸಲು ಸಾಧ್ಯವಾಗುತ್ತಿಲ್ಲ, ಆದ್ದರಿಂದ ಮೊಬೈಲ್ ಸಂಖ್ಯೆಯನ್ನು ಈಗ ಸೇರಿಸಲು ಆಗುವುದಿಲ್ಲ. ದಯವಿಟ್ಟು ನಂತರ ಪ್ರಯತ್ನಿಸಿ.'
+      : "Text-message codes can't be sent right now, so a mobile number can't be added yet. Please try again later.";
+    if(btn) btn.style.display = 'none';
+  } else {
+    if(txt) txt.textContent = dict.auth_sms_degraded_notice || I18N.en.auth_sms_degraded_notice;
+    if(btn) btn.style.display = 'inline-block';
+  }
+}
+
+function switchOtpTab(tab, focusInput = false){
+  _activeOtpTab = tab === 'email' ? 'email' : 'mobile';
+  const mobTab = document.getElementById('otpTabMobile');
+  const emlTab = document.getElementById('otpTabEmail');
+  const mobPanel = document.getElementById('otpPanelMobile');
+  const emlPanel = document.getElementById('otpPanelEmail');
+  const errBox = document.getElementById('authOtpError');
+  if(errBox){ errBox.style.display = 'none'; errBox.innerHTML = ''; }
+
+  const isEmail = _activeOtpTab === 'email';
+  if(mobTab){
+    mobTab.classList.toggle('active', !isEmail);
+    mobTab.setAttribute('aria-selected', String(!isEmail));
+  }
+  if(emlTab){
+    emlTab.classList.toggle('active', isEmail);
+    emlTab.setAttribute('aria-selected', String(isEmail));
+  }
+  if(mobPanel) mobPanel.hidden = isEmail;
+  if(emlPanel) emlPanel.hidden = !isEmail;
+  refreshSmsDegradedBanner();
+  if(focusInput){
+    const target = document.getElementById(isEmail ? 'authEmailInput' : 'phoneInput');
+    if(target) setTimeout(() => target.focus(), 40);
+  }
+}
+
+async function loadPublicOtpConfig(){
+  try {
+    const res = await _origFetch(_resolveBackendUrl('/api/auth/otp-config'), { cache: 'no-store' });
+    if(!res.ok) return;
+    const cfg = await res.json();
+    window._agroOtpConfig = cfg;
+    window._smsDegraded = Boolean(cfg && cfg.sms_degraded);
+    refreshSmsDegradedBanner();
+  } catch (_) {}
+}
+setTimeout(loadPublicOtpConfig, 120);
+
+function _renderSmsFallbackError(customMessage){
+  const dict = (typeof I18N !== 'undefined' && I18N[currentLang]) || I18N.en;
+  const msg = customMessage || dict.auth_sms_fallback || "We couldn't send an SMS right now. Verify with your email instead.";
+  const btnLbl = dict.auth_switch_email_btn || "Verify with Email instead";
+  const errBox = document.getElementById('authOtpError');
+  if(errBox){
+    errBox.innerHTML = '';
+    const span = document.createElement('div');
+    span.textContent = msg;
+    const switchBtn = document.createElement('button');
+    switchBtn.type = 'button';
+    switchBtn.textContent = btnLbl;
+    switchBtn.style.cssText = 'margin-top:8px;border:0;border-radius:999px;background:#1F4D2B;color:#FFF8EC;padding:6px 14px;font:inherit;font-size:12px;font-weight:700;cursor:pointer;display:inline-block;';
+    switchBtn.onclick = () => switchOtpTab('email', true);
+    errBox.appendChild(span);
+    // Adding a mobile number: switching to email would not add the number, so offer no switch.
+    if(_isLinkingMobile()){
+      span.textContent = currentLang === 'kn'
+        ? 'ಪ್ರಸ್ತುತ SMS ಕೋಡ್ ಕಳುಹಿಸಲು ಸಾಧ್ಯವಾಗುತ್ತಿಲ್ಲ. ದಯವಿಟ್ಟು ನಂತರ ಮೊಬೈಲ್ ಸಂಖ್ಯೆಯನ್ನು ಸೇರಿಸಿ.'
+        : "We couldn't send a text-message code right now. Please try adding your mobile number later.";
+    } else {
+      errBox.appendChild(switchBtn);
+    }
+    errBox.style.display = 'block';
+  }
+}
+
+async function _sendSupabasePhoneFallback(phone, dict){
+  if(window._authLinkIntent || !window.supabaseClient?.auth) return false;
+  try {
+    const { error } = await window.supabaseClient.auth.signInWithOtp({ phone: '+91' + phone, options: { channel: 'sms' } });
+    if(error) return false;
+    session.phone = phone; session.otpIdentityType = 'phone'; session.otpIdentity = '+91' + phone; session.otpIntent = 'signin';
+    session.isSupabaseOtp = true; session.isFirebaseOtp = false;
+    const masked = '+91 ******' + phone.slice(-4);
+    setTxt('otpTitle', dict.otp_title || 'Verify your number'); setTxt('otpBackBtn', dict.otp_back || 'Change number');
+    const sub = document.getElementById('otpSubText'); if(sub) sub.textContent = `Enter the 6-digit code sent via SMS to ${masked}.`;
+    const verifyError = document.getElementById('otpVerifyError'); if(verifyError){ verifyError.style.display = 'none'; verifyError.textContent = ''; }
+    const input = document.getElementById('otpInput'); if(input){ input.value = ''; setTimeout(() => input.focus(), 60); }
+    goAuth('auth-otp'); startResendTimer(60); initWebOTPAutoFill(); return true;
+  } catch(_){ return false; }
+}
+
+function _renderEmailFailureError(customMessage){
+  const errBox = document.getElementById('authOtpError');
+  const supportEmail = (window._agroOtpConfig && window._agroOtpConfig.support_email) || 'agroai2050@gmail.com';
+  if(errBox){
+    errBox.innerHTML = '';
+    const span = document.createElement('div');
+    span.textContent = customMessage || "We couldn't send a verification email right now. Please retry in a moment.";
+    const help = document.createElement('div');
+    help.style.marginTop = '6px';
+    help.innerHTML = `Need help? Contact <a href="mailto:${supportEmail}" style="color:#9A2E1A;font-weight:700;text-decoration:underline;">${supportEmail}</a>`;
+    errBox.appendChild(span);
+    errBox.appendChild(help);
+    errBox.style.display = 'block';
+  }
+}
+
+function openLinkIdentityFlow(targetMethod){
+  if(!session || !session.signedIn || session.isGuest || !session.token){
+    goAuth('auth-welcome');
+    return;
+  }
+  window._authLinkIntent = true;
+  window._authLinkTarget = targetMethod === 'email' ? 'email' : 'mobile';
+  // Only the method being added is offered; the other tab would sign in again instead of linking.
+  const methodTabs = document.querySelector('.otp-method-tabs');
+  if(methodTabs) methodTabs.style.display = 'none';
+  const banner = document.getElementById('authLinkBanner');
+  const textEl = document.getElementById('authLinkBannerText');
+  const googleBlock = document.getElementById('authGoogleBlock');
+  const divider = document.getElementById('authDividerText');
+  if(banner) banner.hidden = false;
+  if(textEl){
+    textEl.textContent = targetMethod === 'email'
+      ? (currentLang === 'kn' ? 'ನಿಮ್ಮ ಖಾತೆಗೆ ಇಮೇಲ್ ಜೋಡಿಸಿ' : 'Verify & link an email address to your account')
+      : (currentLang === 'kn' ? 'ನಿಮ್ಮ ಖಾತೆಗೆ ಮೊಬೈಲ್ ಸಂಖ್ಯೆ ಜೋಡಿಸಿ' : 'Verify & link a mobile number to your account');
+  }
+  if(googleBlock) googleBlock.hidden = true;
+  if(divider) divider.hidden = true;
+  applyLoginVariant();
+  document.body.classList.add('authing');
+  goAuth('auth-welcome');
+  switchOtpTab(targetMethod === 'email' ? 'email' : 'mobile', true);
+}
+
+function cancelIdentityLinkFlow(){
+  window._authLinkIntent = false;
+  window._authLinkTarget = null;
+  const methodTabs = document.querySelector('.otp-method-tabs');
+  if(methodTabs) methodTabs.style.display = '';
+  refreshSmsDegradedBanner();
+  const banner = document.getElementById('authLinkBanner');
+  const googleBlock = document.getElementById('authGoogleBlock');
+  const divider = document.getElementById('authDividerText');
+  if(banner) banner.hidden = true;
+  if(googleBlock) googleBlock.hidden = false;
+  if(divider) divider.hidden = false;
+  applyLoginVariant();
+  if(session && session.signedIn && !session.isGuest){
+    document.querySelectorAll('.auth-view').forEach(v => { v.classList.remove('active'); v.style.display = 'none'; });
+    document.body.classList.remove('authing');
+    go('account');
+  }
+}
+
+function completeProfileAndLinkBackup(){
+  const sec = session && session.securityState;
+  const needsMobile = !(sec ? sec.phone_verified : Boolean(session && session.phone));
+  completeProfile(false);
+  setTimeout(() => openLinkIdentityFlow(needsMobile ? 'mobile' : 'email'), 120);
+}
+
+function handleOtpCodeInput(el){
+  if(!el) return;
+  el.value = (el.value || '').replace(/\D/g, '').slice(0, 6);
+  const errEl = document.getElementById('otpVerifyError');
+  if(errEl){ errEl.style.display = 'none'; errEl.textContent = ''; }
+  if(el.value.length === 6){
+    verifyOtp();
+  }
+}
+
+async function startEmailOtp(){
+  const input = document.getElementById('authEmailInput');
+  const email = (input?.value || '').trim().toLowerCase();
+  const errBox = document.getElementById('authOtpError');
+  if(errBox){ errBox.style.display = 'none'; errBox.innerHTML = ''; }
+
+  if(!/^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,24}$/.test(email)){
+    const msg = currentLang === 'kn' ? 'ಮಾನ್ಯವಾದ ಇಮೇಲ್ ವಿಳಾಸವನ್ನು ನಮೂದಿಸಿ.' : 'Enter a valid email address.';
+    if(errBox){ errBox.textContent = msg; errBox.style.display = 'block'; }
+    showToast(msg);
+    input?.focus();
+    return;
+  }
+
+  const dict = (typeof I18N !== 'undefined' && I18N[currentLang]) || I18N.en;
+  const btn = document.getElementById('authSendEmailOtpBtn');
+  if(btn){ btn.disabled = true; btn.textContent = currentLang === 'kn' ? 'ಕಳುಹಿಸಲಾಗುತ್ತಿದೆ...' : 'Sending OTP...'; }
+
+  const headers = { 'Content-Type': 'application/json' };
+  const intent = window._authLinkIntent ? 'link' : 'signin';
+  if(intent === 'link' && session && session.token){
+    headers['Authorization'] = 'Bearer ' + session.token;
+  }
+
+  try {
+    const res = await _origFetch(_resolveBackendUrl('/api/auth/email-otp/send'), {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ email, role: session.role || 'farmer', intent })
+    });
+    const data = await res.json().catch(() => ({}));
+    if(!res.ok){
+      const errObj = (data && data.detail && data.detail.error) || {};
+      if(res.status === 429){
+        const msg = errObj.message || 'Please wait 60 seconds before requesting another code.';
+        if(errBox){ errBox.textContent = msg; errBox.style.display = 'block'; }
+        showToast(msg);
+        return;
+      }
+      _renderEmailFailureError(errObj.message);
+      return;
+    }
+
+    session.otpIdentityType = 'email';
+    session.otpIdentity = email;
+    session.otpIntent = intent;
+    session.isSupabaseOtp = false;
+    session.isFirebaseOtp = false;
+
+    const masked = data.email_masked || email.replace(/^(.).+(@.*)$/, '$1***$2');
+    setTxt('otpTitle', dict.otp_title_email || 'Verify your email - code sent to your email');
+    setTxt('otpBackBtn', dict.otp_back_email || '← Change email');
+    const sub = document.getElementById('otpSubText');
+    if(sub){
+      sub.innerHTML = currentLang === 'kn'
+        ? `<strong>${masked}</strong> ಇಮೇಲ್‌ಗೆ ಕಳುಹಿಸಿದ 6-ಅಂಕಿಯ ಕೋಡ್ ನಮೂದಿಸಿ.`
+        : `Enter the 6-digit code sent to <strong>${masked}</strong>.`;
+    }
+    const errVerify = document.getElementById('otpVerifyError');
+    if(errVerify){ errVerify.style.display = 'none'; errVerify.textContent = ''; }
+    const inputOtp = document.getElementById('otpInput');
+    if(inputOtp){ inputOtp.value = ''; setTimeout(() => inputOtp.focus(), 60); }
+    goAuth('auth-otp');
+    startResendTimer(data.cooldown_seconds || 60);
+    showToast(currentLang === 'kn' ? '6-ಅಂಕಿಯ ಕೋಡ್ ಇಮೇಲ್‌ಗೆ ಕಳುಹಿಸಲಾಗಿದೆ' : `6-digit code sent to ${masked}`);
+  } catch (_) {
+    _renderEmailFailureError();
+  } finally {
+    if(btn){ btn.disabled = false; btn.textContent = dict.auth_send_email_otp || 'Send OTP'; }
+  }
+}
+
+function changeOtpIdentity(){
+  clearInterval(resendTimerHandle);
+  const prevType = session.otpIdentityType;
+  session.isSupabaseOtp = false;
+  session.otpIdentityType = null;
+  session.otpIdentity = null;
+  goAuth('auth-welcome');
+  switchOtpTab(prevType === 'email' ? 'email' : 'mobile', true);
+}
+
+async function startPhoneOtp(){
   const phone = getCleanPhone();
   const errBox = document.getElementById('authOtpError');
-  if(errBox){ errBox.style.display = 'none'; errBox.textContent = ''; }
-  if(phone.length !== 10){ showToast('Enter a valid 10-digit mobile number'); return; }
+  if(errBox){ errBox.style.display = 'none'; errBox.innerHTML = ''; }
+  if(phone.length !== 10){
+    const msg = currentLang === 'kn'
+      ? '6–9 ರಿಂದ ಪ್ರಾರಂಭವಾಗುವ ಮಾನ್ಯ 10-ಅಂಕಿಯ ಭಾರತೀಯ ಮೊಬೈಲ್ ಸಂಖ್ಯೆಯನ್ನು ನಮೂದಿಸಿ.'
+      : 'Enter a valid 10-digit Indian mobile number starting with 6–9.';
+    if(errBox){ errBox.textContent = msg; errBox.style.display = 'block'; }
+    showToast(msg);
+    document.getElementById('phoneInput')?.focus();
+    return;
+  }
+
+  const dict = (typeof I18N !== 'undefined' && I18N[currentLang]) || I18N.en;
   const btn = document.getElementById('authSendOtpBtn');
   if(btn) {
     btn.disabled = true;
-    btn.textContent = 'Sending OTP...';
+    btn.textContent = currentLang === 'kn' ? 'ಕಳುಹಿಸಲಾಗುತ್ತಿದೆ...' : 'Sending OTP...';
   }
 
-  const tryFirebaseOtp = async () => {
-    const fb = await _getAgroFirebase();
-    if(fb && typeof fb.sendFirebasePhoneOtp === 'function'){
-      if(btn) btn.textContent = 'Sending SMS via Firebase...';
-      await fb.sendFirebasePhoneOtp(phone, 'recaptcha-container');
-      session.phone = phone;
-      session.method = 'Firebase Phone OTP';
-      session.isFirebaseOtp = true;
-      const masked = `+91 ******${phone.slice(-4)}`;
-      document.getElementById('otpSubText').innerHTML = `Enter the 6-digit code sent via SMS to <strong>${masked}</strong>`;
-      const otpInputEl = document.getElementById('otpInput');
-      if(otpInputEl){
-        otpInputEl.value = '';
-        otpInputEl.focus();
-      }
-      goAuth('auth-otp');
-      startResendTimer(60);
-      showToast(`OTP sent successfully to ******${phone.slice(-4)}`);
-      initWebOTPAutoFill();
-      return true;
-    }
-    return false;
-  };
+  const headers = { 'Content-Type': 'application/json' };
+  const intent = window._authLinkIntent ? 'link' : 'signin';
+  if(intent === 'link' && session && session.token){
+    headers['Authorization'] = 'Bearer ' + session.token;
+  }
 
   try {
     const res = await _origFetch(_resolveBackendUrl('/api/auth/phone-otp/send'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ phone: '+91' + phone, role: session.role || 'farmer' })
+      headers,
+      body: JSON.stringify({ phone: '+91' + phone, role: session.role || 'farmer', intent })
     });
     const data = await res.json().catch(() => ({}));
     if(!res.ok){
-      // Driver OTP must pass through the server's per-phone and per-IP limits.
-      if(getLoginIntent() !== 'driver'){
-        try {
-          const fbSent = await tryFirebaseOtp();
-          if(fbSent) return;
-        } catch(fbErr) {
-          console.warn('Firebase Phone OTP fallback attempt notice:', fbErr);
-        }
+      const errObj = (data && data.detail && data.detail.error) || {};
+      if(res.status === 429 || res.status === 400){
+        const msg = errObj.message || 'Please wait before requesting another code.';
+        if(errBox){ errBox.textContent = msg; errBox.style.display = 'block'; }
+        showToast(msg);
+        return;
       }
-
-      let errMsg = getLoginIntent() === 'driver'
-        ? (res.status === 429 ? (data.detail?.error?.message || 'Please wait before requesting another code.') : 'Could not send a verification code right now. Please try again later.')
-        : (data.detail?.error?.message || (typeof data.detail === 'string' ? data.detail : ''));
-      if(!errMsg && res.status === 404){
-        errMsg = 'Live backend API is not connected on this domain yet. Use http://127.0.0.1:8000 locally or click "Explore as Guest Farmer".';
-      } else if(!errMsg){
-        errMsg = `Service error (HTTP ${res.status})`;
+      if(await _sendSupabasePhoneFallback(phone, dict)) return;
+      if(errObj.sms_degraded){
+        window._smsDegraded = true;
+        refreshSmsDegradedBanner();
       }
-      if(errBox){
-        errBox.textContent = errMsg;
-        errBox.style.display = 'block';
-        const guestBtn = document.getElementById('authGuestBtn');
-        if(guestBtn){
-          guestBtn.style.outline = '2px solid #2D5A27';
-          guestBtn.style.boxShadow = '0 0 10px rgba(45, 90, 39, 0.25)';
-        }
-      }
-      showToast(errMsg);
+      _renderSmsFallbackError(dict.auth_sms_fallback || errObj.message);
       return;
     }
+
     session.phone = phone;
-    session.method = 'Phone OTP';
+    session.otpIdentityType = 'phone';
+    session.otpIdentity = phone;
+    session.otpIntent = intent;
+    session.method = 'Mobile OTP';
     session.isFirebaseOtp = false;
+    session.isSupabaseOtp = false;
+
     const masked = data.phone_masked || `+91 ******${phone.slice(-4)}`;
-    document.getElementById('otpSubText').innerHTML = `Enter the 6-digit code sent via SMS to <strong>${masked}</strong>`;
+    setTxt('otpTitle', dict.otp_title || 'Verify your number - code sent via SMS');
+    setTxt('otpBackBtn', dict.otp_back || '← Change number');
+    document.getElementById('otpSubText').innerHTML = currentLang === 'kn'
+      ? `<strong>${masked}</strong> ಸಂಖ್ಯೆಗೆ SMS ಮೂಲಕ ಕಳುಹಿಸಿದ 6-ಅಂಕಿಯ ಕೋಡ್ ನಮೂದಿಸಿ.`
+      : `Enter the 6-digit code sent via SMS to <strong>${masked}</strong>.`;
+    const errVerify = document.getElementById('otpVerifyError');
+    if(errVerify){ errVerify.style.display = 'none'; errVerify.textContent = ''; }
     const otpInputEl = document.getElementById('otpInput');
     if(otpInputEl){
       otpInputEl.value = '';
-      otpInputEl.focus();
+      setTimeout(() => otpInputEl.focus(), 60);
     }
     goAuth('auth-otp');
-    startResendTimer(60);
-    showToast(`OTP sent successfully to ******${phone.slice(-4)}`);
+    startResendTimer(data.cooldown_seconds || 60);
+    showToast(currentLang === 'kn' ? 'OTP ಕಳುಹಿಸಲಾಗಿದೆ' : `OTP sent to ${masked}`);
     initWebOTPAutoFill();
   } catch(e){
-    console.warn('Backend phone-otp connection failed, attempting Firebase fallback:', e);
-    if(getLoginIntent() !== 'driver'){
-      try {
-        const fbSent = await tryFirebaseOtp();
-        if(fbSent) return;
-      } catch(fbErr) {
-        console.warn('Firebase Phone OTP catch attempt notice:', fbErr);
-      }
-    }
-    const msg = getLoginIntent() === 'driver'
-      ? 'Could not send a verification code right now. Please try again later.'
-      : 'Could not connect to server to send OTP. Please try again or click "Explore as Guest Farmer".';
-    if(errBox){
-      errBox.textContent = msg;
-      errBox.style.display = 'block';
-      const guestBtn = document.getElementById('authGuestBtn');
-      if(guestBtn){
-        guestBtn.style.outline = '2px solid #2D5A27';
-        guestBtn.style.boxShadow = '0 0 10px rgba(45, 90, 39, 0.25)';
-      }
-    }
-    showToast(msg);
+    if(await _sendSupabasePhoneFallback(phone, dict)) return;
+    _renderSmsFallbackError();
   } finally {
     if(btn) {
       btn.disabled = false;
-      btn.textContent = 'Send OTP';
+      btn.textContent = dict.auth_send_otp || 'Send OTP';
     }
   }
 }
 
 async function resendOtp(){
-  const phone = session.phone || getCleanPhone();
-  if(!phone){ showToast('Please go back and enter your number again'); goAuth('auth-welcome'); return; }
+  const isEmail = session.otpIdentityType === 'email';
   const line = document.getElementById('resendLine');
-  if(line) line.textContent = 'Sending new OTP...';
+  if(line) line.textContent = currentLang === 'kn' ? 'ಹೊಸ ಕೋಡ್ ಕಳುಹಿಸಲಾಗುತ್ತಿದೆ...' : 'Sending new code...';
 
-  const fb = await _getAgroFirebase();
-  if(getLoginIntent() !== 'driver' && (session.isFirebaseOtp || window.confirmationResult) && fb && typeof fb.sendFirebasePhoneOtp === 'function'){
+  const headers = { 'Content-Type': 'application/json' };
+  const intent = session.otpIntent || (window._authLinkIntent ? 'link' : 'signin');
+  if(session.isSupabaseOtp && !isEmail && window.supabaseClient?.auth){
     try {
-      await fb.sendFirebasePhoneOtp(phone, 'recaptcha-container');
-      startResendTimer(60);
-      showToast(`New OTP sent to ******${phone.slice(-4)}`);
-      initWebOTPAutoFill();
-      return;
-    } catch(fbErr) {
-      console.warn('Firebase Phone OTP resend failure:', fbErr);
-      showToast(fbErr?.message || 'Could not resend OTP via Firebase');
-      startResendTimer(30);
-      return;
-    }
+      const { error } = await window.supabaseClient.auth.signInWithOtp({ phone: session.otpIdentity, options: { channel: 'sms' } });
+      if(error) throw error;
+      startResendTimer(60); showToast('A new verification code was requested.');
+    } catch(_){ showToast('Could not resend the code. Please wait and try again.'); startResendTimer(60); }
+    return;
+  }
+  if(intent === 'link' && session && session.token){
+    headers['Authorization'] = 'Bearer ' + session.token;
   }
 
   try {
+    if(isEmail){
+      const email = session.otpIdentity || (document.getElementById('authEmailInput')?.value || '').trim().toLowerCase();
+      if(!email){ changeOtpIdentity(); return; }
+      const res = await _origFetch(_resolveBackendUrl('/api/auth/email-otp/send'), {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ email, role: session.role || 'farmer', intent })
+      });
+      const data = await res.json().catch(() => ({}));
+      if(!res.ok){
+        const errObj = (data && data.detail && data.detail.error) || {};
+        showToast(errObj.message || 'Please wait before requesting another code.');
+        startResendTimer(errObj.retry_after_seconds || 60);
+        return;
+      }
+      startResendTimer(data.cooldown_seconds || 60);
+      showToast(currentLang === 'kn' ? 'ಹೊಸ ಕೋಡ್ ಕಳುಹಿಸಲಾಗಿದೆ' : 'New verification code sent');
+      return;
+    }
+
+    const phone = session.phone || getCleanPhone();
+    if(!phone){ changeOtpIdentity(); return; }
     const res = await _origFetch(_resolveBackendUrl('/api/auth/phone-otp/send'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ phone: '+91' + phone, role: session.role || 'farmer' })
+      headers,
+      body: JSON.stringify({ phone: '+91' + phone, role: session.role || 'farmer', intent })
     });
     const data = await res.json().catch(() => ({}));
     if(!res.ok){
-      if(getLoginIntent() !== 'driver' && fb && typeof fb.sendFirebasePhoneOtp === 'function'){
-        try {
-          await fb.sendFirebasePhoneOtp(phone, 'recaptcha-container');
-          session.isFirebaseOtp = true;
-          startResendTimer(60);
-          showToast(`New OTP sent to ******${phone.slice(-4)}`);
-          initWebOTPAutoFill();
-          return;
-        } catch(fbErr) {}
-      }
-      const errMsg = data.detail?.error?.message || data.detail || 'Could not resend OTP';
-      showToast(errMsg);
-      startResendTimer(30);
+      const errObj = (data && data.detail && data.detail.error) || {};
+      showToast(errObj.message || 'Could not resend OTP');
+      startResendTimer(errObj.retry_after_seconds || 60);
       return;
     }
-    startResendTimer(60);
+    startResendTimer(data.cooldown_seconds || 60);
     showToast(`New OTP sent to ******${phone.slice(-4)}`);
     initWebOTPAutoFill();
   } catch(e){
-    if(getLoginIntent() !== 'driver' && fb && typeof fb.sendFirebasePhoneOtp === 'function'){
-      try {
-        await fb.sendFirebasePhoneOtp(phone, 'recaptcha-container');
-        session.isFirebaseOtp = true;
-        startResendTimer(60);
-        showToast(`New OTP sent to ******${phone.slice(-4)}`);
-        initWebOTPAutoFill();
-        return;
-      } catch(fbErr) {}
-    }
-    showToast('Could not resend OTP. Please check your connection.');
-    startResendTimer(30);
+    showToast('Could not resend code. Please check your connection.');
+    startResendTimer(60);
   }
 }
 
@@ -4796,115 +5148,111 @@ function initWebOTPAutoFill(){
 function startResendTimer(seconds = 60){
   const line = document.getElementById('resendLine');
   clearInterval(resendTimerHandle);
+  const renderTick = (sec) => {
+    if(!line) return;
+    if(sec <= 0){
+      line.innerHTML = `<button type="button" onclick="resendOtp()" style="border:0;padding:0;background:none;color:var(--forest);font:inherit;font-weight:700;cursor:pointer;text-decoration:underline;">${currentLang === 'kn' ? 'ಮತ್ತೊಮ್ಮೆ OTP ಕಳುಹಿಸಿ' : 'Resend OTP'}</button>`;
+    } else {
+      const m = String(Math.floor(sec/60)).padStart(2,'0');
+      const s = String(sec%60).padStart(2,'0');
+      line.innerHTML = `${currentLang === 'kn' ? 'ಮರುಕಳುಹಿಸಲು ಕಾಯಿರಿ:' : 'Resend OTP in'} <span>${m}:${s}</span>`;
+    }
+  };
+  renderTick(seconds);
   resendTimerHandle = setInterval(()=>{
     seconds--;
     if(seconds <= 0){
       clearInterval(resendTimerHandle);
-      line.innerHTML = `<a onclick="resendOtp()" style="color:var(--forest);font-weight:700;cursor:pointer;">Resend OTP</a>`;
+      renderTick(0);
     } else {
-      const m = String(Math.floor(seconds/60)).padStart(2,'0');
-      const s = String(seconds%60).padStart(2,'0');
-      line.innerHTML = `Resend OTP in <span>${m}:${s}</span>`;
+      renderTick(seconds);
     }
   }, 1000);
 }
 
+let _verifyingOtpInFlight = false;
 async function verifyOtp(){
+  if(_verifyingOtpInFlight) return;
   const code = (document.getElementById('otpInput')?.value || '').trim();
-  if(code.length !== 6){ showToast('Enter the complete 6-digit code'); return; }
+  const errVerify = document.getElementById('otpVerifyError');
+  if(errVerify){ errVerify.style.display = 'none'; errVerify.textContent = ''; }
+  if(!/^\d{6}$/.test(code)){
+    const msg = currentLang === 'kn' ? 'ಸಂಪೂರ್ಣ 6-ಅಂಕಿಯ ಕೋಡ್ ನಮೂದಿಸಿ.' : 'Enter the complete 6-digit code.';
+    if(errVerify){ errVerify.textContent = msg; errVerify.style.display = 'block'; }
+    showToast(msg);
+    return;
+  }
+
+  _verifyingOtpInFlight = true;
   const btn = document.getElementById('otpVerifyBtn');
   if(btn) {
     btn.disabled = true;
-    btn.textContent = 'Verifying...';
+    btn.textContent = currentLang === 'kn' ? 'ಪರಿಶೀಲಿಸಲಾಗುತ್ತಿದೆ...' : 'Verifying...';
+  }
+
+  const isEmail = session.otpIdentityType === 'email';
+  const intent = session.otpIntent || (window._authLinkIntent ? 'link' : 'signin');
+  const headers = { 'Content-Type': 'application/json' };
+  if(intent === 'link' && session && session.token){
+    headers['Authorization'] = 'Bearer ' + session.token;
   }
 
   try {
-    const phone = session.phone || getCleanPhone();
-
-    const fb = await _getAgroFirebase();
-    if((session.isFirebaseOtp || window.confirmationResult) && fb && typeof fb.verifyFirebasePhoneOtp === 'function'){
-      try {
-        const userCred = await fb.verifyFirebasePhoneOtp(code);
-        const fbUser = userCred?.user || {};
-        clearInterval(resendTimerHandle);
-        if(window._otpAbortController){
-          try { window._otpAbortController.abort(); } catch(_) {}
-        }
-        session.signedIn = true;
-        session.isGuest = false;
-        session.method = 'Firebase Phone OTP';
-        session.userId = fbUser.uid || ('farmer_' + phone);
-        session.phone = phone;
-        const fbToken = fbUser.getIdToken ? await fbUser.getIdToken().catch(() => null) : null;
-        if(fbToken){
-          session.token = fbToken;
-          localStorage.setItem('kisanToken', fbToken);
-        }
-        localStorage.setItem('agroAiSession', JSON.stringify(session));
-        if(await maybeRouteDriverAfterLogin()) return;
-
-        document.querySelectorAll('.auth-view').forEach(v => {
-          v.classList.remove('active');
-          v.style.display = 'none';
-        });
-        document.body.classList.remove('authing');
-
-        if(!farmerProfile || !farmerProfile.name){
-          if(!farmerProfile){
-            farmerProfile = {
-              name: '',
-              state: 'Karnataka',
-              village: '',
-              land: '',
-              crop: ''
-            };
-          }
-          goAuth('auth-profile');
-          showToast('Number verified! Please complete your farmer profile.');
-        } else {
-          applyProfile();
-          const authRedirect = sessionStorage.getItem('authRedirect');
-          if(authRedirect){
-            sessionStorage.removeItem('authRedirect');
-            goAfterAuth(authRedirect);
-          } else {
-            go('home');
-          }
-          showToast('Verified — Welcome to Agro AI!');
-        }
-        return;
-      } catch(fbErr) {
-        showToast(fbErr?.message || 'Invalid or expired Firebase verification code');
-        return;
+    let data;
+    if(session.isSupabaseOtp && !isEmail && !window._authLinkIntent && window.supabaseClient?.auth){
+      const { data: supaData, error: supaError } = await window.supabaseClient.auth.verifyOtp({ phone: session.otpIdentity, token: code, type: 'sms' });
+      if(supaError || !supaData?.user || !supaData?.session){
+        const errMsg = 'Incorrect or expired verification code. Please check it and try again.';
+        if(errVerify){ errVerify.textContent = errMsg; errVerify.style.display = 'block'; }
+        showToast(errMsg); return;
+      }
+      data = { access_token: supaData.session.access_token, user: supaData.user, is_new_user: !farmerProfile };
+      session.isSupabaseOtp = false;
+    } else {
+      const endpoint = isEmail ? '/api/auth/email-otp/verify' : '/api/auth/phone-otp/verify';
+      const payload = isEmail
+        ? { email: session.otpIdentity, token: code, role: session.role || 'farmer', intent }
+        : { phone: '+91' + (session.phone || getCleanPhone()), token: code, role: session.role || 'farmer', intent };
+      const res = await _origFetch(_resolveBackendUrl(endpoint), { method: 'POST', headers, body: JSON.stringify(payload) });
+      data = await res.json().catch(() => ({}));
+      if(!res.ok){
+        const errMsg = data?.detail?.error?.message || 'Incorrect or expired verification code.';
+        if(errVerify){ errVerify.textContent = errMsg; errVerify.style.display = 'block'; }
+        showToast(errMsg); return;
       }
     }
 
-    const res = await _origFetch(_resolveBackendUrl('/api/auth/phone-otp/verify'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        phone: '+91' + phone,
-        token: code,
-        role: session.role || 'farmer'
-      })
-    });
-    const data = await res.json().catch(() => ({}));
-    if(!res.ok){
-      showToast(data.detail?.error?.message || 'Invalid or expired OTP code');
-      return;
-    }
     clearInterval(resendTimerHandle);
     if(window._otpAbortController){
       try { window._otpAbortController.abort(); } catch(_) {}
     }
+
+    const u = data.user || {};
     session.signedIn = true;
     session.isGuest = false;
-    session.method = 'Phone OTP';
-    session.token = data.access_token;
-    session.userId = data.user?.farmer_id || data.user?.id || ('farmer_' + phone);
-    session.phone = phone;
+    session.token = data.access_token || session.token;
+    session.userId = u.farmer_id || u.id || session.userId;
+    if(u.phone) session.phone = String(u.phone).replace(/^\+91/, '');
+    if(u.email){
+      session.email = u.email;
+      session.google = session.google || { name: u.full_name || u.email.split('@')[0], email: u.email };
+    }
+    session.method = u.sign_in_method || (isEmail ? 'Email OTP' : 'Mobile OTP');
+    session.securityState = u;
     localStorage.setItem('agroAiSession', JSON.stringify(session));
-    if(data.access_token) localStorage.setItem('kisanToken', data.access_token);
+    if(data.access_token){
+      localStorage.setItem('kisanToken', data.access_token);
+      localStorage.setItem('kisanAuth', 'true');
+    }
+
+    if(intent === 'link'){
+      window._authLinkIntent = false;
+      cancelIdentityLinkFlow();
+      renderAccount();
+      showToast(currentLang === 'kn' ? 'ಖಾತೆಗೆ ಯಶಸ್ವಿಯಾಗಿ ಜೋಡಿಸಲಾಗಿದೆ!' : 'Verification method linked to your account!');
+      return;
+    }
+
     if(await maybeRouteDriverAfterLogin()) return;
 
     document.querySelectorAll('.auth-view').forEach(v => {
@@ -4913,7 +5261,6 @@ async function verifyOtp(){
     });
     document.body.classList.remove('authing');
 
-    // Routing: New users go to profile onboarding, existing users go to home or redirected feature
     if(data.is_new_user || !farmerProfile || !farmerProfile.name){
       if(!farmerProfile){
         farmerProfile = {
@@ -4924,8 +5271,8 @@ async function verifyOtp(){
           crop: ''
         };
       }
-      goAuth('auth-profile');
-      showToast('Number verified! Please complete your farmer profile.');
+      enterProfileSetup();
+      showToast(currentLang === 'kn' ? 'ಪರಿಶೀಲನೆ ಪೂರ್ಣಗೊಂಡಿದೆ!' : 'Verified! Complete your farm profile.');
     } else {
       applyProfile();
       const authRedirect = sessionStorage.getItem('authRedirect');
@@ -4935,14 +5282,17 @@ async function verifyOtp(){
       } else {
         go('home');
       }
-      showToast('Verified — Welcome to Agro AI!');
+      showToast(currentLang === 'kn' ? 'ಸ್ವಾಗತ — Agro AI!' : 'Verified — Welcome to Agro AI!');
     }
   } catch(e){
-    showToast('Verification failed. Please check your connection.');
+    const msg = 'Verification failed. Please check your connection.';
+    if(errVerify){ errVerify.textContent = msg; errVerify.style.display = 'block'; }
+    showToast(msg);
   } finally {
+    _verifyingOtpInFlight = false;
     if(btn) {
       btn.disabled = false;
-      btn.textContent = 'Verify & continue';
+      btn.textContent = ((typeof I18N !== 'undefined' && I18N[currentLang]) || I18N.en).otp_verify || 'Verify & continue';
     }
   }
 }
@@ -5021,46 +5371,112 @@ function applyProfile(){
   renderReportsList();
 }
 
+async function refreshAccountSecurityFromServer(){
+  const tok = (session && session.token) || localStorage.getItem('kisanToken') || '';
+  if(!tok || (session && session.isGuest)) return;
+  try {
+    const res = await _origFetch(_resolveBackendUrl('/api/auth/me'), {
+      headers: { 'Authorization': 'Bearer ' + tok },
+      cache: 'no-store'
+    });
+    if(!res.ok) return;
+    const me = await res.json();
+    session.securityState = me;
+    if(me.sign_in_method) session.method = me.sign_in_method;
+    if(me.phone) session.phone = String(me.phone).replace(/^\+91/, '');
+    if(me.email) session.email = me.email;
+    localStorage.setItem('agroAiSession', JSON.stringify(session));
+    _paintAccountSecurityRows();
+  } catch (_) {}
+}
+
+function _paintAccountSecurityRows(){
+  const dict = (typeof I18N !== 'undefined' && I18N[currentLang]) || I18N.en;
+  const setT = (id, v) => { const el = document.getElementById(id); if(el) el.textContent = v; };
+  const setH = (id, h) => { const el = document.getElementById(id); if(el) el.innerHTML = h; };
+  const escH = (s) => String(s || '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+
+  setT('acctSecLogin', dict.acct_sec_login || 'Account security');
+  setT('acctLblMethod', dict.acct_lbl_method || 'Sign-in method');
+  setT('acctLblMobileStatus', dict.acct_lbl_mobile || 'Mobile');
+  setT('acctLblEmailStatus', dict.acct_lbl_email || 'Email');
+  setT('acctLblGoogleStatus', dict.acct_lbl_google || 'Google');
+  setT('acctLblSessions', dict.acct_lbl_sessions || 'Active session');
+
+  const isRealUser = Boolean(session && session.signedIn && !session.isGuest);
+  const isGuestSession = Boolean(session && session.signedIn && session.isGuest);
+
+  if(!isRealUser){
+    setT('acctMethod', isGuestSession ? 'Guest Farmer (unverified)' : 'Not signed in');
+    setT('acctValMobile', dict.acct_not_verified || 'Not verified');
+    setT('acctValEmail', dict.acct_not_verified || 'Not verified');
+    setT('acctValGoogle', dict.acct_not_linked || 'Not linked');
+    setT('acctValSessions', isGuestSession ? 'Temporary guest session' : 'None');
+    return;
+  }
+
+  const sec = session.securityState || {};
+  const methodLabel = sec.sign_in_method || (session.method === 'Google' ? 'Google' : (session.method || 'Signed in'));
+  setT('acctMethod', methodLabel);
+
+  const phoneVer = sec.phone_verified !== undefined ? Boolean(sec.phone_verified) : Boolean(session.phone);
+  const phoneMask = sec.phone_masked || (session.phone ? `+91 ******${String(session.phone).slice(-4)}` : '');
+  if(phoneVer){
+    setH('acctValMobile', `<span class="pill pill-forest">✓ ${escH(dict.acct_verified || 'Verified')}</span>${phoneMask ? ' <span style="font-size:12px;color:var(--ink-soft);">' + escH(phoneMask) + '</span>' : ''}`);
+  } else {
+    setH('acctValMobile', `<span style="color:#8A4E0F;">${escH(dict.acct_not_verified || 'Not verified')}</span><button type="button" class="acct-sec-action" onclick="openLinkIdentityFlow('mobile')">${escH(dict.acct_add_mobile || 'Add mobile')}</button>`);
+  }
+
+  const realEmail = sec.email || session.email || (session.google && session.google.email) || '';
+  const emailVer = sec.email_verified !== undefined ? Boolean(sec.email_verified) : Boolean(realEmail && !realEmail.endsWith('@farmer.agroai.in'));
+  const emailMask = sec.email_masked || (realEmail ? realEmail.replace(/^(.).+(@.*)$/, '$1***$2') : '');
+  if(emailVer){
+    setH('acctValEmail', `<span class="pill pill-forest">✓ ${escH(dict.acct_verified || 'Verified')}</span>${emailMask ? ' <span style="font-size:12px;color:var(--ink-soft);">' + escH(emailMask) + '</span>' : ''}`);
+  } else {
+    setH('acctValEmail', `<span style="color:#8A4E0F;">${escH(dict.acct_not_verified || 'Not verified')}</span><button type="button" class="acct-sec-action" onclick="openLinkIdentityFlow('email')">${escH(dict.acct_add_email || 'Add email')}</button>`);
+  }
+
+  const googleLinked = sec.google_linked !== undefined ? Boolean(sec.google_linked) : Boolean(session.method === 'Google' || session.google);
+  setH('acctValGoogle', googleLinked
+    ? `<span class="pill pill-forest">✓ ${escH(dict.acct_linked || 'Linked')}</span>`
+    : `<span class="muted">${escH(dict.acct_not_linked || 'Not linked')}</span>`);
+
+  setT('acctValSessions', currentLang === 'kn' ? 'ಈ ಸಾಧನ (ಸಕ್ರಿಯ)' : 'This device (active)');
+}
+
 function renderAccount(){
   const setT = (id, v) => { const el = document.getElementById(id); if(el) el.textContent = v; };
   const isRealUser = Boolean(session && session.signedIn && !session.isGuest);
   const isGuestSession = Boolean(session && session.signedIn && session.isGuest);
 
   if(!isRealUser){
-    // Never show an identity, 2FA or device claim for a visitor who has not authenticated.
     setT('acctAvatar', '?');
     setT('acctName', isGuestSession ? 'Guest Farmer' : 'Not signed in');
     setT('acctMeta', isGuestSession
-      ? 'Guest session (demo data) · Log in to save your own account'
-      : 'Log in to see your account and security settings');
-    setT('acctMethod', isGuestSession ? 'Guest (not authenticated)' : 'Not signed in');
-    setT('acctVal2fa', '—');
-    setT('acctValSessions', '—');
+      ? 'Guest session · Sign in to verify and save your farm account'
+      : 'Sign in to view your farm profile and account security');
     if(!isGuestSession){
       setT('acctVillage', '—'); setT('acctState', '—'); setT('acctLand', '—'); setT('acctCrop', '—');
     }
     setT('acctLangRow', (LANGS.find(l=>l.code===currentLang)||{}).label || 'English');
+    _paintAccountSecurityRows();
     return;
   }
 
   const prof = farmerProfile || {};
-  const displayName = prof.name || (session.google && session.google.name) || 'Farmer';
+  const displayName = prof.name || (session.google && session.google.name) || (session.securityState && session.securityState.full_name) || 'Farmer';
   setT('acctAvatar', displayName.charAt(0).toUpperCase());
   setT('acctName', displayName);
-  const phoneLabel = session.phone ? `+91 ${session.phone.slice(0,5)} ${session.phone.slice(5)}` : '';
-  const idLabel = (session.method === 'Google' && session.google && session.google.email)
-    ? session.google.email
-    : (phoneLabel || (session.google && session.google.email) || 'Account');
+  const sec = session.securityState || {};
+  const idLabel = sec.phone_masked || sec.email_masked || (session.phone ? `+91 ******${String(session.phone).slice(-4)}` : '') || (session.google && session.google.email) || 'Verified account';
   setT('acctMeta', `${idLabel} · Signed in`);
   setT('acctVillage', prof.village || '—');
   setT('acctState', prof.state || '—');
   setT('acctLand', prof.land ? prof.land + ' acres' : '—');
   setT('acctCrop', prof.crop || '—');
   setT('acctLangRow', (LANGS.find(l=>l.code===currentLang)||{}).label || 'English');
-  setT('acctMethod', session.method === 'Google' ? 'Google Sign-In' : (session.method || 'Signed in'));
-  // Agro AI does not track 2FA or per-device sessions, so do not claim any.
-  setT('acctVal2fa', session.method === 'Google' ? 'Managed by your Google account' : 'Not set up');
-  setT('acctValSessions', 'This device');
+  _paintAccountSecurityRows();
+  refreshAccountSecurityFromServer();
 }
 function signOut(){
   if(!confirm('Sign out of Agro AI on this device?')) return;
@@ -5250,6 +5666,9 @@ function applyTranslations(lang){
   setTxt('authDividerText', dict.auth_divider);
   setTxt('authPhoneLabel', dict.auth_phone_lbl);
   setTxt('authSendOtpBtn', dict.auth_send_otp);
+  setTxt('emailOtpChoice', dict.auth_email_otp || I18N.en.auth_email_otp);
+  setTxt('authEmailLabel', dict.auth_email_label || I18N.en.auth_email_label);
+  setTxt('authSendEmailOtpBtn', dict.auth_send_email_otp || I18N.en.auth_send_email_otp);
   if (document.getElementById('authGuestBtn')) setTxt('authGuestBtn', dict.auth_guest_btn);
   if (document.getElementById('authGuestTopBtnText')) setTxt('authGuestTopBtnText', dict.auth_guest_btn ? dict.auth_guest_btn.replace(/^🌾\s*/, '') : 'Login as Guest Farmer (Instant Access)');
   setHtml('authFinePrint', dict.auth_fine_print);
@@ -5466,8 +5885,6 @@ function applyTranslations(lang){
   SUGGESTIONS = SUGGESTIONS_I18N[lang] || SUGGESTIONS_I18N.en;
   renderSuggestChips();
 
-  renderDayStrip();
-
   // Re-render diagnosis card in new language if one exists
   if(lastDiagnosedResult){
     const area = document.getElementById('diagnoseResultArea');
@@ -5498,7 +5915,7 @@ function applyTranslations(lang){
   renderReportsList();
 }
 
-function setLang(code){
+function setLang(code, refreshViewData = true){
   currentLang = code;
   localStorage.setItem('agroAiLang', code);
 
@@ -5520,8 +5937,15 @@ function setLang(code){
   if(hat) hat.textContent = g.adv;
 
   renderGptLangBar();
-  loadRealWeather();
-  loadDailyFarmReport();
+  if (refreshViewData) {
+    const activeView = document.querySelector('.view.active')?.dataset.view;
+    if (activeView === 'home') {
+      loadRealWeather();
+      loadDailyFarmReport();
+    } else if (activeView === 'weather') {
+      loadRealWeather();
+    }
+  }
 }
 
 function renderGptLangBar(){
@@ -6368,7 +6792,7 @@ function renderDailyWaBanner() {
       const prefix = isKn ? "ದೈನಂದಿನ ವರದಿಯನ್ನು ಪ್ರತಿದಿನ ಬೆಳಿಗ್ಗೆ 6:30 ಕ್ಕೆ " : (isHi ? "दैनिक रिपोर्ट सुबह 6:30 बजे " : "Daily brief will be sent to ");
       const suffix = isKn ? " ಸಂಖ್ಯೆಗೆ ಕಳುಹಿಸಲಾಗುತ್ತದೆ." : (isHi ? " पर भेजी जाएगी।" : " at 6:30 AM IST.");
       const changeText = isKn ? "ಸಂಖ್ಯೆ ಬದಲಿಸಿ" : (isHi ? "नंबर बदलें" : "Change number");
-      descEl.innerHTML = `${prefix}<strong style="color:var(--ink);" id="dailyBriefPhone">${cleanNum}</strong>${suffix} <a href="javascript:void(0)" onclick="changeDailyBriefPhone()" style="color:var(--ink-soft);text-decoration:underline;margin-left:4px;">${changeText}</a>`;
+      descEl.innerHTML = `${prefix}<strong style="color:var(--ink);" id="dailyBriefPhone">${cleanNum}</strong>${suffix} <button type="button" onclick="changeDailyBriefPhone()" style="border:0;padding:0;background:none;font:inherit;color:var(--ink-soft);text-decoration:underline;margin-left:4px;cursor:pointer;">${changeText}</button>`;
     }
   } else {
     banner.style.background = "#F9FAFB";
@@ -6388,7 +6812,7 @@ function renderDailyWaBanner() {
           ? "प्रतिदिन सुबह 6:30 बजे अपने मोबाइल पर निःशुल्क कृषि रिपोर्ट पाने के लिए नंबर जोड़ें।"
           : "Get a free personalized daily brief delivered to your phone at 6:30 AM IST.");
       const setupText = isKn ? "ವಾಟ್ಸಾಪ್ ಸಂಖ್ಯೆ ಸೇರಿಸಿ" : (isHi ? "व्हाट्सएप नंबर जोड़ें" : "Set up WhatsApp notifications");
-      descEl.innerHTML = `${desc} <a href="javascript:void(0)" onclick="changeDailyBriefPhone()" style="color:var(--forest);font-weight:600;text-decoration:underline;margin-left:4px;">${setupText} →</a>`;
+      descEl.innerHTML = `${desc} <button type="button" onclick="changeDailyBriefPhone()" style="border:0;padding:0;background:none;font:inherit;color:var(--forest);font-weight:600;text-decoration:underline;margin-left:4px;cursor:pointer;">${setupText} →</button>`;
     }
   }
 }
@@ -6521,7 +6945,6 @@ function initChat(){
   renderSuggestChips();
   renderGptLangBar();
   renderAgroGptHistory();
-  loadDailyFarmReport();
 }
 
 /* ================= WEATHER (WIRED TO API) ================= */
@@ -6944,7 +7367,8 @@ document.addEventListener('click', (ev) => {
 });
 
 SharedLocationService.subscribe((newLoc) => {
-  loadRealWeather(false);
+  const activeView = document.querySelector('.view.active')?.dataset.view;
+  if (activeView === 'home' || activeView === 'weather') loadRealWeather(false);
   if (typeof lSyncSharedBanner === 'function') {
     lSyncSharedBanner();
   }
@@ -8557,9 +8981,8 @@ document.addEventListener('DOMContentLoaded', () => {
     hideSplash();
   }, 1800);
 
-  setLang(currentLang);
-  renderDayStrip();
-  initChat();
+  // The initial `go()` below loads only data needed by the route being opened.
+  setLang(currentLang, false);
 
   const isOAuthCallback =
     window.location.pathname === '/auth/callback' ||
@@ -8577,6 +9000,7 @@ document.addEventListener('DOMContentLoaded', () => {
     '/mandi.html':    'market',
     '/schemes':       'schemes',
     '/schemes.html':  'schemes',
+    '/my-land':       'schemes',
     '/plans':         'plans',
     '/plans.html':    'plans',
     '/about':         'about',
@@ -8608,6 +9032,9 @@ document.addEventListener('DOMContentLoaded', () => {
       applyProfile();
     }
     go(publicTarget);
+    if(window.location.pathname === '/my-land'){
+      setTimeout(() => { if(window.AgroSchemesLand) window.AgroSchemesLand.switchTab('myland'); }, 100);
+    }
   } else if(session && session.signedIn && farmerProfile){
     // If user is already signed in and profile exists, go directly to Home and hide all auth views!
     hideSplash();
@@ -8641,7 +9068,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Register service worker & clear any stale caches so latest Auth UI and logos are always shown
   if('caches' in window){
-    caches.keys().then(keys => keys.forEach(k => { if(k !== 'agroai-v17-kannada-fix') caches.delete(k); })).catch(()=>{});
+    caches.keys().then(keys => keys.forEach(k => { if(k !== 'agroai-v19-guest-session-singleflight') caches.delete(k); })).catch(()=>{});
   }
   const isCapNative = Boolean(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
   if('serviceWorker' in navigator && !isCapNative){
@@ -8650,7 +9077,7 @@ document.addEventListener('DOMContentLoaded', () => {
         window.location.reload();
       }
     });
-    navigator.serviceWorker.register('./sw.js?v=17').then(reg => {
+    navigator.serviceWorker.register('./sw.js?v=20').then(reg => {
       try { reg.update(); } catch(e){}
     }).catch(()=>{});
   }
@@ -11236,6 +11663,7 @@ async function updateSellerOrderStatus(orderId, newStatus) {
     '/mandi.html':    'market',
     '/schemes':       'schemes',
     '/schemes.html':  'schemes',
+    '/my-land':       'schemes',
     '/plans':         'plans',
     '/plans.html':    'plans',
     '/about':         'about',

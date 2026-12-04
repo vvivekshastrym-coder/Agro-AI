@@ -147,11 +147,24 @@ async def join_waitlist(body: WaitlistRequest, db: Session = Depends(get_db), us
 
 
 # ─── Driver application ─────────────────────────────────────────────────────
+def _user_has_verified_phone(user: User) -> bool:
+    if not user.phone:
+        return False
+    if getattr(user, "phone_verified_at", None) is not None:
+        return True
+    return bool(user.is_verified and getattr(user, "auth_provider", None) in ("phone_otp", None) and (user.id or "").startswith("farmer_"))
+
+
 @router.get("/me")
 async def get_my_application(db: Session = Depends(get_db), user: User = Depends(require_member)):
     p = _profile(db, user)
     if p is None:
         return {"profile": None, "status": None}
+    if not p.phone_verified and _user_has_verified_phone(user):
+        e164 = _user_phone_e164(user)
+        if e164:
+            p.phone, p.phone_verified = e164, True
+            db.commit()
     data = N.serialize_for_driver(db, p)
     data["timeline"] = [t for t in N.timeline_for(db, p, include_actor=False)
                         if t["action"].startswith(DRIVER_VISIBLE_ACTIONS)]
@@ -189,7 +202,7 @@ async def start_application(request: Request, db: Session = Depends(get_db), use
     if p is None:
         phone = _user_phone_e164(user)
         p = DriverProfile(user_id=user.id, full_name=(user.full_name if user.full_name and not user.full_name.startswith("Farmer (") else None),
-                          phone=phone, phone_verified=bool(phone), status="draft", languages=[], licence_class=[])
+                          phone=phone, phone_verified=False, status="draft", languages=[], licence_class=[])
         db.add(p)
         try:
             db.flush()
@@ -584,7 +597,7 @@ async def send_phone_otp_for_driver(body: PhoneSend, request: Request, db: Sessi
     if not V.normalize_indian_phone_e164(body.phone):
         raise _err(422, "INVALID_PHONE", "Enter a valid 10-digit Indian mobile number.")
     from . import auth as auth_router  # reuse SMS dispatch + per-phone and per-IP limits
-    await auth_router.send_phone_otp(auth_router.PhoneOtpSendRequest(phone=body.phone), request, db)
+    await auth_router.send_phone_otp(auth_router.PhoneOtpSendRequest(phone=body.phone, role="driver"), request, db, user)
     return {"status": "sent", "message": "We sent a 6-digit code by SMS."}
 
 
@@ -599,13 +612,19 @@ async def verify_phone_for_driver(body: PhoneVerify, db: Session = Depends(get_d
         raise _err(409, "IDENTITY_LOCKED", "Phone cannot be changed after submission. Contact support.")
     consume_phone_otp(db, e164, body.otp)
     p.phone, p.phone_verified = e164, True
+    digits = e164[3:]
+    conflict = db.query(User).filter(User.phone.in_([digits, e164]), User.id != user.id).first()
+    if conflict is None:
+        user.phone = digits
+        user.phone_verified_at = N.now_utc()
+        user.is_verified = True
     db.commit()
     return N.serialize_for_driver(db, p)
 
 
 def consume_phone_otp(db: Session, e164: str, otp: str) -> None:
-    """Checks and burns a code sent by /api/auth/phone-otp/send (3 attempts, expiry, constant-time
-    compare). Raises a generic 400 on any failure. Shared by driver and company-owner verification."""
+    """Checks and burns a code sent by /api/auth/phone-otp/send (max 5 attempts, expiry, constant-time
+    compare). Raises a generic 400 on any failure. Shared by driver, company-owner, and seller verification."""
     from . import auth as auth_router
     if not otp.isdigit() or len(otp) != 6:
         raise _err(422, "INVALID_CODE", "Enter the 6-digit code.")
@@ -616,7 +635,7 @@ def consume_phone_otp(db: Session, e164: str, otp: str) -> None:
     expires = rec.expires_at if rec else (mem or {}).get("expires_at", 0)
     attempts = (rec.attempts if rec else (mem or {}).get("attempts", 0)) + 1
     generic = _err(400, "INVALID_CODE", "That code is not valid or has expired. Request a new code.")
-    if not expected or time.time() > expires or attempts > 3:
+    if not expected or expected == "LOCKED" or time.time() > expires or attempts > auth_router.MAX_OTP_ATTEMPTS:
         if rec:
             db.delete(rec)
             db.commit()
@@ -662,6 +681,20 @@ async def give_consent(body: ConsentBody, request: Request, db: Session = Depend
 @router.post("/me/submit")
 async def submit_application(request: Request, db: Session = Depends(get_db), user: User = Depends(require_member)):
     p = _own_profile(db, user)
+    if not p.phone_verified and _user_has_verified_phone(user):
+        e164 = _user_phone_e164(user)
+        if e164:
+            p.phone, p.phone_verified = e164, True
+            db.commit()
+    if not p.phone or not p.phone_verified:
+        from ..services.otp_health import is_channel_degraded
+        sms_down = is_channel_degraded(db, "sms")
+        msg = (
+            "Verify your mobile number to submit. SMS verification is temporarily unavailable right now — your progress is saved; please try verifying your mobile number again shortly."
+            if sms_down
+            else "Verify your mobile number to submit. Your progress is saved."
+        )
+        raise _err(403, "PHONE_VERIFICATION_REQUIRED", msg)
     if p.status not in N.SUBMITTABLE_STATUSES:
         raise _err(409, "ALREADY_SUBMITTED", "Your application has already been submitted.")
     since = N.now_utc() - dt.timedelta(days=1)

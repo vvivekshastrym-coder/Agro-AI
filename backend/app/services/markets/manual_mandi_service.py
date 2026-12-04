@@ -62,6 +62,19 @@ ALLOWED_EVIDENCE_MIMES = {
 }
 MAX_EVIDENCE_BYTES = 5 * 1024 * 1024  # 5 MB
 
+
+def _content_matches_mime(data: bytes, mime: str) -> bool:
+    """The declared type comes from the browser; check the file's own magic bytes too."""
+    if mime == "image/jpeg":
+        return data[:3] == b"\xff\xd8\xff"
+    if mime == "image/png":
+        return data[:8] == b"\x89PNG\r\n\x1a\n"
+    if mime == "image/webp":
+        return data[:4] == b"RIFF" and data[8:12] == b"WEBP"
+    if mime == "application/pdf":
+        return data[:5] == b"%PDF-"
+    return False
+
 CANONICAL_COMMODITIES: List[Tuple[str, str, List[str]]] = [
     ("Tomato", "Vegetables", []),
     ("Onion", "Vegetables", []),
@@ -919,6 +932,8 @@ class ManualMandiService:
             raise ValueError("Unsupported file type. Allowed: JPG, PNG, WebP, PDF.")
         if not content_bytes or len(content_bytes) > MAX_EVIDENCE_BYTES:
             raise ValueError("Evidence file must be between 1 byte and 5 MB.")
+        if not _content_matches_mime(content_bytes, content_type):
+            raise ValueError("File contents do not match its type. Allowed: JPG, PNG, WebP, PDF.")
 
         record = db.query(MandiPriceRecord).filter(MandiPriceRecord.id == price_id).first()
         if not record:

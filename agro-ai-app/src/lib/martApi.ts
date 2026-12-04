@@ -39,6 +39,7 @@ export type MartConfig = {
 export type MartQuery = {
   q?: string; category?: string; sort?: "newest" | "price_asc" | "price_desc" | "name";
   in_stock?: boolean; pincode?: string; page?: number; page_size?: number;
+  min_price_paise?: number; max_price_paise?: number; seller_type?: "general" | "fertilizer_only";
 };
 
 export class MartError extends Error {
@@ -113,6 +114,29 @@ async function authed<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
   return body as T;
 }
+
+export async function sellerRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+  return authed<T>(`/seller${path}`, init);
+}
+
+export async function uploadSellerFile<T>(path: string, field: string, file: File, extra: Record<string, string> = {}): Promise<T> {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session?.access_token) throw new MartError("Sign in to manage your seller account.", 401, "SIGN_IN_REQUIRED");
+  const body = new FormData();
+  body.set(field, file);
+  Object.entries(extra).forEach(([key, value]) => body.set(key, value));
+  const response = await fetch(`${API_BASE_URL}/api/mart/v1${path}`, {
+    method: "POST", body, cache: "no-store",
+    headers: { Authorization: `Bearer ${session.access_token}`, "X-Agro-Client": "android" },
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const err = result?.detail?.error;
+    throw new MartError(err?.message || "The seller upload could not be completed.", response.status, err?.code);
+  }
+  return result as T;
+}
+
 const post = <T,>(path: string, body: unknown, headers?: Record<string, string>) =>
   authed<T>(path, { method: "POST", body: JSON.stringify(body), headers });
 

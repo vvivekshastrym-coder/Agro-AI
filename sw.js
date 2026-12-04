@@ -1,5 +1,5 @@
 // Agro AI Service Worker for Offline Farming Support
-const CACHE_NAME = 'agroai-v18-custom-logo';
+const CACHE_NAME = 'agroai-v20-otp-auth-refresh';
 const ASSETS = [
   './',
   './index.html',
@@ -11,6 +11,7 @@ const ASSETS = [
   './js/engine/supabase.js',
   './js/engine/core.js',
   './js/engine/api.js',
+  './js/engine/singleflight.js',
   './js/engine/reports.js',
   './js/engine/whatsapp.js',
   './js/components/nav.js',

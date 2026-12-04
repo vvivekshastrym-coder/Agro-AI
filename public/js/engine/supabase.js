@@ -197,7 +197,9 @@
         console.warn('Failed to initialize Google Identity Services:', e);
       }
     } else {
-      setTimeout(initGoogleIdentity, 300);
+      // Google sign-in uses Supabase OAuth; GIS is optional and must not poll
+      // forever when its third-party script is intentionally not preloaded.
+      return;
     }
   }
 

@@ -1212,6 +1212,20 @@ export default function Onboarding() {
                 <p className="text-xs text-ink-soft italic">No crops added yet (can add later)</p>
               )}
             </div>
+
+            {/* Optional gentle prompt: Add a second way to sign in */}
+            <div className="p-3.5 rounded-xl bg-cream border border-saffron/50 space-y-1.5">
+              <div className="text-xs font-bold text-forest">
+                {prefLang === "kn"
+                  ? "ಲಾಗಿನ್ ಮಾಡಲು ಎರಡನೇ ವಿಧಾನವನ್ನು ಸೇರಿಸಿ (ಐಚ್ಛಿಕ)"
+                  : "Add a second way to sign in (optional)"}
+              </div>
+              <p className="text-[11px] text-ink-soft leading-relaxed">
+                {prefLang === "kn"
+                  ? "ನೋಂದಣಿ ನಂತರ ಪ್ರೊಫೈಲ್ > ಖಾತೆ ಭದ್ರತೆಯಲ್ಲಿ ಮೊಬೈಲ್ ಅಥವಾ ಇಮೇಲ್ ಜೋಡಿಸಬಹುದು."
+                  : "After finishing setup, you can link both mobile and email anytime in Profile → Account security, or skip for now."}
+              </p>
+            </div>
           </div>
         )}
       </main>

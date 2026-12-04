@@ -1,12 +1,12 @@
 """
 Agro AI Production SMS Service
-Provides real SMS OTP dispatch via major Indian and global SMS providers:
-1. Twilio (Global / India)
-2. MSG91 (India DLT-compliant)
-3. 2Factor.in (India dedicated OTP SMS)
-4. Fast2SMS (India Quick SMS)
+Provides real SMS OTP dispatch via Supabase Auth SMS or major Indian/global SMS providers
+(MSG91, 2Factor, Fast2SMS, Twilio).
 
-Never logs or leaks OTP values to client responses.
+Security guarantees:
+- Never logs or leaks OTP codes, API keys, tokens, or unmasked phone numbers.
+- Never exposes provider names or raw upstream error strings to end users.
+- Suggests Email OTP verification whenever SMS delivery is degraded or unavailable.
 """
 
 import os
@@ -20,21 +20,82 @@ load_dotenv()
 
 logger = logging.getLogger("agro_ai.sms_service")
 
-# Standard Agro AI OTP message template
-DEFAULT_OTP_TEMPLATE = "Your Agro AI verification code is {otp}. It is valid for 5 minutes. Do not share this code with anyone."
+DEFAULT_OTP_TEMPLATE = (
+    "Your Agro AI verification code is {otp}. Valid for 10 minutes. "
+    "Do not share this code with anyone."
+)
+
+SMS_FALLBACK_USER_MSG = "We couldn't send an SMS right now. Verify with your email instead."
+
+
+def mask_indian_phone(digits_or_raw: Optional[str]) -> str:
+    digits = re.sub(r"\D", "", digits_or_raw or "")
+    if len(digits) >= 10:
+        d10 = digits[-10:]
+        return f"+91 {d10[:2]}******{d10[-2:]}"
+    return "+91 **********"
 
 
 def normalize_indian_phone(phone: str) -> str:
-    """Normalize phone to 10-digit Indian mobile number."""
-    digits = re.sub(r"\D", "", phone or "")
-    if len(digits) > 10 and digits.startswith("91"):
-        digits = digits[2:]
-    return digits
+    """
+    Normalize input to a strict 10-digit Indian mobile number (^[6-9]\\d{9}$).
+    - Rejects explicit non-Indian international prefixes (+1, +44, 001, etc.).
+    - Strips spaces, hyphens, parentheses, +91 / 0091, accidental double +91, and trunk 0.
+    - Returns "" if invalid.
+    """
+    raw = (phone or "").strip()
+    if not raw:
+        return ""
+
+    # Reject explicit non-Indian international prefixes (+1..., +44..., 001..., etc.)
+    compact = re.sub(r"[\s\-().]", "", raw)
+    if compact.startswith("+"):
+        if not compact.startswith("+91"):
+            return ""
+        # Strip one or accidental double +91 prefix
+        rest = compact[3:]
+        if rest.startswith("+91"):
+            rest = rest[3:]
+        elif len(rest) == 12 and rest.startswith("91"):
+            rest = rest[2:]
+        if len(rest) == 11 and rest.startswith("0"):
+            rest = rest[1:]
+        digits = rest
+    elif compact.startswith("00"):
+        if not compact.startswith("0091"):
+            return ""
+        digits = compact[4:]
+        if len(digits) == 11 and digits.startswith("0"):
+            digits = digits[1:]
+    else:
+        digits = re.sub(r"\D", "", compact)
+        if len(digits) == 14 and digits.startswith("9191"):
+            digits = digits[4:]
+        elif len(digits) == 13 and digits.startswith("910"):
+            digits = digits[3:]
+        elif len(digits) == 12 and digits.startswith("91"):
+            digits = digits[2:]
+        elif len(digits) == 11 and digits.startswith("0"):
+            digits = digits[1:]
+
+    if re.fullmatch(r"[6-9]\d{9}", digits):
+        return digits
+    return ""
 
 
 def _provider_is_configured(name: str) -> bool:
+    if name == "supabase":
+        return bool(
+            os.getenv("SUPABASE_AUTH_SMS_ENABLED", "").strip().lower() in ("1", "true", "yes")
+            and os.getenv("SUPABASE_URL")
+            and os.getenv("SUPABASE_ANON_KEY")
+        )
     if name == "twilio":
-        return bool(os.getenv("TWILIO_ACCOUNT_SID") and os.getenv("TWILIO_AUTH_TOKEN") and (os.getenv("TWILIO_PHONE_NUMBER") or os.getenv("TWILIO_MESSAGING_SERVICE_SID")))
+        return bool(
+            os.getenv("TWILIO_ACCOUNT_SID")
+            and os.getenv("TWILIO_AUTH_TOKEN")
+            and (os.getenv("TWILIO_PHONE_NUMBER") or os.getenv("TWILIO_MESSAGING_SERVICE_SID"))
+        )
     if name == "msg91":
         return bool(os.getenv("MSG91_AUTH_KEY") and (os.getenv("MSG91_TEMPLATE_ID") or os.getenv("MSG91_FLOW_ID")))
     if name == "2factor":
@@ -44,32 +105,27 @@ def _provider_is_configured(name: str) -> bool:
     return False
 
 
-# India DLT-compliant providers come first; Twilio (foreign sender, trial limits) is last.
-_PROVIDER_ORDER = ("msg91", "2factor", "fast2sms", "twilio")
+# India DLT-compliant providers come first; Supabase Auth SMS wrapper & Twilio follow.
+_PROVIDER_ORDER = ("supabase", "msg91", "2factor", "fast2sms", "twilio")
 
 
 def get_configured_provider() -> Optional[str]:
-    """Pick the SMS provider. SMS_PROVIDER (msg91 | 2factor | fast2sms | twilio) wins when it is
-    configured; otherwise the first configured provider in _PROVIDER_ORDER is used."""
+    """Select active SMS provider without exposing credentials."""
     preferred = (os.getenv("SMS_PROVIDER") or "").strip().lower()
     if preferred:
         if _provider_is_configured(preferred):
             return preferred
-        logger.warning("SMS_PROVIDER=%s is set but its credentials are missing; falling back.", preferred)
+        logger.warning("Configured SMS_PROVIDER is missing required credentials; checking fallback order.")
     for name in _PROVIDER_ORDER:
         if _provider_is_configured(name):
             return name
     return None
 
 
-_UNAVAILABLE_MSG = "SMS verification is temporarily unavailable. Please try again later or continue as Guest Farmer."
-
-
 async def send_sms_otp(phone: str, otp: str) -> Dict[str, Any]:
     """
     Dispatches a real SMS OTP using the configured provider.
-    Returns a dict with success status, provider name, and sanitized error messages.
-    NEVER returns or logs the OTP itself in responses.
+    NEVER returns or logs the OTP code or unmasked phone number.
     """
     clean_digits = normalize_indian_phone(phone)
     if len(clean_digits) != 10:
@@ -77,50 +133,103 @@ async def send_sms_otp(phone: str, otp: str) -> Dict[str, Any]:
             "success": False,
             "provider": "validation",
             "code": "INVALID_PHONE",
-            "message": "Enter a valid 10-digit Indian mobile number."
+            "message": "Enter a valid 10-digit Indian mobile number starting with 6–9.",
         }
 
     provider = get_configured_provider()
     if not provider:
-        logger.warning(
-            "SMS dispatch attempted for +91 %s******%s but no SMS provider credentials are configured.",
-            clean_digits[:2],
-            clean_digits[-2:]
-        )
+        logger.warning("SMS dispatch skipped for %s: no SMS provider configured.", mask_indian_phone(clean_digits))
         return {
             "success": False,
             "provider": "none",
             "code": "SMS_PROVIDER_NOT_CONFIGURED",
-            "message": "SMS delivery service is not configured on the server. Please add Twilio, MSG91, or 2Factor API credentials to environment settings."
+            "message": SMS_FALLBACK_USER_MSG,
+            "suggest_email_otp": True,
+            "guest_fallback_available": True,
         }
 
-    # Format message
     message_text = (os.getenv("SMS_OTP_TEMPLATE") or DEFAULT_OTP_TEMPLATE).replace("{otp}", otp)
 
     try:
+        if provider == "supabase":
+            return await _send_via_supabase_auth(clean_digits)
         if provider == "twilio":
             return await _send_via_twilio(clean_digits, message_text)
-        elif provider == "msg91":
+        if provider == "msg91":
             return await _send_via_msg91(clean_digits, otp)
-        elif provider == "2factor":
+        if provider == "2factor":
             return await _send_via_2factor(clean_digits, otp)
-        elif provider == "fast2sms":
+        if provider == "fast2sms":
             return await _send_via_fast2sms(clean_digits, message_text, otp)
-        else:
-            return {
-                "success": False,
-                "provider": provider,
-                "code": "UNKNOWN_PROVIDER",
-                "message": f"Unsupported provider: {provider}"
-            }
+        return {
+            "success": False,
+            "provider": "unknown",
+            "code": "UNKNOWN_PROVIDER",
+            "message": SMS_FALLBACK_USER_MSG,
+            "suggest_email_otp": True,
+            "guest_fallback_available": True,
+        }
     except Exception as exc:
-        logger.error("Unexpected error in SMS provider dispatch: %s", str(exc), exc_info=True)
+        logger.error("Unexpected SMS transport exception for %s: %s", mask_indian_phone(clean_digits), type(exc).__name__)
         return {
             "success": False,
             "provider": provider,
             "code": "DISPATCH_EXCEPTION",
-            "message": "Failed to connect to SMS delivery provider. Please try again."
+            "message": SMS_FALLBACK_USER_MSG,
+            "suggest_email_otp": True,
+            "guest_fallback_available": True,
         }
+
+
+async def _send_via_supabase_auth(clean_digits: str) -> Dict[str, Any]:
+    supa_url = (os.getenv("SUPABASE_URL") or "").rstrip("/")
+    anon_key = (os.getenv("SUPABASE_ANON_KEY") or "").strip()
+    headers = {"apikey": anon_key, "Content-Type": "application/json"}
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        resp = await client.post(
+            f"{supa_url}/auth/v1/otp",
+            headers=headers,
+            json={"phone": f"+91{clean_digits}", "create_user": True, "channel": "sms"},
+        )
+    if resp.status_code in (200, 201, 204):
+        logger.info("SMS OTP dispatched via Supabase Auth for %s", mask_indian_phone(clean_digits))
+        return {
+            "success": True,
+            "provider": "supabase",
+            "delegated_verify": True,
+            "status": "delivered",
+        }
+    err_code = "SUPABASE_SMS_FAILED"
+    try:
+        err_data = resp.json()
+        err_code = str(err_data.get("error_code") or err_data.get("code") or f"HTTP_{resp.status_code}")
+    except Exception:
+        err_code = f"HTTP_{resp.status_code}"
+    logger.warning("Supabase Auth SMS rejected for %s: status=%d code=%s", mask_indian_phone(clean_digits), resp.status_code, err_code)
+    return {
+        "success": False,
+        "provider": "supabase",
+        "code": err_code,
+        "message": SMS_FALLBACK_USER_MSG,
+        "suggest_email_otp": True,
+        "guest_fallback_available": True,
+    }
+
+
+async def verify_via_supabase_auth_phone(clean_digits: str, token: str) -> Dict[str, Any]:
+    supa_url = (os.getenv("SUPABASE_URL") or "").rstrip("/")
+    anon_key = (os.getenv("SUPABASE_ANON_KEY") or "").strip()
+    headers = {"apikey": anon_key, "Content-Type": "application/json"}
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        resp = await client.post(
+            f"{supa_url}/auth/v1/verify",
+            headers=headers,
+            json={"type": "sms", "phone": f"+91{clean_digits}", "token": token},
+        )
+    if resp.status_code in (200, 201):
+        data = resp.json()
+        return {"success": True, "session": data, "user": data.get("user") or {}}
+    return {"success": False, "status_code": resp.status_code}
 
 
 async def _send_via_twilio(clean_digits: str, message_text: str) -> Dict[str, Any]:
@@ -144,61 +253,53 @@ async def _send_via_twilio(clean_digits: str, message_text: str) -> Dict[str, An
 
     if resp.status_code in (200, 201):
         data = resp.json()
-        logger.info("SMS delivered via Twilio to +91 %s******%s (SID: %s)", clean_digits[:2], clean_digits[-2:], data.get("sid"))
+        logger.info("SMS dispatched for %s (ref=%s)", mask_indian_phone(clean_digits), data.get("sid"))
         return {
             "success": True,
             "provider": "twilio",
             "message_id": data.get("sid"),
-            "status": "delivered"
+            "status": "delivered",
         }
+
+    raw_code = None
+    raw_msg = ""
+    try:
+        err_json = resp.json()
+        raw_code = err_json.get("code")
+        raw_msg = str(err_json.get("message") or "")
+    except Exception:
+        pass
+
+    # Server-side structured warning: masked phone, status, provider error code (never OTP or secrets)
+    logger.warning(
+        "SMS provider rejected delivery for %s: http_status=%d provider_code=%s",
+        mask_indian_phone(clean_digits),
+        resp.status_code,
+        raw_code,
+    )
+
+    raw_lower = raw_msg.lower()
+    if raw_code == 21608 or "unverified" in raw_lower or "trial" in raw_lower:
+        err_code = "TWILIO_DESTINATION_UNVERIFIED"
+    elif raw_code == 21408 or "permission to send an sms has not been enabled" in raw_lower:
+        err_code = "TWILIO_REGION_RESTRICTED"
+    elif raw_code in (21211, 21614, 21612) or "not a valid mobile" in raw_lower or "cannot receive sms" in raw_lower:
+        err_code = "INVALID_MOBILE_NUMBER"
+    elif raw_code == 21610 or "unsubscribed" in raw_lower:
+        err_code = "TWILIO_RECIPIENT_OPTOUT"
+    elif raw_code == 20003 or resp.status_code in (401, 403):
+        err_code = "SMS_SERVICE_UNAVAILABLE"
     else:
-        raw_code = None
-        raw_msg = ""
-        try:
-            err_json = resp.json()
-            raw_code = err_json.get("code")
-            raw_msg = str(err_json.get("message") or "")
-        except Exception:
-            pass
+        err_code = "SMS_DISPATCH_FAILED"
 
-        # Internal server-side audit log with masked phone number and no credentials
-        logger.warning(
-            "Twilio SMS delivery rejected for +91 %s******%s: status=%d, twilio_code=%s, reason=%s",
-            clean_digits[:2], clean_digits[-2:], resp.status_code, raw_code, raw_msg
-        )
-
-        raw_lower = raw_msg.lower()
-        # 1. Twilio Trial restriction: unverified destination phone number (Twilio Error 21608)
-        if raw_code == 21608 or "unverified" in raw_lower or "trial" in raw_lower:
-            err_code = "TWILIO_DESTINATION_UNVERIFIED"
-            err_msg = "SMS verification is temporarily unavailable for this number. Please try again later or continue as Guest Farmer."
-        # 2. Region / Geo permission not enabled (Twilio Error 21408)
-        elif raw_code == 21408 or "permission to send an sms has not been enabled" in raw_lower:
-            err_code = "TWILIO_REGION_RESTRICTED"
-            err_msg = "SMS delivery is not enabled for this region. Please try again later or continue as Guest Farmer."
-        # 3. Invalid destination number / landline / incapable of SMS (Twilio Errors 21211, 21614, 21612)
-        elif raw_code in (21211, 21614, 21612) or "not a valid mobile" in raw_lower or "cannot receive sms" in raw_lower:
-            err_code = "INVALID_MOBILE_NUMBER"
-            err_msg = "This mobile number cannot receive SMS. Please check your 10-digit number or continue as Guest Farmer."
-        # 4. Recipient opt-out / blacklist (Twilio Error 21610)
-        elif raw_code == 21610 or "unsubscribed" in raw_lower:
-            err_code = "TWILIO_RECIPIENT_OPTOUT"
-            err_msg = "SMS delivery blocked by recipient opt-out. Please use another number or continue as Guest Farmer."
-        # 5. Account suspended / authentication error / trial balance exhausted (Twilio Error 20003)
-        elif raw_code == 20003 or resp.status_code in (401, 403):
-            err_code = "SMS_SERVICE_UNAVAILABLE"
-            err_msg = "SMS verification service is temporarily unavailable. Please try again later or continue as Guest Farmer."
-        else:
-            err_code = "SMS_DISPATCH_FAILED"
-            err_msg = "SMS verification is temporarily unavailable for this number. Please try again later or continue as Guest Farmer."
-
-        return {
-            "success": False,
-            "provider": "twilio",
-            "code": err_code,
-            "message": err_msg,
-            "guest_fallback_available": True
-        }
+    return {
+        "success": False,
+        "provider": "twilio",
+        "code": err_code,
+        "message": SMS_FALLBACK_USER_MSG,
+        "suggest_email_otp": True,
+        "guest_fallback_available": True,
+    }
 
 
 async def _send_via_msg91(clean_digits: str, otp: str) -> Dict[str, Any]:
@@ -215,34 +316,38 @@ async def _send_via_msg91(clean_digits: str, otp: str) -> Dict[str, Any]:
     }
 
     async with httpx.AsyncClient(timeout=10.0) as client:
-        resp = await client.post(url, params=params, json={"OTP": otp}, headers={"authkey": auth_key, "Content-Type": "application/json"})
+        resp = await client.post(
+            url,
+            params=params,
+            json={"OTP": otp},
+            headers={"authkey": auth_key, "Content-Type": "application/json"},
+        )
 
     data = resp.json() if "application/json" in resp.headers.get("content-type", "") else {}
     if resp.status_code == 200 and data.get("type") == "success":
-        logger.info("SMS delivered via MSG91 to +91 %s******%s", clean_digits[:2], clean_digits[-2:])
+        logger.info("SMS dispatched for %s (ref=%s)", mask_indian_phone(clean_digits), data.get("request_id"))
         return {
             "success": True,
             "provider": "msg91",
             "message_id": data.get("request_id"),
-            "status": "delivered"
+            "status": "delivered",
         }
-    else:
-        err_msg = data.get("message") or f"MSG91 status {resp.status_code}"
-        logger.error("MSG91 rejected SMS for +91 %s******%s: status=%d reason=%s", clean_digits[:2], clean_digits[-2:], resp.status_code, err_msg)
-        return {
-            "success": False,
-            "provider": "msg91",
-            "code": "MSG91_ERROR",
-            "message": _UNAVAILABLE_MSG,
-            "guest_fallback_available": True
-        }
+
+    logger.warning("MSG91 rejected SMS for %s: http_status=%d", mask_indian_phone(clean_digits), resp.status_code)
+    return {
+        "success": False,
+        "provider": "msg91",
+        "code": "SMS_DISPATCH_FAILED",
+        "message": SMS_FALLBACK_USER_MSG,
+        "suggest_email_otp": True,
+        "guest_fallback_available": True,
+    }
 
 
 async def _send_via_2factor(clean_digits: str, otp: str) -> Dict[str, Any]:
     api_key = (os.getenv("TWOFACTOR_API_KEY") or "").strip()
     template_name = (os.getenv("TWOFACTOR_TEMPLATE_NAME") or "").strip()
 
-    # 2Factor SMS URL pattern
     if template_name:
         url = f"https://2factor.in/API/V1/{api_key}/SMS/+91{clean_digits}/{otp}/{template_name}"
     else:
@@ -253,59 +358,51 @@ async def _send_via_2factor(clean_digits: str, otp: str) -> Dict[str, Any]:
 
     data = resp.json() if "application/json" in resp.headers.get("content-type", "") else {}
     if resp.status_code == 200 and data.get("Status") == "Success":
-        logger.info("SMS delivered via 2Factor to +91 %s******%s (Session: %s)", clean_digits[:2], clean_digits[-2:], data.get("Details"))
+        logger.info("SMS dispatched for %s", mask_indian_phone(clean_digits))
         return {
             "success": True,
             "provider": "2factor",
             "message_id": data.get("Details"),
-            "status": "delivered"
+            "status": "delivered",
         }
-    else:
-        err_msg = data.get("Details") or f"2Factor status {resp.status_code}"
-        logger.error("2Factor rejected SMS for +91 %s******%s: status=%d reason=%s", clean_digits[:2], clean_digits[-2:], resp.status_code, err_msg)
-        return {
-            "success": False,
-            "provider": "2factor",
-            "code": "TWOFACTOR_ERROR",
-            "message": _UNAVAILABLE_MSG,
-            "guest_fallback_available": True
-        }
+
+    logger.warning("2Factor rejected SMS for %s: http_status=%d", mask_indian_phone(clean_digits), resp.status_code)
+    return {
+        "success": False,
+        "provider": "2factor",
+        "code": "SMS_DISPATCH_FAILED",
+        "message": SMS_FALLBACK_USER_MSG,
+        "suggest_email_otp": True,
+        "guest_fallback_available": True,
+    }
 
 
 async def _send_via_fast2sms(clean_digits: str, message_text: str, otp: str) -> Dict[str, Any]:
     api_key = (os.getenv("FAST2SMS_API_KEY") or "").strip()
 
     url = "https://www.fast2sms.com/dev/bulkV2"
-    headers = {
-        "authorization": api_key,
-        "Content-Type": "application/json"
-    }
-    payload = {
-        "route": "otp",
-        "variables_values": otp,
-        "numbers": clean_digits
-    }
+    headers = {"authorization": api_key, "Content-Type": "application/json"}
+    payload = {"route": "otp", "variables_values": otp, "numbers": clean_digits}
 
     async with httpx.AsyncClient(timeout=10.0) as client:
         resp = await client.post(url, json=payload, headers=headers)
 
     data = resp.json() if "application/json" in resp.headers.get("content-type", "") else {}
     if resp.status_code == 200 and data.get("return") is True:
-        logger.info("SMS delivered via Fast2SMS to +91 %s******%s", clean_digits[:2], clean_digits[-2:])
+        logger.info("SMS dispatched for %s", mask_indian_phone(clean_digits))
         return {
             "success": True,
             "provider": "fast2sms",
             "message_id": data.get("request_id"),
-            "status": "delivered"
+            "status": "delivered",
         }
-    else:
-        raw = data.get("message") or f"Fast2SMS status {resp.status_code}"
-        err_msg = raw[0] if isinstance(raw, list) and raw else str(raw)
-        logger.error("Fast2SMS rejected SMS for +91 %s******%s: status=%d reason=%s", clean_digits[:2], clean_digits[-2:], resp.status_code, err_msg)
-        return {
-            "success": False,
-            "provider": "fast2sms",
-            "code": "FAST2SMS_ERROR",
-            "message": _UNAVAILABLE_MSG,
-            "guest_fallback_available": True
-        }
+
+    logger.warning("Fast2SMS rejected SMS for %s: http_status=%d", mask_indian_phone(clean_digits), resp.status_code)
+    return {
+        "success": False,
+        "provider": "fast2sms",
+        "code": "SMS_DISPATCH_FAILED",
+        "message": SMS_FALLBACK_USER_MSG,
+        "suggest_email_otp": True,
+        "guest_fallback_available": True,
+    }

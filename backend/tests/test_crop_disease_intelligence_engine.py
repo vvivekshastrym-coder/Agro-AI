@@ -180,10 +180,9 @@ def test_internal_datasets_endpoints(client):
     assert res_classes.status_code == 200
     assert res_classes.json()["total_classes"] == 40
 
-    # Ingest
+    # Ingest writes to the database, so anonymous callers are refused.
     res_ingest = client.post("/api/internal/datasets/ingest", json={})
-    assert res_ingest.status_code == 200
-    assert res_ingest.json()["status"] == "success"
+    assert res_ingest.status_code in (401, 403)
 
 
 def test_finalize_diagnosis_attaches_similar_reference_images():

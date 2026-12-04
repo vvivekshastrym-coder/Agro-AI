@@ -284,6 +284,7 @@ class SellerRegister(Strict):
     licences: List[LicenceIn] = Field(default_factory=list, max_length=6)
     accept_seller_terms: bool
     declare_information_true: bool
+    save_draft_without_otp: bool = False
 
 
 class SellerUpdate(Strict):
@@ -378,15 +379,39 @@ async def seller_send_otp(body: Dict[str, str], request: Request, db: Session = 
     if not V.normalize_indian_phone_e164(phone):
         raise _err(422, "INVALID_PHONE", "Enter a valid 10-digit Indian mobile number.")
     from . import auth as auth_router  # reuses SMS dispatch + per-phone and per-IP limits
-    await auth_router.send_phone_otp(auth_router.PhoneOtpSendRequest(phone=phone), request, db)
+    await auth_router.send_phone_otp(auth_router.PhoneOtpSendRequest(phone=phone, role="farmer"), request, db, user)
     return {"status": "sent", "message": "We sent a 6-digit code by SMS."}
+
+
+@router.post("/seller/phone/verify")
+async def seller_verify_otp(body: Dict[str, str], db: Session = Depends(get_db),
+                            user: User = Depends(require_member)):
+    s = _own_seller(db, user)
+    if s.status not in C.SELLER_EDITABLE:
+        raise _err(409, "SELLER_LOCKED", "Your registration is with our team and cannot be changed right now.")
+    e164 = V.normalize_indian_phone_e164((body or {}).get("phone") or s.mobile_e164 or "")
+    otp = str((body or {}).get("otp") or "").strip()
+    if not e164 or not otp.isdigit() or len(otp) != 6:
+        raise _err(422, "INVALID_CODE", "Enter a valid mobile number and 6-digit SMS code.")
+    _duplicate(db, s.id, mobile_e164=e164)
+    from .drivers import consume_phone_otp
+    consume_phone_otp(db, e164, otp)
+    s.mobile_e164 = e164
+    s.mobile_verified = True
+    digits = e164[3:]
+    if db.query(User).filter(User.phone.in_([digits, e164]), User.id != user.id).first() is None:
+        user.phone = digits
+        user.phone_verified_at = C.now_utc()
+        user.is_verified = True
+    db.commit()
+    return _seller_view(db, s)
 
 
 @router.get("/seller/me")
 async def seller_me(db: Session = Depends(get_db), user: User = Depends(require_member)):
     s = db.query(MartSeller).filter(MartSeller.user_id == user.id).first()
     if s is None:
-        return {"seller": None, "mobile_on_account": bool(user.phone)}
+        return {"seller": None, "mobile_on_account": bool(user.phone), "mobile_verified": bool(getattr(user, "phone_verified_at", None))}
     return _seller_view(db, s)
 
 
@@ -399,14 +424,19 @@ async def seller_register(body: SellerRegister, request: Request, db: Session = 
         raise _err(422, "DECLARATION_REQUIRED", "Please accept the seller terms and confirm your details are true.")
     if db.query(MartSeller).filter(MartSeller.user_id == user.id).first():
         raise _err(409, "ALREADY_REGISTERED", "This account already has a seller registration.")
-    # Mobile must be OTP-verified: phone-login accounts are verified at sign-in; others verify here.
-    mobile = V.normalize_indian_phone_e164(user.phone) if user.phone else None
-    if not mobile:
-        mobile = V.normalize_indian_phone_e164(body.mobile)
-        if not mobile or not body.otp:
+    mobile = V.normalize_indian_phone_e164(body.mobile or user.phone or "")
+    mobile_verified = False
+    if body.otp:
+        if not mobile:
             raise _err(422, "MOBILE_OTP_REQUIRED", "Verify your mobile number with the 6-digit SMS code.")
         from .drivers import consume_phone_otp
         consume_phone_otp(db, mobile, body.otp)
+        mobile_verified = True
+    elif body.save_draft_without_otp and mobile:
+        # Allow saving draft progress when signed in via Email while SMS is down; never mark unverified phone as verified.
+        mobile_verified = False
+    else:
+        raise _err(422, "MOBILE_OTP_REQUIRED", "Verify your mobile number with the 6-digit SMS code.")
     _duplicate(db, None, mobile_e164=mobile)
     code = None
     try:
@@ -415,7 +445,7 @@ async def seller_register(body: SellerRegister, request: Request, db: Session = 
         raise _rule(e)
     s = MartSeller(seller_code=code, seller_type=body.seller_type, user_id=user.id, status="draft",
                    legal_name=body.legal_name.strip(), business_name=body.business_name.strip(),
-                   contact_name=body.contact_name.strip(), mobile_e164=mobile, mobile_verified=True,
+                   contact_name=body.contact_name.strip(), mobile_e164=mobile, mobile_verified=mobile_verified,
                    address_line=body.address_line.strip(), village_city=body.village_city.strip(),
                    district=body.district.strip(), state=body.state.strip(), pincode=body.pincode,
                    declarations={"seller_terms": True, "information_true": True, "at": C.now_utc().isoformat(),
@@ -516,6 +546,19 @@ async def seller_submit(request: Request, db: Session = Depends(get_db), user: U
     s = _own_seller(db, user)
     if s.status not in C.SELLER_EDITABLE:
         raise _err(409, "SELLER_LOCKED", "This registration has already been submitted.")
+    if not s.mobile_verified and user.phone and getattr(user, "phone_verified_at", None) is not None:
+        if V.normalize_indian_phone_e164(user.phone) == s.mobile_e164:
+            s.mobile_verified = True
+            db.commit()
+    if not s.mobile_e164 or not s.mobile_verified:
+        from ..services.otp_health import is_channel_degraded
+        sms_down = is_channel_degraded(db, "sms")
+        msg = (
+            "Verify your mobile number to submit. SMS verification is temporarily unavailable right now — your draft progress is saved; please retry verifying your mobile number shortly."
+            if sms_down
+            else "Verify your mobile number to submit. Your draft progress is saved."
+        )
+        raise _err(403, "PHONE_VERIFICATION_REQUIRED", msg)
     view = _seller_view(db, s)
     if view["missing_documents"]:
         raise _err(422, "DOCUMENTS_MISSING", "Upload these documents first: " + ", ".join(view["missing_documents"]))
