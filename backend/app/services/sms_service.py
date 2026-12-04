@@ -232,6 +232,23 @@ async def verify_via_supabase_auth_phone(clean_digits: str, token: str) -> Dict[
     return {"success": False, "status_code": resp.status_code}
 
 
+def verify_via_supabase_auth_phone_sync(clean_digits: str, token: str) -> bool:
+    """Same check as verify_via_supabase_auth_phone, for the synchronous driver/owner/seller path."""
+    supa_url = (os.getenv("SUPABASE_URL") or "").rstrip("/")
+    anon_key = (os.getenv("SUPABASE_ANON_KEY") or "").strip()
+    try:
+        resp = httpx.post(
+            f"{supa_url}/auth/v1/verify",
+            headers={"apikey": anon_key, "Content-Type": "application/json"},
+            json={"type": "sms", "phone": f"+91{clean_digits}", "token": token},
+            timeout=10.0,
+        )
+    except httpx.HTTPError as exc:
+        logger.warning("Supabase phone verification unavailable: %s", type(exc).__name__)
+        return False
+    return resp.status_code in (200, 201)
+
+
 async def _send_via_twilio(clean_digits: str, message_text: str) -> Dict[str, Any]:
     sid = (os.getenv("TWILIO_ACCOUNT_SID") or "").strip()
     token = (os.getenv("TWILIO_AUTH_TOKEN") or "").strip()

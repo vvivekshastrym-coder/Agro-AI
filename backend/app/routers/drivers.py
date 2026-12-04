@@ -28,6 +28,7 @@ from ..services import driver_network as N
 from ..services import driver_storage as storage
 from ..services import driver_validators as V
 from ..services.map_provider import get_map_provider
+from ..services.sms_service import verify_via_supabase_auth_phone_sync
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -646,7 +647,11 @@ def consume_phone_otp(db: Session, e164: str, otp: str) -> None:
         db.commit()
     if mem:
         mem["attempts"] = attempts
-    if not hmac.compare_digest(expected, auth_router._hash_otp(digits, otp)):
+    if expected == "SUPABASE_DELEGATED":  # Supabase Auth created the code, so Supabase checks it
+        code_ok = verify_via_supabase_auth_phone_sync(digits, otp)
+    else:
+        code_ok = hmac.compare_digest(expected, auth_router._hash_otp(digits, otp))
+    if not code_ok:
         raise generic
     if rec:
         db.delete(rec)
