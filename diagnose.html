@@ -652,6 +652,7 @@
   }
   .mart-tab-item.active{ color:#166534; border-bottom-color:#166534; font-weight:700; }
 </style>
+<script src="/js/engine/otp-widget.js"></script>
 </head>
 <body class="authing">
   <script src="/js/engine/privacy-consent.js"></script>
@@ -4688,6 +4689,33 @@ function _renderSmsFallbackError(customMessage){
   }
 }
 
+async function _sendSupabasePhoneFallback(phone, dict){
+  if(window._authLinkIntent || !window.supabaseClient?.auth) return false;
+  try {
+    const { error } = await window.supabaseClient.auth.signInWithOtp({ phone: '+91' + phone, options: { channel: 'sms' } });
+    if(error) return false;
+    session.phone = phone;
+    session.otpIdentityType = 'phone';
+    session.otpIdentity = '+91' + phone;
+    session.otpIntent = 'signin';
+    session.isSupabaseOtp = true;
+    session.isFirebaseOtp = false;
+    const masked = '+91 ******' + phone.slice(-4);
+    setTxt('otpTitle', dict.otp_title || 'Verify your number');
+    setTxt('otpBackBtn', dict.otp_back || 'Change number');
+    const sub = document.getElementById('otpSubText');
+    if(sub) sub.textContent = `Enter the 6-digit code sent via SMS to ${masked}.`;
+    const verifyError = document.getElementById('otpVerifyError');
+    if(verifyError){ verifyError.style.display = 'none'; verifyError.textContent = ''; }
+    const input = document.getElementById('otpInput');
+    if(input){ input.value = ''; setTimeout(() => input.focus(), 60); }
+    goAuth('auth-otp');
+    startResendTimer(60);
+    initWebOTPAutoFill();
+    return true;
+  } catch(_){ return false; }
+}
+
 function _renderEmailFailureError(customMessage){
   const errBox = document.getElementById('authOtpError');
   const supportEmail = (window._agroOtpConfig && window._agroOtpConfig.support_email) || 'agroai2050@gmail.com';
@@ -4865,6 +4893,20 @@ async function startPhoneOtp(){
     return;
   }
 
+  if(window.AgroOtp && await window.AgroOtp.use(phone, (code) => {
+    Object.assign(session, { phone, otpIdentityType: 'phone', otpIdentity: phone, otpIntent: window._authLinkIntent ? 'link' : 'signin', method: 'Mobile OTP', isFirebaseOtp: false, isSupabaseOtp: false });
+    clearInterval(resendTimerHandle);
+    setTxt('otpSubText', currentLang === 'kn' ? 'ಪರಿಶೀಲಿಸಲಾಗುತ್ತಿದೆ...' : 'Verifying...');
+    setTxt('resendLine', '');
+    const otpField = document.getElementById('otpInput');
+    if(otpField) otpField.value = code;
+    goAuth('auth-otp');
+    verifyOtp();
+  }, (msg) => {
+    if(errBox){ errBox.textContent = msg; errBox.style.display = 'block'; }
+    showToast(msg);
+  })) return;
+
   const dict = (typeof I18N !== 'undefined' && I18N[currentLang]) || I18N.en;
   const btn = document.getElementById('authSendOtpBtn');
   if(btn) {
@@ -4893,6 +4935,7 @@ async function startPhoneOtp(){
         showToast(msg);
         return;
       }
+      if(await _sendSupabasePhoneFallback(phone, dict)) return;
       if(errObj.sms_degraded){
         window._smsDegraded = true;
         refreshSmsDegradedBanner();
@@ -4927,6 +4970,7 @@ async function startPhoneOtp(){
     showToast(currentLang === 'kn' ? 'OTP ಕಳುಹಿಸಲಾಗಿದೆ' : `OTP sent to ${masked}`);
     initWebOTPAutoFill();
   } catch(e){
+    if(await _sendSupabasePhoneFallback(phone, dict)) return;
     _renderSmsFallbackError();
   } finally {
     if(btn) {
@@ -4943,6 +4987,15 @@ async function resendOtp(){
 
   const headers = { 'Content-Type': 'application/json' };
   const intent = session.otpIntent || (window._authLinkIntent ? 'link' : 'signin');
+  if(session.isSupabaseOtp && !isEmail && window.supabaseClient?.auth){
+    try {
+      const { error } = await window.supabaseClient.auth.signInWithOtp({ phone: session.otpIdentity, options: { channel: 'sms' } });
+      if(error) throw error;
+      startResendTimer(60);
+      showToast('A new verification code was requested.');
+    } catch(_){ showToast('Could not resend the code. Please wait and try again.'); startResendTimer(60); }
+    return;
+  }
   if(intent === 'link' && session && session.token){
     headers['Authorization'] = 'Bearer ' + session.token;
   }
@@ -5063,22 +5116,34 @@ async function verifyOtp(){
   }
 
   try {
-    const endpoint = isEmail ? '/api/auth/email-otp/verify' : '/api/auth/phone-otp/verify';
-    const payload = isEmail
-      ? { email: session.otpIdentity, token: code, role: session.role || 'farmer', intent }
-      : { phone: '+91' + (session.phone || getCleanPhone()), token: code, role: session.role || 'farmer', intent };
-
-    const res = await _origFetch(_resolveBackendUrl(endpoint), {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(payload)
-    });
-    const data = await res.json().catch(() => ({}));
-    if(!res.ok){
-      const errMsg = data?.detail?.error?.message || 'Incorrect or expired verification code.';
-      if(errVerify){ errVerify.textContent = errMsg; errVerify.style.display = 'block'; }
-      showToast(errMsg);
-      return;
+    let data;
+    if(session.isSupabaseOtp && !isEmail && !window._authLinkIntent && window.supabaseClient?.auth){
+      const { data: supaData, error: supaError } = await window.supabaseClient.auth.verifyOtp({
+        phone: session.otpIdentity,
+        token: code,
+        type: 'sms'
+      });
+      if(supaError || !supaData?.user || !supaData?.session){
+        const errMsg = 'Incorrect or expired verification code. Please check it and try again.';
+        if(errVerify){ errVerify.textContent = errMsg; errVerify.style.display = 'block'; }
+        showToast(errMsg);
+        return;
+      }
+      data = { access_token: supaData.session.access_token, user: supaData.user, is_new_user: !farmerProfile };
+      session.isSupabaseOtp = false;
+    } else {
+      const endpoint = isEmail ? '/api/auth/email-otp/verify' : '/api/auth/phone-otp/verify';
+      const payload = isEmail
+        ? { email: session.otpIdentity, token: code, role: session.role || 'farmer', intent }
+        : { phone: '+91' + (session.phone || getCleanPhone()), token: code, role: session.role || 'farmer', intent };
+      const res = await _origFetch(_resolveBackendUrl(endpoint), { method: 'POST', headers, body: JSON.stringify(payload) });
+      data = await res.json().catch(() => ({}));
+      if(!res.ok){
+        const errMsg = data?.detail?.error?.message || 'Incorrect or expired verification code.';
+        if(errVerify){ errVerify.textContent = errMsg; errVerify.style.display = 'block'; }
+        showToast(errMsg);
+        return;
+      }
     }
 
     clearInterval(resendTimerHandle);
@@ -8936,7 +9001,7 @@ document.addEventListener('DOMContentLoaded', () => {
         window.location.reload();
       }
     });
-    navigator.serviceWorker.register('./sw.js?v=19').then(reg => {
+    navigator.serviceWorker.register('./sw.js?v=20').then(reg => {
       try { reg.update(); } catch(e){}
     }).catch(()=>{});
   }

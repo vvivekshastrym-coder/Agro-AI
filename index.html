@@ -761,6 +761,7 @@
   }
   .mart-tab-item.active{ color:#166534; border-bottom-color:#166534; font-weight:700; }
 </style>
+<script src="/js/engine/otp-widget.js"></script>
 </head>
 <body class="authing">
   <script src="/js/engine/privacy-consent.js"></script>
@@ -5000,6 +5001,20 @@ async function startPhoneOtp(){
     document.getElementById('phoneInput')?.focus();
     return;
   }
+
+  if(window.AgroOtp && await window.AgroOtp.use(phone, (code) => {
+    Object.assign(session, { phone, otpIdentityType: 'phone', otpIdentity: phone, otpIntent: window._authLinkIntent ? 'link' : 'signin', method: 'Mobile OTP', isFirebaseOtp: false, isSupabaseOtp: false });
+    clearInterval(resendTimerHandle);
+    setTxt('otpSubText', currentLang === 'kn' ? 'ಪರಿಶೀಲಿಸಲಾಗುತ್ತಿದೆ...' : 'Verifying...');
+    setTxt('resendLine', '');
+    const otpField = document.getElementById('otpInput');
+    if(otpField) otpField.value = code;
+    goAuth('auth-otp');
+    verifyOtp();
+  }, (msg) => {
+    if(errBox){ errBox.textContent = msg; errBox.style.display = 'block'; }
+    showToast(msg);
+  })) return;
 
   const dict = (typeof I18N !== 'undefined' && I18N[currentLang]) || I18N.en;
   const btn = document.getElementById('authSendOtpBtn');

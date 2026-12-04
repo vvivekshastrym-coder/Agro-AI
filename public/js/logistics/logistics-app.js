@@ -162,6 +162,9 @@
     const card = $('.card', app);
     $('#si_send').addEventListener('click', async (e) => {
       if (!RE.phone.test(norm(val('si_phone')))) return clientError(card, t('err.phone'));
+      if (window.AgroOtp && await window.AgroOtp.use(val('si_phone'),
+        (code) => { $('#si_codeBox').hidden = false; $('#si_code').value = code; $('#si_verify').click(); },
+        (msg) => showError(card, new Error(msg)))) return;
       busy(e.target, true);
       try {
         await api('/auth/phone-otp/send', { method: 'POST', body: { phone: val('si_phone') } });
@@ -525,6 +528,9 @@
       const send = $('#o_send');
       send && send.addEventListener('click', async () => {
         if (!RE.phone.test(norm(val('o_phone')))) return clientError(card, t('err.phone'));
+        if (window.AgroOtp && await window.AgroOtp.use(val('o_phone'),
+          (code) => { $('#o_codeBox').hidden = false; $('#o_code').value = code; $('#o_verify').click(); },
+          (msg) => showError(card, new Error(msg)))) return;
         busy(send, true);
         try { S.otpPhone = val('o_phone'); await api(CO + '/me/owner/send-otp', { method: 'POST', body: { phone: S.otpPhone } });
           $('#o_codeBox').hidden = false; $('#o_code').focus(); startCooldown('#o_cool', '#o_send'); }

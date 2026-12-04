@@ -39,7 +39,14 @@
       '<button class="btn btn-primary" type="submit">Create application</button><p id="seller-status" class="small" role="status"></p></form></div>';
     var form = app.querySelector('#seller-register'), status = app.querySelector('#seller-status');
     var send = app.querySelector('#seller-send-otp');
-    if (send) send.addEventListener('click', function () { request('/seller/phone/send-otp', 'POST', { phone: form.mobile.value }).then(function () { status.textContent = 'SMS code sent.'; }).catch(function (e) { status.textContent = e.message; }); });
+    if (send) send.addEventListener('click', function () {
+      function sendSms() { request('/seller/phone/send-otp', 'POST', { phone: form.mobile.value }).then(function () { status.textContent = 'SMS code sent.'; }).catch(function (e) { status.textContent = e.message; }); }
+      if (!window.AgroOtp) return sendSms();
+      window.AgroOtp.use(form.mobile.value,
+        function (code) { form.otp.value = code; status.textContent = 'Mobile number verified. Create your application within 10 minutes.'; },
+        function (msg) { status.textContent = msg; }
+      ).then(function (used) { if (!used) sendSms(); });
+    });
     form.addEventListener('submit', function (e) {
       e.preventDefault(); var f = new FormData(form), b = {};
       ['seller_type','legal_name','business_name','contact_name','email','mobile','otp','address_line','village_city','district','state','pincode','gstin','pan','upi_id'].forEach(function (k) { var v = String(f.get(k) || '').trim(); if (v) b[k] = v; });

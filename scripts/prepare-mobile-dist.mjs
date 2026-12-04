@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { execFileSync } from 'child_process';
+import { injectSpeedInsights } from './inject-speed-insights.mjs';
 
 const root = process.cwd();
 const dist = path.join(root, 'dist');
@@ -125,6 +126,12 @@ if (process.platform === 'linux') {
       console.warn(`pip install attempt with ${py} failed:`, e.message);
     }
   }
+}
+
+// Only on Vercel: the /_vercel/ script does not exist elsewhere, and local builds
+// must not rewrite the committed HTML files.
+if (process.env.VERCEL) {
+  console.log(`✅ Added Speed Insights to ${injectSpeedInsights(root)} HTML pages.`);
 }
 
 console.log('✅ Prepared the public website and admin assets in ./dist.');

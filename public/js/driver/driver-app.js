@@ -165,6 +165,9 @@
     $('#si_tab_mob').addEventListener('click', () => switchSiTab('mobile'));
     $('#si_tab_eml').addEventListener('click', () => switchSiTab('email'));
     $('#si_send').addEventListener('click', async (e) => {
+      if (window.AgroOtp && await window.AgroOtp.use(val('si_phone'),
+        (code) => { $('#si_codeBox').hidden = false; $('#si_code').value = code; $('#si_verify').click(); },
+        (msg) => showError(card, new Error(msg)))) return;
       busy(e.target, true);
       try {
         await api('/auth/phone-otp/send', { method: 'POST', body: { phone: val('si_phone'), role: 'driver' } });
@@ -448,6 +451,9 @@
       const send = $('#v_send');
       if (send) {
         send.addEventListener('click', async () => {
+          if (window.AgroOtp && await window.AgroOtp.use(val('v_phone'),
+            (code) => { $('#v_codeBox').hidden = false; $('#v_code').value = code; $('#v_verify').click(); },
+            (msg) => showError($('#stepCard'), new Error(msg)))) return;
           busy(send, true);
           try { await api('/drivers/me/phone/send-otp', { method: 'POST', body: { phone: val('v_phone') } }); $('#v_codeBox').hidden = false; $('#v_code').focus(); cooldown('#v_cool'); }
           catch (err) {

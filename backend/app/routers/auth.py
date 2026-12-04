@@ -33,6 +33,7 @@ from ..services.email_otp_service import (
     send_email_otp,
     verify_via_supabase_auth_email,
 )
+from ..services import msg91_widget
 from ..services.otp_health import is_channel_degraded, record_otp_delivery
 from ..services.sms_service import (
     SMS_FALLBACK_USER_MSG,
@@ -191,6 +192,7 @@ async def otp_public_config(db: Session = Depends(get_db)):
         "max_attempts": MAX_OTP_ATTEMPTS,
         "support_email": "agroai2050@gmail.com",
         "turnstile_site_key": site_key,
+        "widget": msg91_widget.public_widget_config(),
     }
 
 
@@ -685,6 +687,57 @@ async def send_phone_otp(
         "phone_masked": masked,
         "message": f"If {masked} can receive SMS, a 6-digit verification code has been sent.",
     }
+
+
+class PhoneWidgetExchangeRequest(BaseModel):
+    phone: str = Field(..., min_length=5, max_length=24)
+    access_token: str = Field(..., min_length=20, max_length=4096)
+
+
+@router.post("/phone-otp/widget-exchange")
+async def exchange_widget_token(body: PhoneWidgetExchangeRequest, request: Request, db: Session = Depends(get_db)):
+    """
+    Checks an MSG91 widget token and, for the number MSG91 confirms, issues a one-time code accepted by
+    the normal verify endpoints (sign-in, linking, driver, company owner and seller).
+    """
+    if msg91_widget.public_widget_config() is None:
+        raise HTTPException(status_code=404, detail={"error": {"code": "WIDGET_DISABLED", "message": "This verification method is not available."}})
+    digits = normalize_indian_phone(body.phone)
+    if len(digits) != 10:
+        raise HTTPException(status_code=400, detail={"error": {"code": "INVALID_PHONE", "message": "Enter a valid 10-digit Indian mobile number."}})
+
+    from ..services.security_rate_limiter import check_rate_limit
+    ip = _client_ip(request)
+    endpoint = "/api/auth/phone-otp/widget-exchange"
+    check_rate_limit(db, bucket_key=f"otp_widget_ip:{ip}", limit=30, window_seconds=3600, ip_address=ip, endpoint=endpoint)
+
+    now = time.time()
+    PhoneOtpRecord.__table__.create(bind=db.get_bind(), checkfirst=True)
+    rec = db.query(PhoneOtpRecord).filter(PhoneOtpRecord.phone == digits).first()
+    locked_until = max((rec.locked_until or 0) if rec else 0, _OTP_STORE.get(digits, {}).get("locked_until", 0) or 0)
+    if locked_until > now:
+        raise HTTPException(status_code=429, detail={"error": {"code": "ACCOUNT_TEMPORARILY_LOCKED", "message": "Too many failed attempts. Please wait before trying again."}})
+
+    rejected = HTTPException(status_code=401, detail={"error": {"code": "WIDGET_VERIFICATION_FAILED", "message": "Could not verify this number. Please try again."}})
+    if await msg91_widget.verified_phone(body.access_token) != digits:
+        raise rejected
+    # Each widget token works once. If this check cannot be recorded, the request fails.
+    token_hash = hashlib.sha256(body.access_token.encode()).hexdigest()
+    try:
+        check_rate_limit(db, bucket_key=f"otp_widget_tok:{token_hash}", limit=1, window_seconds=30 * 86400, endpoint=endpoint)
+    except HTTPException:
+        raise rejected
+
+    code = generate_otp()
+    fields = {"otp_hash": _hash_otp(digits, code), "expires_at": now + OTP_EXPIRY_SECONDS, "attempts": 0, "locked_until": 0.0}
+    if rec is None:
+        rec = PhoneOtpRecord(phone=digits, last_sent_at=0.0, window_start=now, send_count=0)
+        db.add(rec)
+    for key, value in fields.items():
+        setattr(rec, key, value)
+    db.commit()
+    _OTP_STORE[digits] = {**fields, "last_sent_at": rec.last_sent_at, "window_start": rec.window_start, "send_count": rec.send_count}
+    return {"otp": code, "expires_in": OTP_EXPIRY_SECONDS}
 
 
 @router.post("/phone-otp/verify")
