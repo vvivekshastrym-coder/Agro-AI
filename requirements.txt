@@ -1,4 +1,6 @@
 fastapi>=0.111.0
+# 1.46.0 changed get_logger() and made every FastAPI request return 500.
+opentelemetry-api<1.46
 uvicorn[standard]>=0.30.1
 sqlalchemy>=2.0.30
 psycopg2-binary>=2.9.9
