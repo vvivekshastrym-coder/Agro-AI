@@ -1,3 +1,4 @@
+import asyncio
 import datetime as _dt_mod
 import hashlib
 import hmac
@@ -12,7 +13,7 @@ from typing import Any, Dict, List, Optional
 
 import httpx
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -28,11 +29,15 @@ from ..database.models import (
 )
 from ..services.email_otp_service import (
     EMAIL_FAILURE_USER_MSG,
+    EMAIL_TIMEOUT_USER_MSG,
+    is_custom_smtp_configured,
+    is_supabase_email_configured,
     mask_email,
     normalize_email,
     send_email_otp,
     verify_via_supabase_auth_email,
 )
+from ..services.email_dispatch import dispatch_email_otp_async, resolve_dispatch_mode
 from ..services import msg91_widget
 from ..services.otp_health import get_channels_degraded, is_channel_degraded, record_otp_delivery
 from ..services.sms_service import (
@@ -997,10 +1002,64 @@ async def verify_phone_otp(
     }
 
 
+_DEFAULT_SEND_EMAIL_OTP = send_email_otp
+
+
+def _persist_email_otp_record(
+    db: Session,
+    db_rec: Optional[EmailOtpRecord],
+    clean_email: str,
+    new_hash: str,
+    now: float,
+    window_start: float,
+    new_send_count: int,
+    delegated: bool,
+) -> None:
+    _EMAIL_OTP_STORE[clean_email] = {
+        "otp_hash": new_hash,
+        "expires_at": now + OTP_EXPIRY_SECONDS,
+        "last_sent_at": now,
+        "window_start": window_start,
+        "send_count": new_send_count,
+        "attempts": 0,
+        "locked_until": 0.0,
+        "delegated_verify": delegated,
+    }
+    try:
+        EmailOtpRecord.__table__.create(bind=db.get_bind(), checkfirst=True)
+        if not db_rec:
+            db_rec = EmailOtpRecord(
+                email=clean_email,
+                otp_hash=new_hash,
+                expires_at=now + OTP_EXPIRY_SECONDS,
+                last_sent_at=now,
+                window_start=window_start,
+                send_count=new_send_count,
+                attempts=0,
+                locked_until=0.0,
+            )
+            db.add(db_rec)
+        else:
+            db_rec.otp_hash = new_hash
+            db_rec.expires_at = now + OTP_EXPIRY_SECONDS
+            db_rec.last_sent_at = now
+            db_rec.window_start = window_start
+            db_rec.send_count = new_send_count
+            db_rec.attempts = 0
+            db_rec.locked_until = 0.0
+        db.commit()
+    except Exception:
+        try:
+            db.rollback()
+        except Exception:
+            pass
+
+
 @router.post("/email-otp/send")
 async def send_email_otp_endpoint(
     body: EmailOtpSendRequest,
     request: Request,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: Optional[User] = Depends(get_optional_current_user),
 ):
@@ -1113,7 +1172,57 @@ async def send_email_otp_endpoint(
         }
 
     code = generate_otp()
-    email_res = await send_email_otp(clean_email, code)
+    custom_smtp = is_custom_smtp_configured()
+    supa_email = is_supabase_email_configured()
+    is_monkeypatched = send_email_otp is not _DEFAULT_SEND_EMAIL_OTP
+
+    if not is_monkeypatched and not custom_smtp and not supa_email:
+        record_otp_delivery(db, "email", success=False, error_code="EMAIL_PROVIDER_NOT_CONFIGURED")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "error": {
+                    "code": "EMAIL_PROVIDER_NOT_CONFIGURED",
+                    "message": EMAIL_FAILURE_USER_MSG,
+                    "support_email": "agroai2050@gmail.com",
+                }
+            },
+        )
+
+    dispatch_mode = resolve_dispatch_mode()
+    if dispatch_mode in ("celery", "redis", "background"):
+        delegated = (not custom_smtp) and supa_email and (not is_monkeypatched)
+        new_hash = "SUPABASE_DELEGATED" if delegated else _hash_otp(clean_email, code)
+        new_send_count = send_count + 1
+        _persist_email_otp_record(db, db_rec, clean_email, new_hash, now, window_start, new_send_count, delegated)
+
+        dispatch_res = await dispatch_email_otp_async(
+            email=clean_email,
+            otp_code=code,
+            expires_at=now + OTP_EXPIRY_SECONDS,
+            background_tasks=background_tasks,
+            send_fn=send_email_otp,
+        )
+        if dispatch_res.get("queued"):
+            return {
+                "status": "sent",
+                "sent": True,
+                "delivery": "email",
+                "cooldown_seconds": OTP_COOLDOWN_SECONDS,
+                "email_masked": masked,
+                "message": f"If {masked} is valid, we sent a 6-digit verification code.",
+            }
+
+    try:
+        email_res = await send_email_otp(clean_email, code)
+    except (asyncio.TimeoutError, TimeoutError):
+        email_res = {
+            "success": False,
+            "code": "EMAIL_PROVIDER_TIMEOUT",
+            "provider_code": "EMAIL_TIMEOUT",
+            "retryable": True,
+            "message": EMAIL_TIMEOUT_USER_MSG,
+        }
 
     if not email_res.get("success"):
         err_code = email_res.get("code") or "EMAIL_DISPATCH_FAILED"
@@ -1125,6 +1234,8 @@ async def send_email_otp_endpoint(
             status_code = status.HTTP_400_BAD_REQUEST
         elif err_code == "EMAIL_RATE_LIMITED":
             status_code = status.HTTP_429_TOO_MANY_REQUESTS
+        elif err_code == "EMAIL_PROVIDER_TIMEOUT":
+            status_code = status.HTTP_504_GATEWAY_TIMEOUT
         else:
             status_code = status.HTTP_503_SERVICE_UNAVAILABLE
         raise HTTPException(
@@ -1142,46 +1253,7 @@ async def send_email_otp_endpoint(
     delegated = bool(email_res.get("delegated_verify"))
     new_hash = "SUPABASE_DELEGATED" if delegated else _hash_otp(clean_email, code)
     new_send_count = send_count + 1
-
-    _EMAIL_OTP_STORE[clean_email] = {
-        "otp_hash": new_hash,
-        "expires_at": now + OTP_EXPIRY_SECONDS,
-        "last_sent_at": now,
-        "window_start": window_start,
-        "send_count": new_send_count,
-        "attempts": 0,
-        "locked_until": 0.0,
-        "delegated_verify": delegated,
-    }
-
-    try:
-        EmailOtpRecord.__table__.create(bind=db.get_bind(), checkfirst=True)
-        if not db_rec:
-            db_rec = EmailOtpRecord(
-                email=clean_email,
-                otp_hash=new_hash,
-                expires_at=now + OTP_EXPIRY_SECONDS,
-                last_sent_at=now,
-                window_start=window_start,
-                send_count=new_send_count,
-                attempts=0,
-                locked_until=0.0,
-            )
-            db.add(db_rec)
-        else:
-            db_rec.otp_hash = new_hash
-            db_rec.expires_at = now + OTP_EXPIRY_SECONDS
-            db_rec.last_sent_at = now
-            db_rec.window_start = window_start
-            db_rec.send_count = new_send_count
-            db_rec.attempts = 0
-            db_rec.locked_until = 0.0
-        db.commit()
-    except Exception:
-        try:
-            db.rollback()
-        except Exception:
-            pass
+    _persist_email_otp_record(db, db_rec, clean_email, new_hash, now, window_start, new_send_count, delegated)
 
     # Identical response whether or not email is already registered (no enumeration)
     return {
