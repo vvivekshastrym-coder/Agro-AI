@@ -148,26 +148,47 @@ def record_otp_delivery(
     return bool(mem["degraded_until"] and mem["degraded_until"] > now_ts)
 
 
-def is_channel_degraded(db: Optional[Session], channel: str) -> bool:
-    now_ts = time.time()
-    if channel == "sms" and get_configured_provider() is None and public_widget_config() is None:
-        return True
-    if channel == "email" and not (is_custom_smtp_configured() or is_supabase_email_configured()):
-        return True
+def _channel_configured(channel: str) -> bool:
+    if channel == "sms":
+        return bool(get_configured_provider() or public_widget_config())
+    if channel == "email":
+        return bool(is_custom_smtp_configured() or is_supabase_email_configured())
+    return True
 
-    if db is not None:
+
+def is_channel_degraded(db: Optional[Session], channel: str) -> bool:
+    return get_channels_degraded(db, (channel,)).get(channel, False)
+
+
+def get_channels_degraded(db: Optional[Session], channels: tuple[str, ...] = ("sms", "email")) -> Dict[str, bool]:
+    now_ts = time.time()
+    result: Dict[str, bool] = {}
+    need_db: list[str] = []
+    for ch in channels:
+        if not _channel_configured(ch):
+            result[ch] = True
+        else:
+            need_db.append(ch)
+
+    rows: Dict[str, OtpProviderHealth] = {}
+    if db is not None and need_db:
         try:
-            row = db.query(OtpProviderHealth).filter(OtpProviderHealth.channel == channel).first()
-            if row is not None:
-                return bool(row.degraded_until and row.degraded_until > now_ts)
+            for row in db.query(OtpProviderHealth).filter(OtpProviderHealth.channel.in_(need_db)).all():
+                rows[row.channel] = row
         except Exception:
             try:
                 db.rollback()
             except Exception:
                 pass
 
-    mem = _MEM_HEALTH.get(channel) or {}
-    return bool(mem.get("degraded_until") and mem["degraded_until"] > now_ts)
+    for ch in need_db:
+        row = rows.get(ch)
+        if row is not None:
+            result[ch] = bool(row.degraded_until and row.degraded_until > now_ts)
+        else:
+            mem = _MEM_HEALTH.get(ch) or {}
+            result[ch] = bool(mem.get("degraded_until") and mem["degraded_until"] > now_ts)
+    return result
 
 
 def get_super_admin_provider_health(db: Session) -> Dict[str, Any]:

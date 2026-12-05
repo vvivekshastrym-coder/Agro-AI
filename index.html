@@ -236,6 +236,8 @@
     --danger:#B4432E;
   }
   *{box-sizing:border-box;}
+  [hidden]{display:none !important;}
+  .auth-link-banner{margin:0 0 12px;padding:10px 12px;border-radius:12px;background:#E7F0E8;border:1px solid #B7D3BE;color:var(--forest);font-size:12.5px;font-weight:600;display:flex;align-items:center;justify-content:space-between;gap:8px;}
   html,body{margin:0;padding:0;}
   body{
     background:#EDE7D6;
@@ -914,7 +916,7 @@
         <div class="auth-divider" id="authDividerText">or continue with OTP</div>
 
         <div class="auth-phone-block" id="authPhoneBlock">
-          <div id="authLinkBanner" hidden style="margin:0 0 12px;padding:10px 12px;border-radius:12px;background:#E7F0E8;border:1px solid #B7D3BE;color:var(--forest);font-size:12.5px;font-weight:600;display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <div id="authLinkBanner" class="auth-link-banner" hidden>
             <span id="authLinkBannerText">Link a second sign-in method to your account</span>
             <button type="button" onclick="cancelIdentityLinkFlow()" style="border:0;background:none;color:var(--forest);font-weight:700;cursor:pointer;text-decoration:underline;font-size:12px;">Cancel</button>
           </div>
@@ -4033,6 +4035,16 @@ async function maybeRouteDriverAfterLogin(){
 
 /* ---- AUTHENTICATION: Supabase Auth; the backend verifies the access token on every API call ---- */
 const _origFetch = window.fetch.bind(window);
+window._origFetch = _origFetch;
+async function _fetchJsonTimeout(url, options, timeoutMs = 20000){
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+  try {
+    return await _origFetch(url, ctrl ? Object.assign({}, options, { signal: ctrl.signal }) : options);
+  } finally {
+    if(timer) clearTimeout(timer);
+  }
+}
 const _singleFlight = window.AgroRequestSingleFlight?.singleFlight || function(operation){
   let pending = null;
   return function(){
@@ -4800,8 +4812,12 @@ function _renderSmsFallbackError(customMessage){
 
 async function _sendSupabasePhoneFallback(phone, dict){
   if(window._authLinkIntent || !window.supabaseClient?.auth) return false;
+  let timer = null;
   try {
-    const { error } = await window.supabaseClient.auth.signInWithOtp({ phone: '+91' + phone, options: { channel: 'sms' } });
+    const { error } = await Promise.race([
+      window.supabaseClient.auth.signInWithOtp({ phone: '+91' + phone, options: { channel: 'sms' } }),
+      new Promise((resolve) => { timer = setTimeout(() => resolve({ error: new Error('timeout') }), 5000); })
+    ]);
     if(error) return false;
     session.phone = phone;
     session.otpIdentityType = 'phone';
@@ -4822,7 +4838,7 @@ async function _sendSupabasePhoneFallback(phone, dict){
     startResendTimer(60);
     initWebOTPAutoFill();
     return true;
-  } catch(_){ return false; }
+  } catch(_){ return false; } finally { if(timer) clearTimeout(timer); }
 }
 
 function _renderEmailFailureError(customMessage){
@@ -4922,6 +4938,7 @@ async function startEmailOtp(){
 
   const dict = (typeof I18N !== 'undefined' && I18N[currentLang]) || I18N.en;
   const btn = document.getElementById('authSendEmailOtpBtn');
+  if(btn && btn.disabled) return;
   if(btn){ btn.disabled = true; btn.textContent = currentLang === 'kn' ? 'ಕಳುಹಿಸಲಾಗುತ್ತಿದೆ...' : 'Sending OTP...'; }
 
   const headers = { 'Content-Type': 'application/json' };
@@ -4931,11 +4948,11 @@ async function startEmailOtp(){
   }
 
   try {
-    const res = await _origFetch(_resolveBackendUrl('/api/auth/email-otp/send'), {
+    const res = await _fetchJsonTimeout(_resolveBackendUrl('/api/auth/email-otp/send'), {
       method: 'POST',
       headers,
       body: JSON.stringify({ email, role: session.role || 'farmer', intent })
-    });
+    }, 20000);
     const data = await res.json().catch(() => ({}));
     if(!res.ok){
       const errObj = (data && data.detail && data.detail.error) || {};
@@ -4989,6 +5006,8 @@ function changeOtpIdentity(){
 }
 
 async function startPhoneOtp(){
+  const btn = document.getElementById('authSendOtpBtn');
+  if(btn && btn.disabled) return;
   const phone = getCleanPhone();
   const errBox = document.getElementById('authOtpError');
   if(errBox){ errBox.style.display = 'none'; errBox.innerHTML = ''; }
@@ -5002,22 +5021,7 @@ async function startPhoneOtp(){
     return;
   }
 
-  if(window.AgroOtp && await window.AgroOtp.use(phone, (code) => {
-    Object.assign(session, { phone, otpIdentityType: 'phone', otpIdentity: phone, otpIntent: window._authLinkIntent ? 'link' : 'signin', method: 'Mobile OTP', isFirebaseOtp: false, isSupabaseOtp: false });
-    clearInterval(resendTimerHandle);
-    setTxt('otpSubText', currentLang === 'kn' ? 'ಪರಿಶೀಲಿಸಲಾಗುತ್ತಿದೆ...' : 'Verifying...');
-    setTxt('resendLine', '');
-    const otpField = document.getElementById('otpInput');
-    if(otpField) otpField.value = code;
-    goAuth('auth-otp');
-    verifyOtp();
-  }, (msg) => {
-    if(errBox){ errBox.textContent = msg; errBox.style.display = 'block'; }
-    showToast(msg);
-  })) return;
-
   const dict = (typeof I18N !== 'undefined' && I18N[currentLang]) || I18N.en;
-  const btn = document.getElementById('authSendOtpBtn');
   if(btn) {
     btn.disabled = true;
     btn.textContent = currentLang === 'kn' ? 'ಕಳುಹಿಸಲಾಗುತ್ತಿದೆ...' : 'Sending OTP...';
@@ -5030,11 +5034,25 @@ async function startPhoneOtp(){
   }
 
   try {
-    const res = await _origFetch(_resolveBackendUrl('/api/auth/phone-otp/send'), {
+    if(window.AgroOtp && await window.AgroOtp.use(phone, (code) => {
+      Object.assign(session, { phone, otpIdentityType: 'phone', otpIdentity: phone, otpIntent: window._authLinkIntent ? 'link' : 'signin', method: 'Mobile OTP', isFirebaseOtp: false, isSupabaseOtp: false });
+      clearInterval(resendTimerHandle);
+      setTxt('otpSubText', currentLang === 'kn' ? 'ಪರಿಶೀಲಿಸಲಾಗುತ್ತಿದೆ...' : 'Verifying...');
+      setTxt('resendLine', '');
+      const otpField = document.getElementById('otpInput');
+      if(otpField) otpField.value = code;
+      goAuth('auth-otp');
+      verifyOtp();
+    }, (msg) => {
+      if(errBox){ errBox.textContent = msg; errBox.style.display = 'block'; }
+      showToast(msg);
+    })) return;
+
+    const res = await _fetchJsonTimeout(_resolveBackendUrl('/api/auth/phone-otp/send'), {
       method: 'POST',
       headers,
       body: JSON.stringify({ phone: '+91' + phone, role: session.role || 'farmer', intent })
-    });
+    }, 20000);
     const data = await res.json().catch(() => ({}));
     if(!res.ok){
       const errObj = (data && data.detail && data.detail.error) || {};

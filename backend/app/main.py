@@ -52,23 +52,41 @@ elif _ACTIVE_DB_URL.startswith("sqlite"):
         pass
 else:
     logger.info("Production backend initialized on %s with managed PostgreSQL.", _deployment_environment or "production")
+    _applied_migrations = set()
     try:
-        from .database.drone_migration import apply_drone_migration
-        apply_drone_migration(engine)
-        from .database.diagnosis_quota_migration import apply_diagnosis_quota_migration
-        apply_diagnosis_quota_migration(engine)
-        from .database.inputs_catalog_migration import apply_inputs_catalog_migration
-        apply_inputs_catalog_migration(engine)
-        from .database.data_sources_migration import apply_data_sources_migration
-        apply_data_sources_migration(engine)
+        from sqlalchemy import text as _sa_text
+        with engine.connect() as _mig_conn:
+            _rows = _mig_conn.execute(_sa_text("SELECT name FROM drone_schema_migrations")).all()
+            _applied_migrations = {r[0] for r in _rows if r and r[0]}
+    except Exception:
+        _applied_migrations = set()
+
+    try:
+        if "drone_services_v1" not in _applied_migrations:
+            from .database.drone_migration import apply_drone_migration
+            apply_drone_migration(engine)
+        if not {"diagnosis_free_quota_v1", "diagnosis_request_logs_telemetry_v2"}.issubset(_applied_migrations):
+            from .database.diagnosis_quota_migration import apply_diagnosis_quota_migration
+            apply_diagnosis_quota_migration(engine)
+        if not {
+            "verified_inputs_catalog_v1",
+            "inputs_catalog_crop_filter_v2",
+            "inputs_catalog_availability_inquiries_v3",
+        }.issubset(_applied_migrations):
+            from .database.inputs_catalog_migration import apply_inputs_catalog_migration
+            apply_inputs_catalog_migration(engine)
+        if "data_sources_registry_v1" not in _applied_migrations:
+            from .database.data_sources_migration import apply_data_sources_migration
+            apply_data_sources_migration(engine)
         if not os.getenv("VERCEL"):
             from .database.schema_sync import sync_missing_columns
             sync_missing_columns(engine, Base.metadata)
     except Exception as _pg_err:
         logger.warning("PostgreSQL schema initialization notice: %s", _pg_err)
     try:
-        from .database.partners_and_mart_migration import apply_partners_and_mart_migration
-        apply_partners_and_mart_migration(engine)
+        if not {"partners_and_mart_v5", "backend_tables_rls_v2"}.issubset(_applied_migrations):
+            from .database.partners_and_mart_migration import apply_partners_and_mart_migration
+            apply_partners_and_mart_migration(engine)
     except Exception as _pm_err:
         logger.warning("Partners & Mart PostgreSQL migration notice: %s", _pm_err)
 

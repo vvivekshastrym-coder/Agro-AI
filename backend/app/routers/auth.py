@@ -34,7 +34,7 @@ from ..services.email_otp_service import (
     verify_via_supabase_auth_email,
 )
 from ..services import msg91_widget
-from ..services.otp_health import is_channel_degraded, record_otp_delivery
+from ..services.otp_health import get_channels_degraded, is_channel_degraded, record_otp_delivery
 from ..services.sms_service import (
     SMS_FALLBACK_USER_MSG,
     mask_indian_phone,
@@ -183,9 +183,10 @@ async def me(user: User = Depends(get_current_user)):
 async def otp_public_config(db: Session = Depends(get_db)):
     """Public non-sensitive OTP health & UX configuration (never exposes provider names or counts)."""
     site_key = (os.getenv("TURNSTILE_SITE_KEY") or os.getenv("VITE_TURNSTILE_SITE_KEY") or "").strip() or None
+    degraded = get_channels_degraded(db)
     return {
-        "sms_degraded": is_channel_degraded(db, "sms"),
-        "email_degraded": is_channel_degraded(db, "email"),
+        "sms_degraded": degraded.get("sms", False),
+        "email_degraded": degraded.get("email", False),
         "cooldown_seconds": OTP_COOLDOWN_SECONDS,
         "otp_length": 6,
         "expiry_minutes": OTP_EXPIRY_SECONDS // 60,
