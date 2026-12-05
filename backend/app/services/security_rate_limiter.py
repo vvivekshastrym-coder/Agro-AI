@@ -1,9 +1,11 @@
 """Shared Atomic Rate Limiter, Abuse Detector & Map Cost Budget Protection."""
 from __future__ import annotations
 
+import os
 import uuid
+import weakref
 from datetime import datetime, timedelta, timezone
-from typing import Optional, Tuple
+from typing import Optional, Set, Tuple
 
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
@@ -29,24 +31,56 @@ DEFAULT_FEATURE_CONFIGS = [
 ]
 
 
-def ensure_phase_a_schema(db: Session) -> None:
-    bind = db.get_bind()
-    for tbl in (
-        FarmGatePin.__table__,
-        LogisticsLocation.__table__,
-        TripLocationConsent.__table__,
-        ApiRateLimit.__table__,
-        RateLimitViolation.__table__,
-        AbuseBlock.__table__,
-        MapUsageCounter.__table__,
-        MapBudgetConfig.__table__,
-        AppFeatureConfig.__table__,
-        AppLaunchWaitlist.__table__,
-    ):
-        tbl.create(bind=bind, checkfirst=True)
+_ENSURED_SCHEMA_BINDS: "weakref.WeakKeyDictionary[object, bool]" = weakref.WeakKeyDictionary()
+_SEEDED_PROD_BINDS: "weakref.WeakKeyDictionary[object, bool]" = weakref.WeakKeyDictionary()
 
+
+def ensure_phase_a_schema(db: Session, *, seed_defaults: bool = True) -> None:
+    bind = db.get_bind()
+    engine_obj = getattr(bind, "engine", bind)
+    is_vercel_pg = bool(os.getenv("VERCEL")) and getattr(getattr(engine_obj, "dialect", None), "name", "") == "postgresql"
+
+    already_ensured = False
+    try:
+        already_ensured = bool(_ENSURED_SCHEMA_BINDS.get(engine_obj))
+    except TypeError:
+        already_ensured = False
+
+    if not already_ensured:
+        if not is_vercel_pg:
+            conn = db.connection()
+            for tbl in (
+                FarmGatePin.__table__,
+                LogisticsLocation.__table__,
+                TripLocationConsent.__table__,
+                ApiRateLimit.__table__,
+                RateLimitViolation.__table__,
+                AbuseBlock.__table__,
+                MapUsageCounter.__table__,
+                MapBudgetConfig.__table__,
+                AppFeatureConfig.__table__,
+                AppLaunchWaitlist.__table__,
+            ):
+                tbl.create(bind=conn, checkfirst=True)
+        try:
+            _ENSURED_SCHEMA_BINDS[engine_obj] = True
+        except TypeError:
+            pass
+
+    if not seed_defaults:
+        return
+
+    if is_vercel_pg:
+        try:
+            if _SEEDED_PROD_BINDS.get(engine_obj):
+                return
+        except TypeError:
+            pass
+
+    added_seed = False
     if not db.query(MapBudgetConfig).filter(MapBudgetConfig.id == "default").first():
         db.add(MapBudgetConfig(id="default", daily_budget_inr=250.0, monthly_budget_inr=5000.0, hard_stop_active=False))
+        added_seed = True
 
     for key, enabled, web_mode, app_mode in DEFAULT_FEATURE_CONFIGS:
         if not db.query(AppFeatureConfig).filter(AppFeatureConfig.feature_key == key).first():
@@ -61,11 +95,20 @@ def ensure_phase_a_schema(db: Session) -> None:
                     play_listing_verified=False,
                 )
             )
-    db.commit()
+            added_seed = True
+    if added_seed:
+        db.commit()
+
+    if is_vercel_pg:
+        try:
+            _SEEDED_PROD_BINDS[engine_obj] = True
+        except TypeError:
+            pass
 
 
-def check_abuse_block(db: Session, user_id: Optional[str], ip_address: Optional[str]) -> None:
-    ensure_phase_a_schema(db)
+def check_abuse_block(db: Session, user_id: Optional[str], ip_address: Optional[str], *, _schema_checked: bool = False) -> None:
+    if not _schema_checked:
+        ensure_phase_a_schema(db, seed_defaults=False)
     now = datetime.now(timezone.utc)
     subjects = [s for s in (user_id, ip_address) if s]
     if not subjects:
@@ -97,8 +140,8 @@ def check_rate_limit(
     endpoint: str = "",
 ) -> None:
     """Shared DB-backed rate limiter (safe across multiple workers/serverless instances)."""
-    ensure_phase_a_schema(db)
-    check_abuse_block(db, user_id, ip_address)
+    ensure_phase_a_schema(db, seed_defaults=False)
+    check_abuse_block(db, user_id, ip_address, _schema_checked=True)
 
     now = datetime.now(timezone.utc)
     row = db.query(ApiRateLimit).filter(ApiRateLimit.bucket_key == bucket_key).first()

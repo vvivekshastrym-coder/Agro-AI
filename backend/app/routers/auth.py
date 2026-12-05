@@ -9,6 +9,7 @@ import secrets
 import time
 import urllib.parse
 import uuid
+import weakref
 from typing import Any, Dict, List, Optional
 
 import httpx
@@ -51,6 +52,24 @@ from ..services.sms_service import (
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+_ENSURED_AUTH_TABLES: "weakref.WeakKeyDictionary[object, set[str]]" = weakref.WeakKeyDictionary()
+
+
+def _ensure_auth_table(db: Session, table) -> None:
+    bind = db.get_bind()
+    engine_obj = getattr(bind, "engine", bind)
+    is_vercel_pg = bool(os.getenv("VERCEL")) and getattr(getattr(engine_obj, "dialect", None), "name", "") == "postgresql"
+    try:
+        ensured = _ENSURED_AUTH_TABLES.setdefault(engine_obj, set())
+        if table.name in ensured:
+            return
+    except TypeError:
+        ensured = None
+    if not is_vercel_pg:
+        table.create(bind=db.connection(), checkfirst=True)
+    if ensured is not None:
+        ensured.add(table.name)
 
 OTP_EXPIRY_SECONDS = 600       # 10 minutes
 OTP_COOLDOWN_SECONDS = 60      # 60-second server-enforced resend cooldown
@@ -659,7 +678,7 @@ async def send_phone_otp(
     }
 
     try:
-        PhoneOtpRecord.__table__.create(bind=db.get_bind(), checkfirst=True)
+        _ensure_auth_table(db, PhoneOtpRecord.__table__)
         if not db_rec:
             db_rec = PhoneOtpRecord(
                 phone=digits,
@@ -722,7 +741,7 @@ async def exchange_widget_token(body: PhoneWidgetExchangeRequest, request: Reque
     check_rate_limit(db, bucket_key=f"otp_widget_ip:{ip}", limit=30, window_seconds=3600, ip_address=ip, endpoint=endpoint)
 
     now = time.time()
-    PhoneOtpRecord.__table__.create(bind=db.get_bind(), checkfirst=True)
+    _ensure_auth_table(db, PhoneOtpRecord.__table__)
     rec = db.query(PhoneOtpRecord).filter(PhoneOtpRecord.phone == digits).first()
     locked_until = max((rec.locked_until or 0) if rec else 0, _OTP_STORE.get(digits, {}).get("locked_until", 0) or 0)
     if locked_until > now:
@@ -1026,7 +1045,7 @@ def _persist_email_otp_record(
         "delegated_verify": delegated,
     }
     try:
-        EmailOtpRecord.__table__.create(bind=db.get_bind(), checkfirst=True)
+        _ensure_auth_table(db, EmailOtpRecord.__table__)
         if not db_rec:
             db_rec = EmailOtpRecord(
                 email=clean_email,
@@ -1087,7 +1106,7 @@ async def send_email_otp_endpoint(
     db_rec = None
     if not (is_testing and clean_email not in _EMAIL_OTP_STORE):
         try:
-            EmailOtpRecord.__table__.create(bind=db.get_bind(), checkfirst=True)
+            _ensure_auth_table(db, EmailOtpRecord.__table__)
             db_rec = db.query(EmailOtpRecord).filter(EmailOtpRecord.email == clean_email).first()
         except Exception:
             try:
@@ -1300,7 +1319,7 @@ async def verify_email_otp_endpoint(
 
     db_rec = None
     try:
-        EmailOtpRecord.__table__.create(bind=db.get_bind(), checkfirst=True)
+        _ensure_auth_table(db, EmailOtpRecord.__table__)
         db_rec = db.query(EmailOtpRecord).filter(EmailOtpRecord.email == clean_email).first()
     except Exception:
         try:

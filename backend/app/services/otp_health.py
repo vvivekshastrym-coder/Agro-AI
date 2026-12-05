@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
+import os
 import time
+import weakref
 from typing import Any, Dict, Optional
 
 from sqlalchemy.orm import Session
@@ -20,6 +22,25 @@ from .msg91_widget import public_widget_config
 from .sms_service import get_configured_provider
 
 logger = logging.getLogger("agro_ai.otp_health")
+
+_ENSURED_HEALTH_BINDS: "weakref.WeakKeyDictionary[object, bool]" = weakref.WeakKeyDictionary()
+
+
+def _ensure_health_table(db: Session) -> None:
+    bind = db.get_bind()
+    engine_obj = getattr(bind, "engine", bind)
+    is_vercel_pg = bool(os.getenv("VERCEL")) and getattr(getattr(engine_obj, "dialect", None), "name", "") == "postgresql"
+    try:
+        if _ENSURED_HEALTH_BINDS.get(engine_obj):
+            return
+    except TypeError:
+        pass
+    if not is_vercel_pg:
+        OtpProviderHealth.__table__.create(bind=db.connection(), checkfirst=True)
+    try:
+        _ENSURED_HEALTH_BINDS[engine_obj] = True
+    except TypeError:
+        pass
 
 DEGRADED_TTL_SECONDS = 900  # 15 minutes auto-expiring degraded window
 IMMEDIATE_OUTAGE_CODES = {
@@ -112,7 +133,7 @@ def record_otp_delivery(
 
     if db is not None:
         try:
-            OtpProviderHealth.__table__.create(bind=db.get_bind(), checkfirst=True)
+            _ensure_health_table(db)
             row = db.query(OtpProviderHealth).filter(OtpProviderHealth.channel == channel).first()
             if row is None:
                 row = OtpProviderHealth(
@@ -197,7 +218,7 @@ def get_super_admin_provider_health(db: Session) -> Dict[str, Any]:
     now_ts = time.time()
     channels: Dict[str, Any] = {}
     try:
-        OtpProviderHealth.__table__.create(bind=db.get_bind(), checkfirst=True)
+        _ensure_health_table(db)
         rows = {r.channel: r for r in db.query(OtpProviderHealth).all()}
     except Exception:
         try:
