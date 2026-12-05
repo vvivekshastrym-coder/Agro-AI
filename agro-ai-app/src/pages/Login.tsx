@@ -13,7 +13,12 @@ import {
   maskEmail,
   checkUserOnboardingStatus,
   formatOAuthError,
+  type Msg91WidgetConfig,
 } from "../lib/useAuth";
+import {
+  isNativeCapacitorRuntime,
+  runMsg91WidgetVerification,
+} from "../lib/msg91Widget";
 import { getDictionary, SUPPORTED_LANGUAGES, type LanguageCode } from "../lib/i18n";
 import { useApp } from "../lib/AppContext";
 import { AgroLogo } from "../components/AgroLogo";
@@ -48,6 +53,7 @@ export default function Login() {
   const [suggestEmailSwitch, setSuggestEmailSwitch] = useState(false);
   const [smsDegraded, setSmsDegraded] = useState(false);
   const [supportEmail, setSupportEmail] = useState("agroai2050@gmail.com");
+  const [widgetConfig, setWidgetConfig] = useState<Msg91WidgetConfig | null>(null);
 
   const [otpDigits, setOtpDigits] = useState<string[]>(["", "", "", "", "", ""]);
   const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
@@ -58,6 +64,7 @@ export default function Login() {
       if (!cfg) return;
       setSmsDegraded(Boolean(cfg.sms_degraded));
       if (cfg.support_email) setSupportEmail(cfg.support_email);
+      setWidgetConfig(cfg.widget ?? null);
     });
   }, []);
 
@@ -122,6 +129,29 @@ export default function Login() {
           ? "6–9 ರಿಂದ ಪ್ರಾರಂಭವಾಗುವ ಮಾನ್ಯ 10-ಅಂಕಿಯ ಭಾರತೀಯ ಮೊಬೈಲ್ ಸಂಖ್ಯೆಯನ್ನು ನಮೂದಿಸಿ."
           : "Enter a valid 10-digit Indian mobile number starting with 6–9.",
       );
+      return;
+    }
+
+    if (widgetConfig && !isNativeCapacitorRuntime()) {
+      setLoading(true);
+      const widgetRes = await runMsg91WidgetVerification(clean10, widgetConfig);
+      if (widgetRes.otp) {
+        const verifyRes = await verifyPhoneOtp(clean10, widgetRes.otp, { role: roleIntent });
+        setLoading(false);
+        if (verifyRes.error || !verifyRes.user) {
+          setError(verifyRes.error || t.errGeneric);
+          setSuggestEmailSwitch(true);
+          return;
+        }
+        await completePostVerifyNavigation(verifyRes.user.id, verifyRes.isNewUser);
+        return;
+      }
+      setLoading(false);
+      setError(
+        widgetRes.error ||
+          "Verification was not completed. Please try again or verify with your email instead.",
+      );
+      setSuggestEmailSwitch(true);
       return;
     }
 

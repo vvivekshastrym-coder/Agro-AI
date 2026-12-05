@@ -334,6 +334,11 @@ export function maskEmail(rawEmail: string): string {
   return `${local[0]}***${local[local.length - 1]}@${domain}`;
 }
 
+export interface Msg91WidgetConfig {
+  widget_id: string;
+  token_auth: string;
+}
+
 export interface OtpPublicConfig {
   sms_degraded: boolean;
   email_degraded: boolean;
@@ -342,6 +347,7 @@ export interface OtpPublicConfig {
   expiry_minutes: number;
   support_email: string;
   turnstile_site_key?: string | null;
+  widget?: Msg91WidgetConfig | null;
 }
 
 export async function fetchOtpPublicConfig(): Promise<OtpPublicConfig | null> {

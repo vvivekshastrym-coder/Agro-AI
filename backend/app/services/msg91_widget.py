@@ -30,7 +30,11 @@ async def verified_phone(access_token: str) -> Optional[str]:
     """Returns the 10-digit Indian mobile MSG91 confirms for this token, otherwise None (fail closed)."""
     try:
         async with httpx.AsyncClient(timeout=8.0) as client:
-            resp = await client.post(VERIFY_URL, json={"authkey": _env("MSG91_AUTH_KEY"), "access-token": access_token})
+            resp = await client.post(
+                VERIFY_URL,
+                headers={"Content-Type": "application/json", "Accept": "application/json"},
+                json={"authkey": _env("MSG91_AUTH_KEY"), "access-token": access_token},
+            )
         data = resp.json()
     except Exception as exc:
         logger.warning("MSG91 widget verification unavailable: %s", type(exc).__name__)

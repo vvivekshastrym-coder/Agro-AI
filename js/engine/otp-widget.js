@@ -58,11 +58,11 @@
           tokenAuth: widget.token_auth,
           identifier: '91' + phone,
           success: function (data) {
-            var token = typeof data === 'string' ? data : data && (data.message || data['access-token']);
-            if (!token) return onError('Could not verify this number. Please try again.');
+            var token = typeof data === 'string' ? data : data && (data.message || data['access-token'] || data.accessToken || data.token);
+            if (!token) return onError('Could not verify this number. Please try again or verify with your email instead.');
             exchange(phone, token).then(onCode, function (e) { onError(e.message); });
           },
-          failure: function () { onError('Verification was not completed. Please try again.'); }
+          failure: function () { onError('Verification was not completed. Please try again or verify with your email instead.'); }
         });
       }).catch(function () { onError('Could not open verification. Check your connection or content blocker and try again.'); });
       return true;

@@ -618,7 +618,11 @@ async def send_phone_otp(
 
         is_farmer = (body.role or "farmer").strip().lower() == "farmer" and body.intent != "link"
         # Provider-specific codes stay in server records; clients get provider-neutral codes.
-        client_code = "SMS_" + err_code[len("TWILIO_"):] if err_code.startswith("TWILIO_") else err_code
+        client_code = err_code
+        for _prefix in ("TWILIO_", "MSG91_", "TWOFACTOR_", "FAST2SMS_", "SUPABASE_"):
+            if client_code.startswith(_prefix):
+                client_code = "SMS_" + client_code[len(_prefix):]
+                break
         raise HTTPException(
             status_code=status_code,
             detail={
@@ -736,6 +740,7 @@ async def exchange_widget_token(body: PhoneWidgetExchangeRequest, request: Reque
     for key, value in fields.items():
         setattr(rec, key, value)
     db.commit()
+    record_otp_delivery(db, "sms", success=True)
     _OTP_STORE[digits] = {**fields, "last_sent_at": rec.last_sent_at, "window_start": rec.window_start, "send_count": rec.send_count}
     return {"otp": code, "expires_in": OTP_EXPIRY_SECONDS}
 

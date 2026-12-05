@@ -12,9 +12,34 @@ interface HealthData {
   modules: Array<{ key: string; name: string; status: string; detail: string }>;
 }
 
+interface OtpChannelHealth {
+  channel: string;
+  configured: boolean;
+  degraded: boolean;
+  degraded_until_epoch: number | null;
+  total_sends: number;
+  total_successes: number;
+  total_failures: number;
+  failure_rate_pct: number | null;
+  consecutive_failures: number;
+  last_error_code: string | null;
+  last_success_at: string | null;
+  last_failure_at: string | null;
+}
+
+interface OtpProviderHealthResponse {
+  sms_degraded: boolean;
+  email_degraded: boolean;
+  custom_smtp_configured: boolean;
+  supabase_email_fallback_configured: boolean;
+  sms_provider_configured: boolean;
+  channels: Record<string, OtpChannelHealth>;
+}
+
 export const SystemMonitoring: React.FC = () => {
   const { isSuperAdmin } = useAdminAuth();
   const [data, setData] = useState<HealthData | null>(null);
+  const [otpHealth, setOtpHealth] = useState<OtpProviderHealthResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [lockReason, setLockReason] = useState('');
@@ -24,9 +49,15 @@ export const SystemMonitoring: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await adminFetch('/api/admin/system/health');
+      const [res, otpRes] = await Promise.all([
+        adminFetch('/api/admin/system/health'),
+        isSuperAdmin ? adminFetch('/api/admin/auth/provider-health').catch(() => null) : Promise.resolve(null),
+      ]);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       setData(await res.json());
+      if (otpRes && otpRes.ok) {
+        setOtpHealth(await otpRes.json());
+      }
     } catch (e: any) {
       setError(e.message || 'Failed to load system health');
     } finally {
@@ -34,7 +65,7 @@ export const SystemMonitoring: React.FC = () => {
     }
   };
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => { load(); }, [isSuperAdmin]);
 
   const toggleLockdown = async (enable: boolean) => {
     const reason = lockReason.trim() || (enable ? 'Emergency security lockdown triggered by Super Admin' : 'Lockdown lifted after security review');
@@ -174,6 +205,54 @@ export const SystemMonitoring: React.FC = () => {
           ))}
         </div>
       </div>
+
+      {/* OTP & Verification Provider Health (Super Admin Only — 100% Real Server Counters) */}
+      {isSuperAdmin && otpHealth && (
+        <div className="bg-white border border-[#E5E7EB] rounded-2xl p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-[#081C15]">OTP &amp; Verification Provider Health (Super Admin)</h3>
+              <p className="text-xs text-[#6B7280] mt-0.5">
+                Live server delivery telemetry · Custom SMTP: {otpHealth.custom_smtp_configured ? 'Configured' : 'Not configured'} ·
+                SMS provider: {otpHealth.sms_provider_configured ? 'Configured' : 'Not configured'}
+              </p>
+            </div>
+            <div className="flex items-center gap-2 text-[11px] font-semibold">
+              <span className={`px-2.5 py-0.5 rounded-full ${otpHealth.sms_degraded ? 'bg-[#FEE2E2] text-[#991B1B]' : 'bg-[#D1FAE5] text-[#065F46]'}`}>
+                SMS: {otpHealth.sms_degraded ? 'Degraded (Email OTP promoted)' : 'Operational'}
+              </span>
+              <span className={`px-2.5 py-0.5 rounded-full ${otpHealth.email_degraded ? 'bg-[#FEE2E2] text-[#991B1B]' : 'bg-[#D1FAE5] text-[#065F46]'}`}>
+                Email: {otpHealth.email_degraded ? 'Degraded' : 'Operational'}
+              </span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {(['sms', 'email'] as const).map((chKey) => {
+              const ch = otpHealth.channels?.[chKey];
+              if (!ch) return null;
+              return (
+                <div key={chKey} className="p-4 rounded-xl bg-[#FAF8F5] border border-[#E5E7EB] space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-bold uppercase text-[#081C15]">{ch.channel} OTP</span>
+                    <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${ch.degraded ? 'bg-[#FEE2E2] text-[#991B1B]' : ch.configured ? 'bg-[#D1FAE5] text-[#065F46]' : 'bg-[#F3F4F6] text-[#4B5563]'}`}>
+                      {!ch.configured ? 'Not configured' : ch.degraded ? 'Degraded' : 'Healthy'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-y-1 text-xs text-[#374151]">
+                    <span>Total sends: <strong>{ch.total_sends}</strong></span>
+                    <span>Successes: <strong>{ch.total_successes}</strong></span>
+                    <span>Failures: <strong>{ch.total_failures}</strong></span>
+                    <span>Consecutive failures: <strong>{ch.consecutive_failures}</strong></span>
+                    <span>Failure rate: <strong>{ch.failure_rate_pct !== null ? `${ch.failure_rate_pct}%` : '—'}</strong></span>
+                    <span>Last error code: <strong className="font-mono">{ch.last_error_code || '—'}</strong></span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

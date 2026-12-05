@@ -7,7 +7,14 @@ import {
   verifyPhoneOtp,
   signInWithEmail,
   verifyEmailOtp,
+  fetchOtpPublicConfig,
+  normalizeNationalPhone,
+  type Msg91WidgetConfig,
 } from "../lib/useAuth";
+import {
+  isNativeCapacitorRuntime,
+  runMsg91WidgetVerification,
+} from "../lib/msg91Widget";
 import { useApp } from "../lib/AppContext";
 import { getDictionary } from "../lib/i18n";
 import {
@@ -37,6 +44,13 @@ export default function FarmerProfile() {
   const [linkBusy, setLinkBusy] = useState(false);
   const [linkNotice, setLinkNotice] = useState<string | null>(null);
   const [linkError, setLinkError] = useState<string | null>(null);
+  const [widgetConfig, setWidgetConfig] = useState<Msg91WidgetConfig | null>(null);
+
+  useEffect(() => {
+    fetchOtpPublicConfig().then((cfg) => {
+      if (cfg) setWidgetConfig(cfg.widget ?? null);
+    });
+  }, []);
   const navigate = useNavigate();
   const { language, setLanguage, setLocation, refreshProfile } = useApp();
 
@@ -446,6 +460,34 @@ export default function FarmerProfile() {
                       setLinkError(null);
                       setLinkBusy(true);
                       if (linkMode === "mobile") {
+                        if (widgetConfig && !isNativeCapacitorRuntime()) {
+                          const clean10 = normalizeNationalPhone(linkInput);
+                          if (!clean10) {
+                            setLinkBusy(false);
+                            setLinkError("Enter a valid 10-digit Indian mobile number starting with 6–9.");
+                            return;
+                          }
+                          const widgetRes = await runMsg91WidgetVerification(clean10, widgetConfig);
+                          if (!widgetRes.otp) {
+                            setLinkBusy(false);
+                            setLinkError(widgetRes.error || "Verification was not completed. Please try again.");
+                            return;
+                          }
+                          const res = await verifyPhoneOtp(clean10, widgetRes.otp, { intent: "link" });
+                          setLinkBusy(false);
+                          if (res.error) {
+                            setLinkError(res.error);
+                            return;
+                          }
+                          await refreshAccountSecurity();
+                          setLinkMode(null);
+                          setLinkNotice(
+                            prefLang === "kn"
+                              ? "ಖಾತೆಗೆ ಯಶಸ್ವಿಯಾಗಿ ಜೋಡಿಸಲಾಗಿದೆ!"
+                              : "Successfully verified and linked to your account!",
+                          );
+                          return;
+                        }
                         const r = await signInWithPhone(linkInput, { intent: "link" });
                         setLinkBusy(false);
                         if (r.error) setLinkError(r.error);

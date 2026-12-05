@@ -6,8 +6,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.database.connection import SessionLocal
+from app.database.models import OtpProviderHealth
 from app.routers import auth as auth_router
 from app.services import msg91_widget
+from app.services.otp_health import reset_mem_health_for_tests
 
 client = TestClient(app)
 EXCHANGE = "/api/auth/phone-otp/widget-exchange"
@@ -27,6 +30,14 @@ def widget_on(monkeypatch):
     monkeypatch.setenv("MSG91_WIDGET_ID", "widget-1")
     monkeypatch.setenv("MSG91_WIDGET_TOKEN", "public-token")
     auth_router._OTP_STORE.clear()
+    reset_mem_health_for_tests()
+    db = SessionLocal()
+    try:
+        OtpProviderHealth.__table__.create(bind=db.get_bind(), checkfirst=True)
+        db.query(OtpProviderHealth).filter(OtpProviderHealth.channel == "sms").delete()
+        db.commit()
+    finally:
+        db.close()
 
 
 def _msg91_replies(monkeypatch, status_code, payload):
@@ -49,8 +60,8 @@ def _msg91_replies(monkeypatch, status_code, payload):
         async def __aexit__(self, *a):
             return False
 
-        async def post(self, url, json=None, **kw):
-            sent.append((url, json))
+        async def post(self, url, json=None, headers=None, **kw):
+            sent.append((url, json, headers))
             return _Resp()
 
     monkeypatch.setattr(msg91_widget.httpx, "AsyncClient", _Client)
@@ -71,12 +82,52 @@ def test_public_config_never_contains_auth_key(widget_on):
     assert "auth-secret" not in r.text
 
 
+def test_widget_only_keeps_sms_not_degraded_and_records_health(widget_on, monkeypatch):
+    for env_key in (
+        "SMS_PROVIDER",
+        "TWILIO_ACCOUNT_SID",
+        "TWILIO_AUTH_TOKEN",
+        "TWILIO_PHONE_NUMBER",
+        "TWILIO_MESSAGING_SERVICE_SID",
+        "MSG91_TEMPLATE_ID",
+        "MSG91_FLOW_ID",
+        "TWOFACTOR_API_KEY",
+        "FAST2SMS_API_KEY",
+        "SUPABASE_AUTH_SMS_ENABLED",
+    ):
+        monkeypatch.delenv(env_key, raising=False)
+
+    cfg = client.get("/api/auth/otp-config")
+    assert cfg.status_code == 200
+    body = cfg.json()
+    assert body["sms_degraded"] is False
+    assert body["widget"] == {"widget_id": "widget-1", "token_auth": "public-token"}
+
+    phone, token = _phone(), _token()
+    _msg91_replies(monkeypatch, 200, {"type": "success", "message": f"91{phone}"})
+    ex = client.post(EXCHANGE, json={"phone": phone, "access_token": token})
+    assert ex.status_code == 200
+
+    db = SessionLocal()
+    try:
+        row = db.query(OtpProviderHealth).filter(OtpProviderHealth.channel == "sms").first()
+        assert row is not None
+        assert row.total_successes >= 1
+        assert row.consecutive_failures == 0
+    finally:
+        db.close()
+
+
 def test_verified_number_can_sign_in_and_token_works_once(widget_on, monkeypatch):
     phone, token = _phone(), _token()
     sent = _msg91_replies(monkeypatch, 200, {"type": "success", "message": f"91{phone}"})
     r = client.post(EXCHANGE, json={"phone": f"+91{phone}", "access_token": token})
     assert r.status_code == 200, r.text
-    assert sent == [(msg91_widget.VERIFY_URL, {"authkey": "auth-secret", "access-token": token})]
+    assert sent == [(
+        msg91_widget.VERIFY_URL,
+        {"authkey": "auth-secret", "access-token": token},
+        {"Content-Type": "application/json", "Accept": "application/json"},
+    )]
     code = r.json()["otp"]
 
     signed_in = client.post("/api/auth/phone-otp/verify", json={"phone": phone, "otp": code})

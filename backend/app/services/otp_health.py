@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from ..database.models import OtpProviderHealth
 from .email_otp_service import is_custom_smtp_configured, is_supabase_email_configured
+from .msg91_widget import public_widget_config
 from .sms_service import get_configured_provider
 
 logger = logging.getLogger("agro_ai.otp_health")
@@ -149,7 +150,7 @@ def record_otp_delivery(
 
 def is_channel_degraded(db: Optional[Session], channel: str) -> bool:
     now_ts = time.time()
-    if channel == "sms" and get_configured_provider() is None:
+    if channel == "sms" and get_configured_provider() is None and public_widget_config() is None:
         return True
     if channel == "email" and not (is_custom_smtp_configured() or is_supabase_email_configured()):
         return True
@@ -196,7 +197,7 @@ def get_super_admin_provider_health(db: Session) -> Dict[str, Any]:
         last_failure_at = r.last_failure_at if r is not None else m.get("last_failure_at")
 
         configured = (
-            bool(get_configured_provider())
+            bool(get_configured_provider() or public_widget_config())
             if ch == "sms"
             else bool(is_custom_smtp_configured() or is_supabase_email_configured())
         )
@@ -223,6 +224,7 @@ def get_super_admin_provider_health(db: Session) -> Dict[str, Any]:
         "email_degraded": channels["email"]["degraded"],
         "custom_smtp_configured": is_custom_smtp_configured(),
         "supabase_email_fallback_configured": is_supabase_email_configured(),
-        "sms_provider_configured": bool(get_configured_provider()),
+        "sms_provider_configured": bool(get_configured_provider() or public_widget_config()),
+        "sms_widget_configured": bool(public_widget_config()),
         "channels": channels,
     }
