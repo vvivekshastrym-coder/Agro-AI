@@ -61,11 +61,11 @@
           }
 
           if (event === 'SIGNED_IN' && session && session.user) {
-            localStorage.setItem('kisanAuth', 'true');
+            localStorage.setItem('agroAuth', 'true');
             if (session.access_token) {
-              localStorage.setItem('kisanToken', session.access_token);
+              localStorage.setItem('agroToken', session.access_token);
             }
-            localStorage.setItem('kisanUser', JSON.stringify({
+            localStorage.setItem('agroUser', JSON.stringify({
               id: session.user.id,
               email: session.user.email,
               name: session.user.user_metadata?.full_name || session.user.email?.split('@')[0] || 'Farmer Partner',
@@ -77,8 +77,8 @@
               window.location.hash = '#/';
             }
           } else if (event === 'SIGNED_OUT') {
-            localStorage.removeItem('kisanAuth');
-            localStorage.removeItem('kisanUser');
+            localStorage.removeItem('agroAuth');
+            localStorage.removeItem('agroUser');
           }
         });
 
@@ -161,8 +161,8 @@
         },
       };
 
-      localStorage.setItem('kisanAuth', 'true');
-      localStorage.setItem('kisanUser', JSON.stringify({
+      localStorage.setItem('agroAuth', 'true');
+      localStorage.setItem('agroUser', JSON.stringify({
         id: claims.sub,
         email: claims.email,
         name: claims.name || 'Farmer Partner',
@@ -261,8 +261,8 @@
     if (window.google?.accounts?.id) {
       try { window.google.accounts.id.disableAutoSelect(); } catch(e){}
     }
-    localStorage.removeItem('kisanAuth');
-    localStorage.removeItem('kisanUser');
+    localStorage.removeItem('agroAuth');
+    localStorage.removeItem('agroUser');
     localStorage.removeItem('agroAiSession');
     localStorage.removeItem('agroAiProfile');
     window.location.hash = '#/login';

@@ -69,7 +69,7 @@ export const PlanManager: React.FC = () => {
   const [verPriceInr, setVerPriceInr] = useState(199);
   const [verInterval, setVerInterval] = useState('monthly');
   const [verTrialDays, setVerTrialDays] = useState(0);
-  const [verBenefits, setVerBenefits] = useState('Unlimited Kisan GPT Crop Consultation\nInstant Leaf Disease Diagnosis with treatments\nLive Mandi APMC Price Trends');
+  const [verBenefits, setVerBenefits] = useState('Unlimited Agro GPT Crop Consultation\nInstant Leaf Disease Diagnosis with treatments\nLive Mandi APMC Price Trends');
   
   // Feature Entitlements
   const [entKisanChatLimit, setEntKisanChatLimit] = useState<number | ''>(''); // blank = unlimited
@@ -493,7 +493,7 @@ export const PlanManager: React.FC = () => {
                                 Active Feature Gates
                               </div>
                               <div className="flex items-center justify-between text-[11px]">
-                                <span>🌾 Kisan GPT Chat</span>
+                                <span>🌾 Agro GPT Chat</span>
                                 <span className="font-mono font-semibold">
                                   {v.entitlements.kisan_chat?.usage_limit ? `${v.entitlements.kisan_chat.usage_limit}/mo` : 'Unlimited'}
                                 </span>
@@ -684,7 +684,7 @@ export const PlanManager: React.FC = () => {
                   type="text"
                   value={verDesc}
                   onChange={(e) => setVerDesc(e.target.value)}
-                  placeholder="Full access to Kisan AI crop doctor & market intelligence"
+                  placeholder="Full access to Agro AI crop doctor & market intelligence"
                   className="w-full px-3 py-2 rounded-xl border border-gray-300 text-sm"
                 />
               </div>
@@ -694,7 +694,7 @@ export const PlanManager: React.FC = () => {
                 <div className="text-xs font-bold text-[#1B4332] uppercase">Feature Usage Limits (leave blank for unlimited)</div>
                 <div className="grid grid-cols-3 gap-3">
                   <div>
-                    <label className="block text-[11px] text-gray-600 mb-0.5">Kisan GPT / mo</label>
+                    <label className="block text-[11px] text-gray-600 mb-0.5">Agro GPT / mo</label>
                     <input
                       type="number"
                       min="0"

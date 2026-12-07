@@ -1,8 +1,8 @@
-// KisanAI More Services Page & Ecosystem Details
+// AgroAI More Services Page & Ecosystem Details
 (function() {
   function render(container) {
-    const t = window.KisanI18n ? window.KisanI18n.t : (key) => key;
-    const currentLang = window.KisanI18n ? window.KisanI18n.getCurrentLang() : 'en';
+    const t = window.AgroI18n ? window.AgroI18n.t : (key) => key;
+    const currentLang = window.AgroI18n ? window.AgroI18n.getCurrentLang() : 'en';
 
     // List of premium services from PPT slides
     const services = [
@@ -64,10 +64,10 @@
       },
       {
         icon: '💳',
-        title: 'KisanScore Credit',
+        title: 'AgroScore Credit',
         desc: "Unlock lower bank interest rates using UPI & satellite farm data.",
         route: '/credit',
-        details: "Alternative credit scoring platform. Combines your UPI digital receipts, satellite farm history, and yield predictions to create a KisanScore. Local banks use this score to instantly approve low-interest crop loans."
+        details: "Alternative credit scoring platform. Combines your UPI digital receipts, satellite farm history, and yield predictions to create a AgroScore. Local banks use this score to instantly approve low-interest crop loans."
       },
       {
         icon: '🔗',
@@ -153,7 +153,7 @@
   }
 
   function renderLanguageGrid(currentLang) {
-    const languages = window.KisanI18n ? window.KisanI18n.LANGUAGES : [];
+    const languages = window.AgroI18n ? window.AgroI18n.LANGUAGES : [];
     return languages.map(lang => {
       const active = lang.code === currentLang ? 'style="border-color: var(--accent); background: rgba(245,158,11,0.1); color: var(--accent); font-weight:700;"' : '';
       return `<button class="btn btn-outline" ${active} data-lang-btn="${lang.code}" style="padding: 8px 10px; font-size: 13.5px; min-height: 38px;">${lang.nativeName}</button>`;
@@ -166,8 +166,8 @@
     langBtns.forEach(btn => {
       btn.addEventListener('click', () => {
         const langCode = btn.getAttribute('data-lang-btn');
-        if (window.KisanI18n) {
-          window.KisanI18n.setLanguage(langCode);
+        if (window.AgroI18n) {
+          window.AgroI18n.setLanguage(langCode);
         }
       });
     });
@@ -209,7 +209,7 @@
   }
 
   // Register in Router
-  if (window.KisanRouter) {
-    window.KisanRouter.register('/more', render);
+  if (window.AgroRouter) {
+    window.AgroRouter.register('/more', render);
   }
 })();

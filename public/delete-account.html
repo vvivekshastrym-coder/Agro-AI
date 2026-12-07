@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head>
+<head><script>/* one-time migration of legacy storage keys (Kisan* -> Agro*) so signed-in users stay signed in */(function(){try{var m={agroToken:'kisanToken',agroUser:'kisanUser',agroAuth:'kisanAuth',agroLang:'kisanLang',agroOnboarded:'kisanOnboarded',agroPermissions:'kisanPermissions',agroOfflineMode:'kisanOfflineMode',agroFarmerProfile:'kisanFarmerProfile'};for(var n in m){var o=localStorage.getItem(m[n]);if(o!==null){if(localStorage.getItem(n)===null)localStorage.setItem(n,o);localStorage.removeItem(m[n]);}}}catch(e){}})();</script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Delete Account &amp; Personal Data — Agro AI</title>
@@ -21,7 +21,7 @@
     <h3>What is deleted immediately:</h3>
     <ul>
       <li>Your user profile (name, email, phone number, avatar, language preferences)</li>
-      <li>Your saved farms, fields, crop diagnosis reports, and Kisan GPT chat history</li>
+      <li>Your saved farms, fields, crop diagnosis reports, and Agro GPT chat history</li>
       <li>Your saved marketplace items and active session access</li>
     </ul>
     <h3>What is anonymized for legal/financial compliance:</h3>
@@ -52,7 +52,7 @@
 
   <script>
     function getToken() {
-      return localStorage.getItem('kisanAuth') || '';
+      return localStorage.getItem('agroAuth') || '';
     }
     async function deleteSignedInAccount() {
       const box = document.getElementById('selfDeleteStatus');
@@ -73,7 +73,7 @@
         const data = await res.json();
         box.style.display = 'block';
         if (res.ok) {
-          localStorage.removeItem('kisanAuth');
+          localStorage.removeItem('agroAuth');
           localStorage.removeItem('agroai_session_v2');
           box.style.background = '#DCFCE7';
           box.style.color = '#166534';

@@ -1,4 +1,4 @@
-// KisanAI Navigations and Language Selector Modal
+// AgroAI Navigations and Language Selector Modal
 (function() {
   
   // Icon SVGs
@@ -18,7 +18,7 @@
       <div class="logo-container" onclick="window.location.hash='#/'" style="cursor:pointer;">
         <div class="logo-icon">🌾</div>
         <div>
-          <div class="logo-name">KisanAI</div>
+          <div class="logo-name">AgroAI</div>
           <div class="logo-tagline">AI Farm Assistant</div>
         </div>
       </div>
@@ -53,9 +53,9 @@
         ${icons.diagnose}
         <span data-i18n="diagnose">Diagnose</span>
       </a>
-      <a href="#/kisan-gpt" class="bottom-nav-item" data-route="/kisan-gpt">
+      <a href="#/agro-gpt" class="bottom-nav-item" data-route="/agro-gpt">
         ${icons.gpt}
-        <span data-i18n="gpt">Kisan GPT</span>
+        <span data-i18n="gpt">Agro GPT</span>
       </a>
       <a href="#/weather" class="bottom-nav-item" data-route="/weather">
         ${icons.weather}
@@ -71,11 +71,11 @@
 
   function createLanguageOverlay() {
     // If it already exists, just return it
-    let overlay = document.getElementById('kisanLangOverlay');
+    let overlay = document.getElementById('agroLangOverlay');
     if (overlay) return overlay;
 
     overlay = document.createElement('div');
-    overlay.id = 'kisanLangOverlay';
+    overlay.id = 'agroLangOverlay';
     overlay.className = 'lang-overlay';
     
     document.body.appendChild(overlay);
@@ -84,12 +84,12 @@
   }
 
   function renderOverlayContent(overlay) {
-    const currentLang = window.KisanI18n ? window.KisanI18n.getCurrentLang() : 'en';
-    const titleText = window.KisanI18n ? window.KisanI18n.t('selectLang') : 'Select Language';
-    const backText = window.KisanI18n ? window.KisanI18n.t('back') : 'Back';
+    const currentLang = window.AgroI18n ? window.AgroI18n.getCurrentLang() : 'en';
+    const titleText = window.AgroI18n ? window.AgroI18n.t('selectLang') : 'Select Language';
+    const backText = window.AgroI18n ? window.AgroI18n.t('back') : 'Back';
 
     let langGridHtml = '';
-    const languages = window.KisanI18n ? window.KisanI18n.LANGUAGES : [];
+    const languages = window.AgroI18n ? window.AgroI18n.LANGUAGES : [];
     
     languages.forEach(lang => {
       const isActive = lang.code === currentLang ? 'active' : '';
@@ -122,8 +122,8 @@
     overlay.querySelectorAll('.lang-card').forEach(card => {
       card.addEventListener('click', () => {
         const langCode = card.getAttribute('data-lang');
-        if (window.KisanI18n) {
-          window.KisanI18n.setLanguage(langCode);
+        if (window.AgroI18n) {
+          window.AgroI18n.setLanguage(langCode);
         }
         overlay.classList.remove('open');
         // Redraw overlay to reflect new active state next time it opens
@@ -140,15 +140,15 @@
   }
 
   // Hook into language change event to refresh overlay content internally
-  window.addEventListener('kisanLanguageChanged', () => {
-    const overlay = document.getElementById('kisanLangOverlay');
+  window.addEventListener('agroLanguageChanged', () => {
+    const overlay = document.getElementById('agroLangOverlay');
     if (overlay) {
       renderOverlayContent(overlay);
     }
   });
 
   // Export
-  window.KisanNav = {
+  window.AgroNav = {
     createTopBar,
     createBottomNav,
     toggleLanguageOverlay

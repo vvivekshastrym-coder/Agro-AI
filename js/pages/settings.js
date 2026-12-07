@@ -1,10 +1,10 @@
-// KisanAI Settings Screen Page Renderer
+// AgroAI Settings Screen Page Renderer
 (function() {
-  let offlineMode = localStorage.getItem('kisanOfflineMode') === 'true';
+  let offlineMode = localStorage.getItem('agroOfflineMode') === 'true';
   let pushNotif = true;
 
   function render(container) {
-    const t = window.KisanI18n ? window.KisanI18n.t : (key) => key;
+    const t = window.AgroI18n ? window.AgroI18n.t : (key) => key;
 
     let contentHtml = `
       <div style="margin-bottom: 20px; display: flex; align-items: center; gap: 8px;">
@@ -54,7 +54,7 @@
       </div>
 
       <div class="glass-card" style="padding: 16px; margin-bottom: 16px; text-align: center; border-color: rgba(245, 158, 11, 0.2);">
-        <h4 style="font-size: 13px; color: var(--accent); margin-bottom: 4px;">🌾 KisanAI India Mission</h4>
+        <h4 style="font-size: 13px; color: var(--accent); margin-bottom: 4px;">🌾 AgroAI India Mission</h4>
         <p style="font-size: 11.5px; color: var(--text-muted); line-height: 1.4;">
           Developed with support from PM-KISAN, NABARD, and the Bhashini Translation API to make AI accessible to 600 million farmers.
         </p>
@@ -78,14 +78,14 @@
     if (offlineToggle) {
       offlineToggle.addEventListener('change', (e) => {
         offlineMode = e.target.checked;
-        localStorage.setItem('kisanOfflineMode', offlineMode ? 'true' : 'false');
+        localStorage.setItem('agroOfflineMode', offlineMode ? 'true' : 'false');
         alert(offlineMode ? "Offline Mode active! Disease patterns and weather cached locally." : "Offline Mode disabled.");
       });
     }
   }
 
   // Register in Router
-  if (window.KisanRouter) {
-    window.KisanRouter.register('/settings', render);
+  if (window.AgroRouter) {
+    window.AgroRouter.register('/settings', render);
   }
 })();

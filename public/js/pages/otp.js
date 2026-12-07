@@ -1,4 +1,4 @@
-// KisanAI OTP Verification Page Renderer - Production
+// AgroAI OTP Verification Page Renderer - Production
 (function() {
   let timerVal = 60;
   let timerInterval = null;
@@ -128,7 +128,7 @@
   }
 
   // Register in Router
-  if (window.KisanRouter) {
-    window.KisanRouter.register('/otp', render);
+  if (window.AgroRouter) {
+    window.AgroRouter.register('/otp', render);
   }
 })();

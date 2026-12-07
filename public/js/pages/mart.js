@@ -573,8 +573,8 @@
   }
 
   // Register routes in modular router if active
-  if (window.KisanRouter) {
-    window.KisanRouter.register('/mart', renderMart);
-    window.KisanRouter.register('/mart-seller', renderSeller);
+  if (window.AgroRouter) {
+    window.AgroRouter.register('/mart', renderMart);
+    window.AgroRouter.register('/mart-seller', renderSeller);
   }
 })();

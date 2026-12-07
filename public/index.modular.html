@@ -1,12 +1,12 @@
 <!DOCTYPE html>
 <html lang="en">
-<head>
+<head><script>/* one-time migration of legacy storage keys (Kisan* -> Agro*) so signed-in users stay signed in */(function(){try{var m={agroToken:'kisanToken',agroUser:'kisanUser',agroAuth:'kisanAuth',agroLang:'kisanLang',agroOnboarded:'kisanOnboarded',agroPermissions:'kisanPermissions',agroOfflineMode:'kisanOfflineMode',agroFarmerProfile:'kisanFarmerProfile'};for(var n in m){var o=localStorage.getItem(m[n]);if(o!==null){if(localStorage.getItem(n)===null)localStorage.setItem(n,o);localStorage.removeItem(m[n]);}}}catch(e){}})();</script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>KisanAI — Smart Farming Assistant</title>
+  <title>AgroAI — Smart Farming Assistant</title>
 
   <!-- SEO Meta Tags -->
-  <meta name="description" content="AI-powered farming companion for Indian farmers. Diagnose leaf diseases, chat with Kisan GPT, check hyperlocal weather, and track mandi price trends.">
+  <meta name="description" content="AI-powered farming companion for Indian farmers. Diagnose leaf diseases, chat with Agro GPT, check hyperlocal weather, and track mandi price trends.">
   <meta name="theme-color" content="#1F4D2B">
 
   <!-- PWA Headers -->
@@ -51,7 +51,7 @@
   <script src="js/pages/home.js"></script>
   <script src="js/pages/mart.js"></script>
   <script src="js/pages/diagnose.js"></script>
-  <script src="js/pages/kisan-gpt.js"></script>
+  <script src="js/pages/agro-gpt.js"></script>
   <script src="js/pages/weather.js"></script>
   <script src="js/pages/market.js"></script>
   <script src="js/pages/more.js"></script>
@@ -79,31 +79,31 @@
     document.addEventListener('DOMContentLoaded', () => {
       // 1. Inject Top Bar
       const topBarContainer = document.getElementById('top-bar-container');
-      if (topBarContainer && window.KisanNav) {
-        topBarContainer.appendChild(window.KisanNav.createTopBar());
+      if (topBarContainer && window.AgroNav) {
+        topBarContainer.appendChild(window.AgroNav.createTopBar());
       }
 
       // 2. Inject Bottom Navigation
       const bottomNavContainer = document.getElementById('bottom-nav-container');
-      if (bottomNavContainer && window.KisanNav) {
-        bottomNavContainer.appendChild(window.KisanNav.createBottomNav());
+      if (bottomNavContainer && window.AgroNav) {
+        bottomNavContainer.appendChild(window.AgroNav.createBottomNav());
       }
 
       // 3. Initialize translation system
-      if (window.KisanI18n) {
-        window.KisanI18n.applyTranslations();
+      if (window.AgroI18n) {
+        window.AgroI18n.applyTranslations();
 
         // Apply translations again whenever language changes
-        window.addEventListener('kisanLanguageChanged', () => {
-          window.KisanI18n.applyTranslations();
+        window.addEventListener('agroLanguageChanged', () => {
+          window.AgroI18n.applyTranslations();
         });
       }
 
       // 4. Resolve current route with auth/onboarding guard
-      if (window.KisanRouter) {
+      if (window.AgroRouter) {
         const hash = window.location.hash;
-        const onboarded = localStorage.getItem('kisanOnboarded');
-        const authenticated = localStorage.getItem('kisanAuth');
+        const onboarded = localStorage.getItem('agroOnboarded');
+        const authenticated = localStorage.getItem('agroAuth');
 
         // Check if currently on a screen that doesn't need auth (splash, onboarding, language, login, signup, otp, permissions)
         const publicRoutes = ['#/splash', '#/onboarding', '#/language', '#/login', '#/signup', '#/otp', '#/permissions'];
@@ -116,7 +116,7 @@
             window.location.hash = '#/login';
           }
         }
-        window.KisanRouter.resolveRoute();
+        window.AgroRouter.resolveRoute();
       }
 
       // 5. Register Service Worker for offline support

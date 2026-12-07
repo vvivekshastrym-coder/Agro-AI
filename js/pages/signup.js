@@ -1,10 +1,10 @@
-// KisanAI Sign Up Page Renderer
+// AgroAI Sign Up Page Renderer
 (function() {
   function render(container) {
     let contentHtml = `
       <div style="margin-bottom: 20px;">
         <h1 style="font-size: 24px; margin-bottom: 4px; color: #ffffff;">🌾 Create Account</h1>
-        <p style="font-size: 13.5px; color: var(--text-muted);">Join 600 Million Indian Farmers on KisanAI.</p>
+        <p style="font-size: 13.5px; color: var(--text-muted);">Join 600 Million Indian Farmers on AgroAI.</p>
       </div>
 
       <div class="glass-card" style="padding: 18px; margin-bottom: 24px;">
@@ -117,15 +117,15 @@
           crop: container.querySelector('#signCrop').value
         };
 
-        localStorage.setItem('kisanFarmerProfile', JSON.stringify(farmerProfile));
-        localStorage.setItem('kisanAuth', 'true');
+        localStorage.setItem('agroFarmerProfile', JSON.stringify(farmerProfile));
+        localStorage.setItem('agroAuth', 'true');
         window.location.hash = '#/otp';
       });
     }
   }
 
   // Register in Router
-  if (window.KisanRouter) {
-    window.KisanRouter.register('/signup', render);
+  if (window.AgroRouter) {
+    window.AgroRouter.register('/signup', render);
   }
 })();

@@ -18,7 +18,7 @@
     return '₹' + r.toLocaleString('en-IN') + (x ? '.' + String(x).padStart(2, '0') : '');
   }
   // Same session as the main site (set by agroai.live sign-in: phone OTP or Google).
-  function token() { try { return localStorage.getItem('agro_access_token') || localStorage.getItem('kisanToken') || localStorage.getItem('sb-access-token') || ''; } catch (e) { return ''; } }
+  function token() { try { return localStorage.getItem('agro_access_token') || localStorage.getItem('agroToken') || localStorage.getItem('sb-access-token') || ''; } catch (e) { return ''; } }
   function newKey() {
     if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
     return 'k' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12);

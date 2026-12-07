@@ -1,7 +1,7 @@
-// KisanAI Profile Screen Page Renderer
+// AgroAI Profile Screen Page Renderer
 (function() {
   function render(container) {
-    const t = window.KisanI18n ? window.KisanI18n.t : (key) => key;
+    const t = window.AgroI18n ? window.AgroI18n.t : (key) => key;
 
     // Load custom farmer profile if exists
     let farmer = {
@@ -16,7 +16,7 @@
       crop: 'wheat'
     };
 
-    const cached = localStorage.getItem('kisanFarmerProfile');
+    const cached = localStorage.getItem('agroFarmerProfile');
     if (cached) {
       try {
         farmer = JSON.parse(cached);
@@ -97,7 +97,7 @@
     const logoutBtn = container.querySelector('#profileLogoutBtn');
     if (logoutBtn) {
       logoutBtn.addEventListener('click', () => {
-        localStorage.removeItem('kisanAuth');
+        localStorage.removeItem('agroAuth');
         window.location.hash = '#/login';
       });
     }
@@ -129,7 +129,7 @@
   }
 
   // Register in Router
-  if (window.KisanRouter) {
-    window.KisanRouter.register('/profile', render);
+  if (window.AgroRouter) {
+    window.AgroRouter.register('/profile', render);
   }
 })();

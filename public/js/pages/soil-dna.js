@@ -1,4 +1,4 @@
-// KisanAI Soil DNA Lab Page Renderer
+// AgroAI Soil DNA Lab Page Renderer
 (function() {
   let orderState = 'idle'; // 'idle', 'ordered', 'report'
   let formData = { name: '', phone: '', address: '', pincode: '' };
@@ -6,7 +6,7 @@
   let soilApiData = null; // Live soil report from backend API
 
   function render(container) {
-    const t = window.KisanI18n ? window.KisanI18n.t : (key) => key;
+    const t = window.AgroI18n ? window.AgroI18n.t : (key) => key;
 
     let contentHtml = `
       <div style="margin-bottom: 20px; display: flex; align-items: center; gap: 8px;">
@@ -239,7 +239,7 @@
     if (viewSampleBtn) {
       viewSampleBtn.addEventListener('click', async () => {
         try {
-          soilApiData = await window.KisanAPI.getSoilReport('default_farmer', 'Tomato');
+          soilApiData = await window.AgroAPI.getSoilReport('default_farmer', 'Tomato');
         } catch (e) {
           console.warn('[SoilDNA] Backend API fallback:', e);
         }
@@ -264,7 +264,7 @@
     if (viewReportBtn) {
       viewReportBtn.addEventListener('click', async () => {
         try {
-          soilApiData = await window.KisanAPI.getSoilReport('default_farmer', 'Tomato');
+          soilApiData = await window.AgroAPI.getSoilReport('default_farmer', 'Tomato');
         } catch (e) {
           console.warn('[SoilDNA] Backend API fallback:', e);
         }
@@ -284,7 +284,7 @@
   }
 
   // Register in Router
-  if (window.KisanRouter) {
-    window.KisanRouter.register('/soil-dna', render);
+  if (window.AgroRouter) {
+    window.AgroRouter.register('/soil-dna', render);
   }
 })();

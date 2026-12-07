@@ -108,12 +108,12 @@
     render(container);
     try {
       if (query && query.trim()) {
-        weatherData = await window.KisanAPI.getCurrentWeather(null, null, query.trim());
+        weatherData = await window.AgroAPI.getCurrentWeather(null, null, query.trim());
       } else if (lat !== null && lon !== null) {
-        weatherData = await window.KisanAPI.getCurrentWeather(lat, lon);
+        weatherData = await window.AgroAPI.getCurrentWeather(lat, lon);
       } else {
         // Default to Mysore / Bangalore coordinates
-        weatherData = await window.KisanAPI.getCurrentWeather(12.2958, 76.6394);
+        weatherData = await window.AgroAPI.getCurrentWeather(12.2958, 76.6394);
       }
     } catch (e) {
       weatherData = { available: false, message: 'Could not connect to weather service.' };
@@ -173,6 +173,6 @@
     return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
 
-  if (window.KisanRouter) window.KisanRouter.register('/weather', render);
+  if (window.AgroRouter) window.AgroRouter.register('/weather', render);
 })();
 

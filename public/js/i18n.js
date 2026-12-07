@@ -1,13 +1,13 @@
-// KisanAI i18n Translation Dictionary and Engine
+// AgroAI i18n Translation Dictionary and Engine
 const translations = {
   en: {
     // Nav & General
-    appName: "KisanAI",
+    appName: "AgroAI",
     tagline: "AI for Bharat's Farms",
     selectLang: "Select Language",
     home: "Home",
     diagnose: "Diagnose",
-    gpt: "Kisan GPT",
+    gpt: "Agro GPT",
     weather: "Weather",
     market: "Market",
     more: "More Services",
@@ -20,7 +20,7 @@ const translations = {
     heroTitle: "The Operating System of Indian Agriculture",
     heroDesc: "Empowering farmers with AI-powered Voice diagnostics, Satellite field monitoring, hyper-local Weather alerts, and Mandi price forecasting.",
     getStarted: "Start Diagnosis",
-    askGpt: "Ask Kisan GPT",
+    askGpt: "Ask Agro GPT",
     
     // Stats
     statMarket: "₹28B",
@@ -38,7 +38,7 @@ const translations = {
     
     prodDiagnoseTitle: "AI Crop Doctor",
     prodDiagnoseDesc: "Upload photos of leaves to diagnose diseases and get instant organic/chemical treatments.",
-    prodGptTitle: "Kisan GPT Voice AI",
+    prodGptTitle: "Agro GPT Voice AI",
     prodGptDesc: "Voice assistant in 50+ dialects. Works like talking to a real agronomist.",
     prodWeatherTitle: "Hyperlocal Weather",
     prodWeatherDesc: "Live village-level weather forecasts & custom crop advisories.",
@@ -71,18 +71,18 @@ const translations = {
     organicRemedy: "Organic Treatment",
     chemicalRemedy: "Chemical Treatment & Dosage",
     sprayWindow: "Recommended Spray Window",
-    askGptAboutDisease: "Ask Kisan GPT about this report",
+    askGptAboutDisease: "Ask Agro GPT about this report",
     diagPlaceholderName: "Tomato Late Blight",
     diagPlaceholderCause: "Fungal pathogen Phytophthora infestans triggered by high moisture and moderate temperature.",
     diagPlaceholderOrganic: "Apply neem oil spray weekly. Remove and burn infected foliage immediately.",
     diagPlaceholderChemical: "Spray Mancozeb 75% WP @ 2g per liter of water. Ensure thorough coverage of leaves.",
     diagPlaceholderWindow: "Best to spray in early morning (6 AM - 9 AM) under dry, calm wind conditions.",
 
-    // Kisan GPT Page
-    gptTitle: "Kisan GPT — AI Agronomist",
+    // Agro GPT Page
+    gptTitle: "Agro GPT — AI Agronomist",
     gptDesc: "Your 24/7 personal farming expert. Ask anything in your language.",
     gptPlaceholder: "Ask about seeds, fertilizers, diseases, or weather...",
-    gptWelcomeMsg: "Namaste! I am Kisan GPT. How can I help you with your crops today? You can select any language below to chat.",
+    gptWelcomeMsg: "Namaste! I am Agro GPT. How can I help you with your crops today? You can select any language below to chat.",
     voicePrompt: "Listening... Speak now",
     send: "Send",
     activeLanguage: "Active Chat Language",
@@ -114,10 +114,10 @@ const translations = {
     alertSetSuccess: "Alert set! We will notify you via SMS/WhatsApp when price crosses this limit.",
 
     // More Page / Extended Slides
-    moreTitle: "KisanAI Ecosystem",
-    moreDesc: "Explore other parts of the KisanAI Farm Operating System.",
+    moreTitle: "AgroAI Ecosystem",
+    moreDesc: "Explore other parts of the AgroAI Farm Operating System.",
     comingSoonTitle: "Feature in Development",
-    comingSoonDesc: "This module is part of the KisanAI Phase 2/3 rollout. Stay tuned!"
+    comingSoonDesc: "This module is part of the AgroAI Phase 2/3 rollout. Stay tuned!"
   },
   hi: {
     appName: "किसानAI",
@@ -1072,15 +1072,15 @@ const LANGUAGES = [
 ];
 
 function getCurrentLang() {
-  return localStorage.getItem('kisanLang') || 'en';
+  return localStorage.getItem('agroLang') || 'en';
 }
 
 function setLanguage(langCode) {
   if (translations[langCode]) {
-    localStorage.setItem('kisanLang', langCode);
+    localStorage.setItem('agroLang', langCode);
     
     // Dispatch a custom event to notify components/renderers
-    const event = new CustomEvent('kisanLanguageChanged', { detail: { lang: langCode } });
+    const event = new CustomEvent('agroLanguageChanged', { detail: { lang: langCode } });
     window.dispatchEvent(event);
     
     applyTranslations();
@@ -1107,7 +1107,7 @@ function applyTranslations() {
 }
 
 // Initial setup or export if needed
-window.KisanI18n = {
+window.AgroI18n = {
   translations,
   LANGUAGES,
   getCurrentLang,

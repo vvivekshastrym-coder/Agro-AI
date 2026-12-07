@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<title>Agro AI — Kisan GPT</title>
+<title>Agro AI — Agro GPT</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
@@ -342,7 +342,7 @@
     <!-- ============ AUTH: PROFILE SETUP ============ -->
     <section class="auth-view" data-view="auth-profile">
       <h1 class="auth-title display" style="font-size:21px;">Set up your profile</h1>
-      <p class="auth-sub">Takes 30 seconds — this helps Kisan GPT give advice that's actually relevant to your farm.</p>
+      <p class="auth-sub">Takes 30 seconds — this helps Agro GPT give advice that's actually relevant to your farm.</p>
 
       <span class="field-label">Full name</span>
       <input class="field-input" id="profName" placeholder="Your name" style="margin-bottom:14px;">
@@ -387,9 +387,9 @@
           <div class="action-label">Diagnose crop</div>
           <div class="action-sub">Photo → instant analysis</div>
         </button>
-        <button class="action-tile" onclick="go('kisangpt')">
+        <button class="action-tile" onclick="go('agrogpt')">
           <span class="action-emoji">💬</span>
-          <div class="action-label">Ask Kisan GPT</div>
+          <div class="action-label">Ask Agro GPT</div>
           <div class="action-sub">Voice or text, 15 languages</div>
         </button>
         <button class="action-tile" onclick="go('weather')">
@@ -414,7 +414,7 @@
 
       <div class="section-title">Your reports</div>
       <div class="card">
-        <div class="muted" id="reportsEmptyText">No diagnosis reports yet. Run a crop diagnosis to start building your farm history — it will show up here and inside Kisan GPT.</div>
+        <div class="muted" id="reportsEmptyText">No diagnosis reports yet. Run a crop diagnosis to start building your farm history — it will show up here and inside Agro GPT.</div>
       </div>
     </section>
 
@@ -448,10 +448,10 @@
       <div id="diagnoseResultArea"></div>
     </section>
 
-    <!-- ============ KISAN GPT ============ -->
-    <section class="view" data-view="kisangpt" style="display:none;">
+    <!-- ============ AGRO GPT ============ -->
+    <section class="view" data-view="agrogpt" style="display:none;">
       <div style="display:flex;justify-content:space-between;align-items:center;margin:4px 0 10px;">
-        <h2 class="display" style="font-size:20px;margin:0;">Kisan GPT</h2>
+        <h2 class="display" style="font-size:20px;margin:0;">Agro GPT</h2>
         <button class="pill pill-forest" style="border:none;cursor:pointer;" onclick="showToast('Dialing 1800-KISAN…')">📞 1800-KISAN</button>
       </div>
       <div class="pillbar" id="gptLangBar"></div>
@@ -568,7 +568,7 @@
   <nav class="bottom-nav">
     <button class="nav-item active" data-nav="home" onclick="go('home')"><span class="icon">🏠</span>Home</button>
     <button class="nav-item" data-nav="diagnose" onclick="go('diagnose')"><span class="icon">🩺</span>Diagnose</button>
-    <button class="nav-item" data-nav="kisangpt" onclick="go('kisangpt')"><span class="icon">💬</span>Kisan GPT</button>
+    <button class="nav-item" data-nav="agrogpt" onclick="go('agrogpt')"><span class="icon">💬</span>Agro GPT</button>
     <button class="nav-item" data-nav="weather" onclick="go('weather')"><span class="icon">⛅</span>Weather</button>
     <button class="nav-item" data-nav="more" onclick="go('more')"><span class="icon">☰</span>More</button>
   </nav>
@@ -899,7 +899,7 @@ function switchTreat(btn, kind){
   document.getElementById('treatChemical').style.display = kind==='chemical' ? 'block':'none';
 }
 
-/* ================= KISAN GPT ================= */
+/* ================= AGRO GPT ================= */
 let chatHistory = [];
 function renderChat(){
   const scroll = document.getElementById('chatScroll');
@@ -949,7 +949,7 @@ function toggleMic(){
 }
 function initChat(){
   if(chatHistory.length===0){
-    chatHistory.push({role:'ai', text:"Namaste! I'm Kisan GPT, your farm assistant. Ask me about weather, mandi prices, crop problems, or say 'book a drone'."});
+    chatHistory.push({role:'ai', text:"Namaste! I'm Agro GPT, your farm assistant. Ask me about weather, mandi prices, crop problems, or say 'book a drone'."});
   }
   renderChat();
   renderSuggestChips();

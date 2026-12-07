@@ -17,10 +17,10 @@
   const $ = (sel, root) => (root || document).querySelector(sel);
   const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
   const announce = (msg) => { live.textContent = ''; setTimeout(() => { live.textContent = msg; }, 30); };
-  // Same session as the main site (kisanToken is set by agroai.live sign-in, Google or phone OTP).
-  const token = () => { try { return localStorage.getItem('agro_access_token') || localStorage.getItem('kisanToken') || localStorage.getItem('sb-access-token') || ''; } catch (_) { return ''; } };
+  // Same session as the main site (agroToken is set by agroai.live sign-in, Google or phone OTP).
+  const token = () => { try { return localStorage.getItem('agro_access_token') || localStorage.getItem('agroToken') || localStorage.getItem('sb-access-token') || ''; } catch (_) { return ''; } };
   const setToken = (v) => { try { localStorage.setItem('agro_access_token', v); } catch (_) {} };
-  const clearToken = () => { try { ['agro_access_token', 'sb-access-token', 'kisanToken'].forEach((k) => localStorage.removeItem(k)); } catch (_) {} };
+  const clearToken = () => { try { ['agro_access_token', 'sb-access-token', 'agroToken'].forEach((k) => localStorage.removeItem(k)); } catch (_) {} };
   try { const lang = localStorage.getItem('agroAiLang'); if (lang) window.AgroDriverI18n.use(lang); } catch (_) {}
   // Served at /logistics/register/driver too: open the wizard there.
   if (!location.hash && /^\/logistics\/register\/driver\/?$/.test(location.pathname)) history.replaceState(null, '', location.pathname + '#/apply');
@@ -129,7 +129,7 @@
     if (token() && !S.authFailed) return go('#/apply');
     // On the web, drivers sign in on the main login screen (Driver variant); the app keeps this form.
     if (!isNative) {
-      try { ['agro_access_token', 'sb-access-token', 'kisanToken'].forEach((k) => localStorage.removeItem(k)); } catch (_) {}
+      try { ['agro_access_token', 'sb-access-token', 'agroToken'].forEach((k) => localStorage.removeItem(k)); } catch (_) {}
       const next = /^#\/status/.test(S.returnTo || '') ? '/logistics/application' : '';
       const query = '?as=driver&reason=signin' + (next ? '&next=' + encodeURIComponent(next) : '');
       return location.replace('/login' + query);
@@ -195,7 +195,7 @@
           ? await api('/auth/email-otp/verify', { method: 'POST', body: { email: val('si_email'), otp: val('si_code'), role: 'driver' } })
           : await api('/auth/phone-otp/verify', { method: 'POST', body: { phone: val('si_phone'), otp: val('si_code'), role: 'driver' } });
         setToken(r.access_token);
-        try { localStorage.setItem('kisanToken', r.access_token); } catch (_) {}
+        try { localStorage.setItem('agroToken', r.access_token); } catch (_) {}
         go('#/apply');
       } catch (err) { showError(card, err); } finally { busy(e.target, false); }
     });

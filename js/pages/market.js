@@ -126,7 +126,7 @@
     isLoading = true;
     render(container);
     try {
-      inputsData = await window.KisanAPI.getInputMarketplace();
+      inputsData = await window.AgroAPI.getInputMarketplace();
     } catch(e){}
     isLoading = false;
     render(container);
@@ -136,7 +136,7 @@
     isLoading = true;
     render(container);
     try {
-      mandiData = await window.KisanAPI.getMandiPrices();
+      mandiData = await window.AgroAPI.getMandiPrices();
     } catch(e){}
     isLoading = false;
     render(container);
@@ -160,5 +160,5 @@
     }
   }
 
-  if (window.KisanRouter) window.KisanRouter.register('/market', render);
+  if (window.AgroRouter) window.AgroRouter.register('/market', render);
 })();

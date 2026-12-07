@@ -1,4 +1,4 @@
-// KisanAI Satellite Twin Page Renderer
+// AgroAI Satellite Twin Page Renderer
 (function() {
   let viewMode = 'normal'; // 'normal' or 'ndvi'
   let locationSelected = false;
@@ -8,7 +8,7 @@
   let ndviData = null; // Real NDVI data from backend API
 
   function render(container) {
-    const t = window.KisanI18n ? window.KisanI18n.t : (key) => key;
+    const t = window.AgroI18n ? window.AgroI18n.t : (key) => key;
 
     let contentHtml = `
       <div style="margin-bottom: 20px; display: flex; align-items: center; gap: 8px;">
@@ -125,7 +125,7 @@
                 <span style="background: rgba(255,255,255,0.2); padding: 1px 4px; border-radius: 4px; font-size: 9px;">NOW</span>
               </div>
               <p style="font-size: 12px; line-height: 1.4; font-style: italic;">
-                "KisanAI SatAlert: We detected chlorophyll drop (early stress) in the Southeast corner of your ${cropType.toUpperCase()} field (Coords: ${coordsInput}). Recommended treatment: Neem oil spray or carbendazim pesticide to avoid outbreak. Ask Kisan GPT for details."
+                "AgroAI SatAlert: We detected chlorophyll drop (early stress) in the Southeast corner of your ${cropType.toUpperCase()} field (Coords: ${coordsInput}). Recommended treatment: Neem oil spray or carbendazim pesticide to avoid outbreak. Ask Agro GPT for details."
               </p>
             </div>
           ` : ''}
@@ -178,7 +178,7 @@
 
         // Fetch real NDVI data from backend
         try {
-          ndviData = await window.KisanAPI.getNDVIAnalysis(12.9716, 77.5946);
+          ndviData = await window.AgroAPI.getNDVIAnalysis(12.9716, 77.5946);
         } catch (e) {
           console.warn('[Satellite] NDVI API fallback:', e);
           ndviData = null;
@@ -212,7 +212,7 @@
     }
   }
 
-  if (window.KisanRouter) {
-    window.KisanRouter.register('/satellite', render);
+  if (window.AgroRouter) {
+    window.AgroRouter.register('/satellite', render);
   }
 })();

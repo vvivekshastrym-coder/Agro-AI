@@ -1,4 +1,4 @@
-// KisanAI Language Selection Page Renderer
+// AgroAI Language Selection Page Renderer
 (function() {
   let searchFilter = '';
   let selectedLang = 'en';
@@ -22,8 +22,8 @@
   ];
 
   function render(container) {
-    if (window.KisanI18n) {
-      selectedLang = window.KisanI18n.getCurrentLang();
+    if (window.AgroI18n) {
+      selectedLang = window.AgroI18n.getCurrentLang();
     }
 
     const filteredLangs = languages.filter(lang => 
@@ -88,8 +88,8 @@
     const contBtn = container.querySelector('#langContinueBtn');
     if (contBtn) {
       contBtn.addEventListener('click', () => {
-        if (window.KisanI18n) {
-          window.KisanI18n.setLanguage(selectedLang);
+        if (window.AgroI18n) {
+          window.AgroI18n.setLanguage(selectedLang);
         }
         window.location.hash = '#/login';
       });
@@ -97,7 +97,7 @@
   }
 
   // Register in Router
-  if (window.KisanRouter) {
-    window.KisanRouter.register('/language', render);
+  if (window.AgroRouter) {
+    window.AgroRouter.register('/language', render);
   }
 })();

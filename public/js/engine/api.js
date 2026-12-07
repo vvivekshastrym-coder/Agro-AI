@@ -41,7 +41,7 @@
 
   // ── LEAF DIAGNOSIS API ────────────────────────────────────
   async function getDiagnosisAuthToken() {
-    let token = localStorage.getItem('agro_access_token') || localStorage.getItem('kisanToken') || localStorage.getItem('sb-access-token') || '';
+    let token = localStorage.getItem('agro_access_token') || localStorage.getItem('agroToken') || localStorage.getItem('sb-access-token') || '';
     try {
       const client = window.supabaseClient;
       if (client?.auth?.getSession) {
@@ -483,7 +483,7 @@
   }
 
   // Expose unified client
-  window.KisanAPI = {
+  window.AgroAPI = {
     // Diagnosis
     diagnoseCrop,
     getDiagnosisQuota,
@@ -535,5 +535,5 @@
     getFarmPassport
   };
 
-  console.log('⚡ KisanAPI v3.0 loaded | Real-Data-Only Logistics + Geocoding');
+  console.log('⚡ AgroAPI v3.0 loaded | Real-Data-Only Logistics + Geocoding');
 })();

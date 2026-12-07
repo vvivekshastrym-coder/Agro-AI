@@ -33,9 +33,9 @@
 
   // ── Generate Diagnosis Report HTML ─────────────────────────
   function generateDiagnosisReportHTML(report, imageDataUrl) {
-    const farmer = window.KisanEngine?.getFarmer() || {};
-    const farm = window.KisanEngine?.getFarm() || {};
-    const weather = window.KisanEngine?.getWeather();
+    const farmer = window.AgroEngine?.getFarmer() || {};
+    const farm = window.AgroEngine?.getFarm() || {};
+    const weather = window.AgroEngine?.getWeather();
     const date = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'long', year: 'numeric' });
     const time = new Date().toLocaleTimeString('en-IN');
     const reportId = 'AGR-' + Date.now().toString(36).toUpperCase();
@@ -194,7 +194,7 @@
 
   // ── Plain Text for WhatsApp ────────────────────────────────
   function getDiagnosisText(report) {
-    const farmer = window.KisanEngine?.getFarmer() || {};
+    const farmer = window.AgroEngine?.getFarmer() || {};
     return `AGRO AI DIAGNOSIS | ${new Date().toLocaleDateString('en-IN')}
 Farmer: ${farmer.name || 'N/A'} | Crop: ${report.crop}
 Disease: ${report.disease} | Severity: ${report.severity?.toUpperCase()}
@@ -204,7 +204,7 @@ Spray Time: ${report.spray_timing}`;
   }
 
   // ── Expose ─────────────────────────────────────────────────
-  window.KisanReports = {
+  window.AgroReports = {
     generateDiagnosisReportHTML,
     downloadPDF,
     getDiagnosisText,
@@ -212,5 +212,5 @@ Spray Time: ${report.spray_timing}`;
     getSeverityColor,
   };
 
-  console.log('📄 KisanReports v2.0 loaded');
+  console.log('📄 AgroReports v2.0 loaded');
 })();

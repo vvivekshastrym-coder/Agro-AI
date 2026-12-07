@@ -5,7 +5,7 @@
   var app = document.getElementById('app');
   var state = { data: null, cats: [], products: [], mobileOnAccount: false };
   function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
-  function token() { try { return localStorage.getItem('agro_access_token') || localStorage.getItem('kisanToken') || localStorage.getItem('sb-access-token') || ''; } catch (_) { return ''; } }
+  function token() { try { return localStorage.getItem('agro_access_token') || localStorage.getItem('agroToken') || localStorage.getItem('sb-access-token') || ''; } catch (_) { return ''; } }
   function request(path, method, body, form) {
     var headers = { 'X-Agro-Client': 'web' }, t = token();
     if (t) headers.Authorization = 'Bearer ' + t;

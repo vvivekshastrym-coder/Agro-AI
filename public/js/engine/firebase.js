@@ -55,7 +55,7 @@ export async function getFirebaseAuth() {
     _firebaseAuth = getAuth(app);
     // Localize reCAPTCHA widget and SMS to user's preferred language (Kannada, Hindi, English)
     try {
-      const preferredLang = (typeof window !== "undefined" && (window.currentLang || localStorage.getItem('kisanLang'))) || 'en';
+      const preferredLang = (typeof window !== "undefined" && (window.currentLang || localStorage.getItem('agroLang'))) || 'en';
       _firebaseAuth.languageCode = preferredLang;
     } catch (_) {}
     return _firebaseAuth;
@@ -248,8 +248,8 @@ async function handleAuthSuccess(user) {
     },
   };
 
-  localStorage.setItem("kisanAuth", "true");
-  localStorage.setItem("kisanUser", JSON.stringify({
+  localStorage.setItem("agroAuth", "true");
+  localStorage.setItem("agroUser", JSON.stringify({
     id: user.uid,
     email: user.email,
     name: user.displayName || "Farmer Partner",

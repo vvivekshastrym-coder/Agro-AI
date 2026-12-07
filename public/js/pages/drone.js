@@ -86,7 +86,7 @@
     isLoading = true;
     render(container);
     try {
-      droneData = await window.KisanAPI.getDroneOperators(12.9716, 77.5946, acres);
+      droneData = await window.AgroAPI.getDroneOperators(12.9716, 77.5946, acres);
     } catch(e){}
     isLoading = false;
     render(container);
@@ -102,5 +102,5 @@
     }
   }
 
-  if (window.KisanRouter) window.KisanRouter.register('/drone', render);
+  if (window.AgroRouter) window.AgroRouter.register('/drone', render);
 })();

@@ -6,7 +6,7 @@
   'use strict';
 
   let chatMessages = [
-    { sender: 'bot', text: '👋 Hello! I am the KisanAI Support Assistant powered by Agro GPT. How can I help you navigate the app or answer your farming questions?' }
+    { sender: 'bot', text: '👋 Hello! I am the AgroAI Support Assistant powered by Agro GPT. How can I help you navigate the app or answer your farming questions?' }
   ];
 
   function render(container) {
@@ -52,7 +52,7 @@
       render(container);
 
       try {
-        const res = await window.KisanAPI.agroGptChat(query);
+        const res = await window.AgroAPI.agroGptChat(query);
         chatMessages.push({ sender: 'bot', text: res.reply });
       } catch (err) {
         chatMessages.push({ sender: 'bot', text: '⚠️ Service temporarily unavailable. Please try again.' });
@@ -68,5 +68,5 @@
     }
   }
 
-  if (window.KisanRouter) window.KisanRouter.register('/help', render);
+  if (window.AgroRouter) window.AgroRouter.register('/help', render);
 })();

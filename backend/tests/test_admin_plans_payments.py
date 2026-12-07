@@ -92,7 +92,7 @@ def test_plan_lifecycle_and_publishing():
         "currency": "INR",
         "billing_interval": "monthly",
         "trial_days": 7,
-        "benefits": ["Unlimited Kisan GPT", "100 Leaf Scans/mo", "Live Mandi Ingestion"],
+        "benefits": ["Unlimited Agro GPT", "100 Leaf Scans/mo", "Live Mandi Ingestion"],
         "entitlements": {
             "kisan_chat": {"enabled": True, "usage_limit": None},
             "diagnose_leaf": {"enabled": True, "usage_limit": 100},

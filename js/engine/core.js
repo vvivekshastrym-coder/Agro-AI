@@ -289,7 +289,7 @@
   init();
 
   // ── Public API ─────────────────────────────────────────────
-  window.KisanEngine = {
+  window.AgroEngine = {
     // Core
     get, set, patch, on, dispatch,
     getFullContext, computeHealthScore,

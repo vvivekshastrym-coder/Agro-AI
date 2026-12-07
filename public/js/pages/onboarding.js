@@ -1,4 +1,4 @@
-// KisanAI — Premium 4-Slide Onboarding
+// AgroAI — Premium 4-Slide Onboarding
 (function () {
 
   /* ── module-level state ── */
@@ -20,7 +20,7 @@
       badge: '50+ Languages',
       title: 'Voice AI Agronomist',
       subtitle: 'Talk in your language',
-      desc: 'Kisan GPT understands 50+ Indian dialects. Speak naturally in Hindi, Telugu, Kannada, Tamil, Marathi, or any regional language — just like calling a real agronomist.',
+      desc: 'Agro GPT understands 50+ Indian dialects. Speak naturally in Hindi, Telugu, Kannada, Tamil, Marathi, or any regional language — just like calling a real agronomist.',
       stat1: '50+ Dialects', stat2: '24 / 7 Support',
     },
     {
@@ -38,16 +38,16 @@
       badge: 'Earn More',
       title: 'AI Income Boost',
       subtitle: 'AI-powered income boost',
-      desc: 'Track live mandi prices across 7,000+ markets, earn carbon credits for sustainable practices, and unlock low-interest KisanScore loans — all in one place.',
+      desc: 'Track live mandi prices across 7,000+ markets, earn carbon credits for sustainable practices, and unlock low-interest AgroScore loans — all in one place.',
       stat1: '7,000+ Mandis', stat2: '₹32K avg. boost',
     },
   ];
 
   /* ── inject styles once ── */
   function injectStyles() {
-    if (document.getElementById('kisanOnbStyles')) return;
+    if (document.getElementById('agroOnbStyles')) return;
     const s = document.createElement('style');
-    s.id = 'kisanOnbStyles';
+    s.id = 'agroOnbStyles';
     s.textContent = `
       @keyframes onb-slide-in {
         0%   { opacity: 0; transform: translateX(40px) scale(0.97); }
@@ -298,7 +298,7 @@
     const startBtn = container.querySelector('#onbGetStartedBtn');
     if (startBtn) {
       startBtn.addEventListener('click', () => {
-        localStorage.setItem('kisanOnboarded', 'true');
+        localStorage.setItem('agroOnboarded', 'true');
         activeSlide = 0;           // reset
         window.location.hash = '#/language';
       });
@@ -321,7 +321,7 @@
     }
   }
 
-  if (window.KisanRouter) {
-    window.KisanRouter.register('/onboarding', render);
+  if (window.AgroRouter) {
+    window.AgroRouter.register('/onboarding', render);
   }
 })();

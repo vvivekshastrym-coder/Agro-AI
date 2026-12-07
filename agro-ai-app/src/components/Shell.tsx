@@ -72,7 +72,7 @@ export function TopBar() {
 const DESKTOP_LINKS = [
   { to: "/", label: "Home", end: true },
   { to: "/diagnose", label: "Diagnose" },
-  { to: "/agro-gpt", label: "Kisan GPT" },
+  { to: "/agro-gpt", label: "Agro GPT" },
   { to: "/weather", label: "Weather" },
   { to: "/market", label: "Mandi Market" },
   { to: "/pest-radar", label: "Pest Radar" },

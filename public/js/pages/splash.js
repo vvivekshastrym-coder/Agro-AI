@@ -1,11 +1,11 @@
-// KisanAI — Premium Splash Screen
+// AgroAI — Premium Splash Screen
 (function () {
 
   /* ─── keyframe injection (runs once) ─── */
   function injectSplashStyles() {
-    if (document.getElementById('kisanSplashStyles')) return;
+    if (document.getElementById('agroSplashStyles')) return;
     const style = document.createElement('style');
-    style.id = 'kisanSplashStyles';
+    style.id = 'agroSplashStyles';
     style.textContent = `
       @keyframes splash-progress {
         0%   { width: 0%; }
@@ -173,7 +173,7 @@
 
         <!-- ═══ TEXT BLOCK ═══ -->
         <div style="animation: logo-fade-in 0.9s 0.6s ease-out both;">
-          <!-- KisanAI wordmark -->
+          <!-- AgroAI wordmark -->
           <h1 style="
             font-size: 42px;
             font-weight: 900;
@@ -184,7 +184,7 @@
             -webkit-background-clip: text;
             -webkit-text-fill-color: transparent;
             background-clip: text;
-          ">KisanAI</h1>
+          ">AgroAI</h1>
 
           <!-- Tagline -->
           <p style="
@@ -260,7 +260,7 @@
     container._splashCleanup = () => clearTimeout(timer);
   }
 
-  if (window.KisanRouter) {
-    window.KisanRouter.register('/splash', render);
+  if (window.AgroRouter) {
+    window.AgroRouter.register('/splash', render);
   }
 })();

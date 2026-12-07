@@ -41,7 +41,7 @@
 
   async function loadQuota(container) {
     try {
-      quotaState = await window.KisanAPI.getDiagnosisQuota();
+      quotaState = await window.AgroAPI.getDiagnosisQuota();
       const host = container.querySelector('#diagQuota');
       if (host) host.innerHTML = renderQuota();
     } catch (_) { /* Auth or temporary network errors are shown when diagnosis is requested. */ }
@@ -94,7 +94,7 @@
   }
 
   function renderLowConfidence() {
-    const language = window.KisanI18n && (window.KisanI18n.getCurrentLang?.() || window.KisanI18n.getCurrentLanguage?.()) || 'en';
+    const language = window.AgroI18n && (window.AgroI18n.getCurrentLang?.() || window.AgroI18n.getCurrentLanguage?.()) || 'en';
     const isKn = String(language).toLowerCase().startsWith('kn');
     const message = lastReport?.message || (isKn ? 'ಈ ಫೋಟೋದಿಂದ ಸಸ್ಯ ಅಥವಾ ಬೆಳೆಯನ್ನು ವಿಶ್ವಾಸಾರ್ಹವಾಗಿ ಗುರುತಿಸಲಾಗಲಿಲ್ಲ.' : 'This photo is not clear enough for a reliable plant or crop identification.');
     const nextAction = lastReport?.next_action || (isKn ? 'ದಯವಿಟ್ಟು ಹಗಲು ಬೆಳಕಿನಲ್ಲಿ ಸಸ್ಯದ ಸ್ಪಷ್ಟ ಫೋಟೋ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ.' : 'Please upload a clear photo of the actual plant in daylight.');
@@ -225,10 +225,10 @@
         render(container);
 
         try {
-          const lang = (window.KisanI18n && typeof window.KisanI18n.getCurrentLang === 'function') 
-            ? window.KisanI18n.getCurrentLang() 
-            : (window.KisanI18n && typeof window.KisanI18n.getCurrentLanguage === 'function' ? window.KisanI18n.getCurrentLanguage() : 'en');
-          const res = await window.KisanAPI.diagnoseCrop(selectedFile, '', lang, 'default_farmer', diagnosisRequestId);
+          const lang = (window.AgroI18n && typeof window.AgroI18n.getCurrentLang === 'function') 
+            ? window.AgroI18n.getCurrentLang() 
+            : (window.AgroI18n && typeof window.AgroI18n.getCurrentLanguage === 'function' ? window.AgroI18n.getCurrentLanguage() : 'en');
+          const res = await window.AgroAPI.diagnoseCrop(selectedFile, '', lang, 'default_farmer', diagnosisRequestId);
           if (res.quota) quotaState = res.quota;
           if (['low_confidence', 'needs_crop_confirmation', 'not_a_plant'].includes(res.status)) {
             lastReport = res;
@@ -247,7 +247,7 @@
             quotaState = err.quota || quotaState;
             errorMessage = 'You have completed all 10 free diagnoses for today. Your daily diagnosis limit will reset at midnight IST. Please come back tomorrow.';
           }
-          window.KisanAPI.getDiagnosisQuota().then((q) => { quotaState = q; const host = container.querySelector('#diagQuota'); if (host) host.innerHTML = renderQuota(); }).catch(() => {});
+          window.AgroAPI.getDiagnosisQuota().then((q) => { quotaState = q; const host = container.querySelector('#diagQuota'); if (host) host.innerHTML = renderQuota(); }).catch(() => {});
         }
         render(container);
       };
@@ -277,16 +277,16 @@
     if (askGptBtn && lastReport) {
       askGptBtn.onclick = async () => {
         try {
-          await window.KisanAPI.attachDiagnosisContext(lastReport.report_id);
+          await window.AgroAPI.attachDiagnosisContext(lastReport.report_id);
         } catch(e){}
-        if (window.attachKisanGptDiagnosisContext) {
-          window.attachKisanGptDiagnosisContext(lastReport);
+        if (window.attachAgroGptDiagnosisContext) {
+          window.attachAgroGptDiagnosisContext(lastReport);
         } else {
-          window.location.hash = '#/kisan-gpt';
+          window.location.hash = '#/agro-gpt';
         }
       };
     }
   }
 
-  if (window.KisanRouter) window.KisanRouter.register('/diagnose', render);
+  if (window.AgroRouter) window.AgroRouter.register('/diagnose', render);
 })();

@@ -9,7 +9,7 @@
   let digestText = '';
 
   function render(container) {
-    const engine = window.KisanEngine;
+    const engine = window.AgroEngine;
     const farmer = engine?.getFarmer() || {};
     const farm = engine?.getFarm() || {};
     const weather = engine?.getWeather();
@@ -98,7 +98,7 @@
         <div class="section-title-sm" style="margin-bottom: 14px;">⚡ Quick Actions</div>
         <div class="grid-4">
           ${renderQuickAction('#/diagnose', '🔬', 'Diagnose')}
-          ${renderQuickAction('#/kisan-gpt', '🤖', 'Ask AI')}
+          ${renderQuickAction('#/agro-gpt', '🤖', 'Ask AI')}
           ${renderQuickAction('#/weather', '🌤️', 'Weather')}
           ${renderQuickAction('#/market', '📈', 'Mandi')}
         </div>
@@ -116,7 +116,7 @@
         <div id="digestText" style="font-size: 14px; line-height: 1.6; color: var(--text-secondary);">
           ${digestLoaded ? digestText : renderDigestLoading()}
         </div>
-        ${!digestLoaded ? '' : `<button class="btn btn-whatsapp btn-sm" style="margin-top: 12px; width: auto;" onclick="KisanWhatsApp.shareDailyDigest(window._lastDigest)">📱 Share on WhatsApp</button>`}
+        ${!digestLoaded ? '' : `<button class="btn btn-whatsapp btn-sm" style="margin-top: 12px; width: auto;" onclick="AgroWhatsApp.shareDailyDigest(window._lastDigest)">📱 Share on WhatsApp</button>`}
       </div>
 
       <!-- Last Diagnosis -->
@@ -134,7 +134,7 @@
           ${renderFeatureCard('#/mart', '🏪', 'Agro AI Mart', 'Farm direct produce delivery', 'badge-success')}
           ${renderFeatureCard('#/mart-seller', '🚜', 'Sell on Mart', 'Farmer storefront & sales', 'badge-info')}
           ${renderFeatureCard('#/diagnose', '🔬', 'Leaf Diagnosis', 'AI-powered crop disease detection', 'badge-success')}
-          ${renderFeatureCard('#/kisan-gpt', '🗣️', 'Kisan GPT', 'Voice AI Agronomist', 'badge-warning')}
+          ${renderFeatureCard('#/agro-gpt', '🗣️', 'Agro GPT', 'Voice AI Agronomist', 'badge-warning')}
           ${renderFeatureCard('#/satellite', '🛰️', 'Digital Twin', 'NDVI satellite farm mapping', 'badge-info')}
           ${renderFeatureCard('#/soil-dna', '🧪', 'Soil DNA', 'Smart soil analysis & advice', 'badge-purple')}
           ${renderFeatureCard('#/drone', '🚁', 'Drone Scout', 'Book aerial farm scanning', 'badge-info')}
@@ -165,7 +165,7 @@
     }, 100);
 
     // Load weather if needed
-    if (!weather || (window.KisanEngine?.isWeatherStale())) {
+    if (!weather || (window.AgroEngine?.isWeatherStale())) {
       loadWeather(container);
     }
 
@@ -181,7 +181,7 @@
   }
 
   function renderWeatherMini(w) {
-    const emoji = window.KisanReports?.getWeatherEmoji(w.condition) || '🌤️';
+    const emoji = window.AgroReports?.getWeatherEmoji(w.condition) || '🌤️';
     return `
       <div style="margin-bottom: 8px;">
         <div style="font-size: 36px; line-height: 1;">${emoji}</div>
@@ -297,8 +297,8 @@
   }
 
   async function loadWeather(container) {
-    const engine = window.KisanEngine;
-    const api = window.KisanAPI;
+    const engine = window.AgroEngine;
+    const api = window.AgroAPI;
     if (!engine || !api) return;
 
     try {
@@ -325,7 +325,7 @@
   }
 
   async function loadDigest(container) {
-    const api = window.KisanAPI;
+    const api = window.AgroAPI;
     if (!api) return;
 
     try {
@@ -338,7 +338,7 @@
       if (el) {
         el.innerHTML = `<div style="white-space: pre-line; font-size: 14px; line-height: 1.6;">${digestText}</div>
           <button class="btn btn-whatsapp btn-sm" style="margin-top: 12px; width: auto;" 
-                  onclick="KisanWhatsApp.shareDailyDigest(window._lastDigest)">📱 Share on WhatsApp</button>`;
+                  onclick="AgroWhatsApp.shareDailyDigest(window._lastDigest)">📱 Share on WhatsApp</button>`;
       }
     } catch (e) {
       digestLoaded = true;
@@ -349,8 +349,8 @@
   }
 
   async function loadMarket(container) {
-    const api = window.KisanAPI;
-    const engine = window.KisanEngine;
+    const api = window.AgroAPI;
+    const engine = window.AgroEngine;
     if (!api || !engine) return;
 
     try {
@@ -366,5 +366,5 @@
   }
 
   // Register
-  if (window.KisanRouter) window.KisanRouter.register('/', render);
+  if (window.AgroRouter) window.AgroRouter.register('/', render);
 })();

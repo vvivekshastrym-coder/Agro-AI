@@ -1,4 +1,4 @@
-// KisanAI Carbon Credit Offset Page Renderer
+// AgroAI Carbon Credit Offset Page Renderer
 (function() {
   let isEnrolled = false;
   let acreage = 5;
@@ -17,7 +17,7 @@
   };
 
   function render(container) {
-    const t = window.KisanI18n ? window.KisanI18n.t : (key) => key;
+    const t = window.AgroI18n ? window.AgroI18n.t : (key) => key;
 
     // Calculate total carbon offset
     let offsetPerAcre = 0;
@@ -187,7 +187,7 @@
           return;
         }
         try {
-          const summary = await window.KisanAPI.getCarbonSummary('default_farmer', acreage);
+          const summary = await window.AgroAPI.getCarbonSummary('default_farmer', acreage);
           if (summary && summary.estimated_annual_payout) {
             console.log('[Carbon] Live backend carbon calculation:', summary);
           }
@@ -216,7 +216,7 @@
   }
 
   // Register in Router
-  if (window.KisanRouter) {
-    window.KisanRouter.register('/carbon', render);
+  if (window.AgroRouter) {
+    window.AgroRouter.register('/carbon', render);
   }
 })();

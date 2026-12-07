@@ -1,6 +1,6 @@
 """Agro AI Entitlements & Usage Enforcement Engine
 Enforces subscription plan limits on server-side capabilities:
-- kisan_chat (Kisan GPT)
+- kisan_chat (Agro GPT)
 - diagnose_leaf (Leaf Diagnosis)
 - mandi_price (Mandi Price Live Ingestion)
 """

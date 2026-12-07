@@ -1,4 +1,4 @@
-// KisanAI Blockchain Farm Passport Page Renderer
+// AgroAI Blockchain Farm Passport Page Renderer
 (function() {
   let activeBatchId = 'B-WHT-983';
   let cropName = 'Premium Sharbati Wheat';
@@ -38,7 +38,7 @@
   async function loadPassportData(container) {
     if (passportLoaded) return;
     try {
-      const data = await window.KisanAPI.getFarmPassport('default_farmer', activeBatchId);
+      const data = await window.AgroAPI.getFarmPassport('default_farmer', activeBatchId);
       if (data && data.passport_id) {
         passportLoaded = true;
         if (data.crop) cropName = data.crop;
@@ -59,7 +59,7 @@
   }
 
   function render(container) {
-    const t = window.KisanI18n ? window.KisanI18n.t : (key) => key;
+    const t = window.AgroI18n ? window.AgroI18n.t : (key) => key;
     if (!passportLoaded) loadPassportData(container);
 
     let contentHtml = `
@@ -221,7 +221,7 @@
   }
 
   // Register in Router
-  if (window.KisanRouter) {
-    window.KisanRouter.register('/passport', render);
+  if (window.AgroRouter) {
+    window.AgroRouter.register('/passport', render);
   }
 })();

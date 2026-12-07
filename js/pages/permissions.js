@@ -1,4 +1,4 @@
-// KisanAI Permissions Screen Page Renderer
+// AgroAI Permissions Screen Page Renderer
 (function() {
   const permList = [
     {
@@ -17,7 +17,7 @@
       id: "mic",
       icon: "🎙️",
       title: "Microphone",
-      desc: "Required for voice input so you can speak to Kisan GPT in your native dialect."
+      desc: "Required for voice input so you can speak to Agro GPT in your native dialect."
     },
     {
       id: "notif",
@@ -70,8 +70,8 @@
     const allowBtn = container.querySelector('#permAllowBtn');
     if (allowBtn) {
       allowBtn.addEventListener('click', () => {
-        alert("All permissions granted! Welcome to KisanAI.");
-        localStorage.setItem('kisanPermissions', 'granted');
+        alert("All permissions granted! Welcome to AgroAI.");
+        localStorage.setItem('agroPermissions', 'granted');
         window.location.hash = '#/';
       });
     }
@@ -79,14 +79,14 @@
     const skipBtn = container.querySelector('#permSkipBtn');
     if (skipBtn) {
       skipBtn.addEventListener('click', () => {
-        localStorage.setItem('kisanPermissions', 'skipped');
+        localStorage.setItem('agroPermissions', 'skipped');
         window.location.hash = '#/';
       });
     }
   }
 
   // Register in Router
-  if (window.KisanRouter) {
-    window.KisanRouter.register('/permissions', render);
+  if (window.AgroRouter) {
+    window.AgroRouter.register('/permissions', render);
   }
 })();

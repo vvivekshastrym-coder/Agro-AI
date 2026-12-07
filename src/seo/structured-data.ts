@@ -9,7 +9,7 @@ export function getOrganizationSchema() {
     '@context': 'https://schema.org',
     '@type': 'Organization',
     name: 'Agro AI',
-    alternateName: 'Kishan AI',
+    alternateName: 'AgroAI Bharat',
     url: BASE_CANONICAL_URL,
     logo: `${BASE_CANONICAL_URL}/icons/icon-512x512.png`,
     description: 'Empowering Indian farmers with instant AI crop diagnosis, AGMARKNET mandi rates, and precision weather intelligence.',

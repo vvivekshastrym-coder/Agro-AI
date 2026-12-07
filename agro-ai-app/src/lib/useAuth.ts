@@ -36,7 +36,7 @@ const AUTH_CHANGE_EVENT = "agro:auth-changed";
 
 function getStoredBackendToken(): string {
   try {
-    return localStorage.getItem("kisanToken") || localStorage.getItem("agro_access_token") || "";
+    return localStorage.getItem("agroToken") || localStorage.getItem("agro_access_token") || "";
   } catch {
     return "";
   }
@@ -65,10 +65,10 @@ function buildSyntheticUser(me: Record<string, unknown>): User {
 
 function syncLocalAuthStorage(token: string, userObj: { id: string; email?: string | null; phone?: string | null; name?: string | null; avatar?: string | null; isGuest?: boolean }) {
   try {
-    localStorage.setItem("kisanToken", token);
-    localStorage.setItem("kisanAuth", userObj.isGuest ? "guest" : "true");
+    localStorage.setItem("agroToken", token);
+    localStorage.setItem("agroAuth", userObj.isGuest ? "guest" : "true");
     localStorage.setItem(
-      "kisanUser",
+      "agroUser",
       JSON.stringify({
         id: userObj.id,
         email: userObj.email ?? "",
@@ -84,10 +84,10 @@ function syncLocalAuthStorage(token: string, userObj: { id: string; email?: stri
 
 function clearLocalAuthStorage() {
   try {
-    localStorage.removeItem("kisanToken");
+    localStorage.removeItem("agroToken");
     localStorage.removeItem("agro_access_token");
-    localStorage.removeItem("kisanAuth");
-    localStorage.removeItem("kisanUser");
+    localStorage.removeItem("agroAuth");
+    localStorage.removeItem("agroUser");
   } catch {
     // Ignore storage errors
   }

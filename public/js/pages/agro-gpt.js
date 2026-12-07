@@ -47,9 +47,9 @@
   }
 
   function render(container) {
-    const currentLang = (window.KisanI18n && typeof window.KisanI18n.getCurrentLang === 'function') 
-      ? window.KisanI18n.getCurrentLang() 
-      : (window.KisanI18n && typeof window.KisanI18n.getCurrentLanguage === 'function' ? window.KisanI18n.getCurrentLanguage() : 'en');
+    const currentLang = (window.AgroI18n && typeof window.AgroI18n.getCurrentLang === 'function') 
+      ? window.AgroI18n.getCurrentLang() 
+      : (window.AgroI18n && typeof window.AgroI18n.getCurrentLanguage === 'function' ? window.AgroI18n.getCurrentLanguage() : 'en');
 
     container.innerHTML = `
       <div style="display: flex; flex-direction: column; height: calc(100vh - 120px);">
@@ -230,7 +230,7 @@
         const lang = langSelect ? langSelect.value : 'en';
         const contextPayload = activeDiagnosisContext ? { diagnosis_report_id: activeDiagnosisContext.report_id } : null;
         
-        const res = await window.KisanAPI.agroGptChat(text, conversationId, lang, 'default_farmer', contextPayload);
+        const res = await window.AgroAPI.agroGptChat(text, conversationId, lang, 'default_farmer', contextPayload);
         conversationId = res.conversation_id;
         messages.push({ role: 'assistant', content: res.reply });
 
@@ -267,7 +267,7 @@
 
     if (langSelect) {
       langSelect.onchange = () => {
-        if (window.KisanI18n) window.KisanI18n.setLanguage(langSelect.value);
+        if (window.AgroI18n) window.AgroI18n.setLanguage(langSelect.value);
         render(container);
       };
     }
@@ -569,11 +569,11 @@
   }
 
   // Global helper to attach diagnosis context from diagnosis page
-  window.attachKisanGptDiagnosisContext = function (diagReport) {
+  window.attachAgroGptDiagnosisContext = function (diagReport) {
     activeDiagnosisContext = diagReport;
-    if (window.KisanRouter) window.KisanRouter.navigate('/kisan-gpt');
+    if (window.AgroRouter) window.AgroRouter.navigate('/agro-gpt');
   };
 
-  if (window.KisanRouter) window.KisanRouter.register('/kisan-gpt', render);
+  if (window.AgroRouter) window.AgroRouter.register('/agro-gpt', render);
 })();
 

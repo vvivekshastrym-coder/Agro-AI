@@ -1,4 +1,4 @@
-// KisanAI Auto-Triggered Insurance Page Renderer
+// AgroAI Auto-Triggered Insurance Page Renderer
 (function() {
   let policyState = 'setup'; // 'setup', 'active', 'payout'
   let cropType = 'cotton';
@@ -6,7 +6,7 @@
   let simulatedDay = 12;
 
   function render(container) {
-    const t = window.KisanI18n ? window.KisanI18n.t : (key) => key;
+    const t = window.AgroI18n ? window.AgroI18n.t : (key) => key;
     const premium = Math.round(sumInsured * 0.02); // 2% premium
 
     let contentHtml = `
@@ -156,7 +156,7 @@
       buyBtn.addEventListener('click', async () => {
         cropType = container.querySelector('#insCropSelect').value;
         try {
-          const status = await window.KisanAPI.getInsuranceStatus('default_farmer', cropType, 3.5);
+          const status = await window.AgroAPI.getInsuranceStatus('default_farmer', cropType, 3.5);
           if (status && status.policy_number) {
             console.log('[Insurance] Live backend PMFBY policy:', status);
           }
@@ -200,7 +200,7 @@
   }
 
   // Register in Router
-  if (window.KisanRouter) {
-    window.KisanRouter.register('/insurance', render);
+  if (window.AgroRouter) {
+    window.AgroRouter.register('/insurance', render);
   }
 })();

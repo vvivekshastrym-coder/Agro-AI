@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head>
+<head><script>/* one-time migration of legacy storage keys (Kisan* -> Agro*) so signed-in users stay signed in */(function(){try{var m={agroToken:'kisanToken',agroUser:'kisanUser',agroAuth:'kisanAuth',agroLang:'kisanLang',agroOnboarded:'kisanOnboarded',agroPermissions:'kisanPermissions',agroOfflineMode:'kisanOfflineMode',agroFarmerProfile:'kisanFarmerProfile'};for(var n in m){var o=localStorage.getItem(m[n]);if(o!==null){if(localStorage.getItem(n)===null)localStorage.setItem(n,o);localStorage.removeItem(m[n]);}}}catch(e){}})();</script>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <title>About Agro AI: Building Bharat&#x27;s Smart Farming OS</title>
@@ -938,7 +938,7 @@
           <div class="action-label" id="homeTileDiagnoseTitle">Diagnose crop</div>
           <div class="action-sub" id="homeTileDiagnoseSub">Photo → instant analysis</div>
         </button>
-        <button class="action-tile" onclick="go('kisangpt')">
+        <button class="action-tile" onclick="go('agrogpt')">
           <span class="action-emoji">💬</span>
           <div class="action-label" id="homeTileGptTitle">Ask Agro GPT</div>
           <div class="action-sub" id="homeTileGptSub">Voice or text, 9 languages</div>
@@ -1105,7 +1105,7 @@
     </section>
 
     <!-- ============ AGRO GPT ============ -->
-    <section class="view" data-view="kisangpt" style="display:none;">
+    <section class="view" data-view="agrogpt" style="display:none;">
       <div id="agroGptAuthLoading" role="status" aria-live="polite" style="display:none;padding:20px 14px;text-align:center;color:var(--ink-soft);">Connecting to Agro GPT…</div>
 
       <!-- Dedicated Guest Access Gate -->
@@ -2273,7 +2273,7 @@
   <nav class="bottom-nav">
     <button class="nav-item active" data-nav="home" onclick="go('home')"><span class="icon">🏠</span><span id="navLabelHome">Home</span></button>
     <button class="nav-item" data-nav="diagnose" onclick="go('diagnose')"><span class="icon">🩺</span><span id="navLabelDiagnose">Diagnose</span></button>
-    <button class="nav-item" data-nav="kisangpt" onclick="go('kisangpt')"><span class="icon">💬</span><span id="navLabelGpt">Agro GPT</span></button>
+    <button class="nav-item" data-nav="agrogpt" onclick="go('agrogpt')"><span class="icon">💬</span><span id="navLabelGpt">Agro GPT</span></button>
     <button class="nav-item" data-nav="weather" onclick="go('weather')"><span class="icon">⛅</span><span id="navLabelWeather">Weather</span></button>
     <button class="nav-item" data-nav="market" onclick="go('market')"><span class="icon">📈</span><span id="navLabelMarket">Mandi</span></button>
     <button class="nav-item" data-nav="more" onclick="go('more')"><span class="icon">☰</span><span id="navLabelMore">More</span></button>
@@ -2536,7 +2536,7 @@ const I18N = {
     nav_home: "Home",
     nav_mart: "Mart",
     nav_diagnose: "Diagnose",
-    nav_kisangpt: "Agro GPT",
+    nav_agrogpt: "Agro GPT",
     nav_weather: "Weather",
     nav_more: "More",
     auth_welcome_title: "Agro AI",
@@ -2772,7 +2772,7 @@ const I18N = {
     nav_home: "ಮುಖಪುಟ",
     nav_mart: "ಮಾರ್ಟ್",
     nav_diagnose: "ರೋಗ ತಪಾಸಣೆ",
-    nav_kisangpt: "ಅಗ್ರೋ ಜಿಪಿಟಿ",
+    nav_agrogpt: "ಅಗ್ರೋ ಜಿಪಿಟಿ",
     nav_weather: "ಹವಾಮಾನ",
     nav_market: "ಮಂಡಿ",
     nav_more: "ಇನ್ನಷ್ಟು",
@@ -3011,7 +3011,7 @@ const I18N = {
       "nav_home": "होम",
       "nav_mart": "मार्ट",
       "nav_diagnose": "फसल जांच",
-      "nav_kisangpt": "एग्रो GPT",
+      "nav_agrogpt": "एग्रो GPT",
       "nav_weather": "मौसम",
       "nav_market": "मंडी",
       "nav_more": "अधिक",
@@ -3462,7 +3462,7 @@ function go(view){
   const seoRoutes = {
     home:     { path: '/',         title: 'Agro AI — Agro GPT & Smart Farming Platform', label: 'Home' },
     diagnose: { path: '/diagnose', title: 'Crop Disease Diagnosis — Agro AI',            label: 'Diagnose' },
-    kisangpt: { path: '/agrogpt',  title: 'Agro GPT Multilingual Assistant — Agro AI',   label: 'Agro GPT' },
+    agrogpt: { path: '/agrogpt',  title: 'Agro GPT Multilingual Assistant — Agro AI',   label: 'Agro GPT' },
     weather:  { path: '/weather',  title: 'Farm Weather Intelligence — Agro AI',         label: 'Weather' },
     market:   { path: '/mandi',    title: 'Mandi Market Prices — Agro AI',               label: 'Mandi Prices' },
     schemes:  { path: '/schemes',  title: 'Government Schemes & Land — Agro AI',         label: 'Government Schemes' },
@@ -3490,7 +3490,7 @@ function go(view){
   // 4. Trigger contextual data loaders
   if(view === 'more') renderMoreList();
   if(view === 'account') renderAccount();
-  if(view === 'kisangpt') {
+  if(view === 'agrogpt') {
     if (typeof updateAgroGptAccessUI === 'function') updateAgroGptAccessUI();
     initChat();
   }
@@ -3524,9 +3524,9 @@ function go(view){
 /* ================= FREE DIAGNOSIS PLAN ================= */
 async function loadFreeDiagnosisUsage() {
   const target = document.getElementById('freeDiagnosisUsage');
-  if (!target || !window.KisanAPI || !window.KisanAPI.getDiagnosisQuota) return;
+  if (!target || !window.AgroAPI || !window.AgroAPI.getDiagnosisQuota) return;
   try {
-    const quota = await window.KisanAPI.getDiagnosisQuota();
+    const quota = await window.AgroAPI.getDiagnosisQuota();
     target.textContent = `Today's diagnosis usage: ${quota.successful_diagnoses_used} / ${quota.daily_limit} · ${quota.remaining_diagnoses} remaining · resets at midnight IST`;
   } catch (_) {
     target.textContent = 'Sign in to view today’s diagnosis usage.';
@@ -3694,7 +3694,7 @@ function renderSchemesList(schemes, filter) {
           <a href="${s.application_portal}" target="_blank" rel="noopener noreferrer" class="btn btn-primary" style="flex:1;text-align:center;text-decoration:none;padding:8px 12px;font-size:13px;font-weight:600;white-space:nowrap;">
             Apply on Official Portal ↗
           </a>
-          <button class="btn btn-outline" type="button" style="padding:8px 12px;font-size:13px;white-space:nowrap;" onclick="askKisanGptAboutScheme('${s.title.replace(/'/g, "\\'")}')">
+          <button class="btn btn-outline" type="button" style="padding:8px 12px;font-size:13px;white-space:nowrap;" onclick="askAgroGptAboutScheme('${s.title.replace(/'/g, "\\'")}')">
             💬 Ask Agro GPT
           </button>
         </div>
@@ -3703,8 +3703,8 @@ function renderSchemesList(schemes, filter) {
   }).join('');
 }
 
-function askKisanGptAboutScheme(title) {
-  go('kisangpt');
+function askAgroGptAboutScheme(title) {
+  go('agrogpt');
   if (typeof isRegisteredFarmer === 'function' && !isRegisteredFarmer()) {
     if (typeof showAgroGptLoginNotice === 'function') showAgroGptLoginNotice();
     return;
@@ -3910,7 +3910,7 @@ async function maybeRouteDriverAfterLogin(){
     const r = await _origFetch(_resolveBackendUrl('/api/drivers/me/next'), { headers: { 'Authorization': 'Bearer ' + session.token }, cache: 'no-store' });
     if(r.status === 401){
       // Keep an invalid/stale driver session out of farmer onboarding and clear it for a fresh sign-in.
-      try { ['agro_access_token', 'sb-access-token', 'kisanToken'].forEach((k) => localStorage.removeItem(k)); } catch(_) {}
+      try { ['agro_access_token', 'sb-access-token', 'agroToken'].forEach((k) => localStorage.removeItem(k)); } catch(_) {}
       session.signedIn = false;
       session.token = null;
       window.location.replace('/login?as=driver&reason=signin');
@@ -3919,7 +3919,7 @@ async function maybeRouteDriverAfterLogin(){
     if(r.ok){ const d = await r.json(); if(d && LOGISTICS_PATH_RE.test(d.route || '')) target = d.route; }
   } catch(_) {}
   try { sessionStorage.removeItem('authRedirect'); } catch(_) {}
-  if(session.token){ try { localStorage.setItem('kisanToken', session.token); } catch(_) {} }
+  if(session.token){ try { localStorage.setItem('agroToken', session.token); } catch(_) {} }
   window.location.assign(target);
   return true;
 }
@@ -4077,7 +4077,7 @@ window.fetch = async function(input, init){
           session.token = newTok;
           localStorage.setItem('agroAiSession', JSON.stringify(session));
         }
-        localStorage.setItem('kisanToken', newTok);
+        localStorage.setItem('agroToken', newTok);
         init = Object.assign({}, init);
         const retryHeaders = new Headers(init.headers || {});
         retryHeaders.set('Authorization', 'Bearer ' + newTok);
@@ -4379,7 +4379,7 @@ async function completeLogin(supaSession){
   session.google = u.email ? { name: userName, email: u.email } : { name: userName, email: '' };
   session.phone = u.phone || session.phone;
   localStorage.setItem('agroAiSession', JSON.stringify(session));
-  if(backendToken) localStorage.setItem('kisanToken', backendToken);
+  if(backendToken) localStorage.setItem('agroToken', backendToken);
 
   // Driver intent (kept in sessionStorage across the Google redirect): the server picks the page.
   if(await maybeRouteDriverAfterLogin()) return;
@@ -4456,15 +4456,15 @@ function isRegisteredFarmer(){
     return true;
   }
   try {
-    const kisanAuth = localStorage.getItem('kisanAuth');
-    const kisanUser = JSON.parse(localStorage.getItem('kisanUser') || 'null');
-    if (kisanAuth === 'true' && kisanUser && kisanUser.id && !String(kisanUser.id).includes('guest')) {
+    const agroAuth = localStorage.getItem('agroAuth');
+    const agroUser = JSON.parse(localStorage.getItem('agroUser') || 'null');
+    if (agroAuth === 'true' && agroUser && agroUser.id && !String(agroUser.id).includes('guest')) {
       if (session) {
         session.signedIn = true;
         session.isGuest = false;
-        session.userId = session.userId || kisanUser.id;
-        session.token = session.token || localStorage.getItem('kisanToken');
-        if (kisanUser.email) session.google = session.google || { name: kisanUser.name, email: kisanUser.email };
+        session.userId = session.userId || agroUser.id;
+        session.token = session.token || localStorage.getItem('agroToken');
+        if (agroUser.email) session.google = session.google || { name: agroUser.name, email: agroUser.email };
       }
       return true;
     }
@@ -4580,7 +4580,7 @@ function showAgroGptLoginNotice(){
 
 function openAgroGptAuth(mode){
   try {
-    sessionStorage.setItem('authRedirect', 'kisangpt');
+    sessionStorage.setItem('authRedirect', 'agrogpt');
   } catch(e){}
   goAuth('auth-welcome');
   if(mode === 'signup'){
@@ -5183,8 +5183,8 @@ async function verifyOtp(){
     session.securityState = u;
     localStorage.setItem('agroAiSession', JSON.stringify(session));
     if(data.access_token){
-      localStorage.setItem('kisanToken', data.access_token);
-      localStorage.setItem('kisanAuth', 'true');
+      localStorage.setItem('agroToken', data.access_token);
+      localStorage.setItem('agroAuth', 'true');
     }
 
     if(intent === 'link'){
@@ -5314,7 +5314,7 @@ function applyProfile(){
 }
 
 async function refreshAccountSecurityFromServer(){
-  const tok = (session && session.token) || localStorage.getItem('kisanToken') || '';
+  const tok = (session && session.token) || localStorage.getItem('agroToken') || '';
   if(!tok || (session && session.isGuest)) return;
   try {
     const res = await _origFetch(_resolveBackendUrl('/api/auth/me'), {
@@ -5427,9 +5427,9 @@ function signOut(){
   farmerProfile = null;
   localStorage.removeItem('agroAiSession');
   localStorage.removeItem('agroAiProfile');
-  localStorage.removeItem('kisanToken');
-  localStorage.removeItem('kisanAuth');
-  localStorage.removeItem('kisanUser');
+  localStorage.removeItem('agroToken');
+  localStorage.removeItem('agroAuth');
+  localStorage.removeItem('agroUser');
   localStorage.removeItem('agroai_gpt_sessions');
   agroGptSessions = [];
   chatHistory = [];
@@ -5443,7 +5443,7 @@ function signOut(){
 async function requestDeleteAccount(){
   if(!confirm('This will permanently delete your Agro AI account and farm data on the server. Continue?')) return;
   try {
-    const tok = session?.token || localStorage.getItem('kisanToken') || '';
+    const tok = session?.token || localStorage.getItem('agroToken') || '';
     if(tok) {
       await fetch('/api/auth/me', {
         method: 'DELETE',
@@ -5593,7 +5593,7 @@ function applyTranslations(lang){
   // Bottom Nav
   setTxt('navLabelHome', dict.nav_home);
   setTxt('navLabelDiagnose', dict.nav_diagnose);
-  setTxt('navLabelGpt', dict.nav_kisangpt);
+  setTxt('navLabelGpt', dict.nav_agrogpt);
   setTxt('navLabelWeather', dict.nav_weather);
   setTxt('navLabelMarket', dict.nav_market || 'Mandi');
   setTxt('navLabelMore', dict.nav_more);
@@ -5903,7 +5903,7 @@ async function refreshDiagnosisQuotaUI() {
   const analyzeBtn = document.getElementById('analyzeBtn');
   if (!textEl) return;
   try {
-    const bearer = (typeof session !== 'undefined' && session && session.token) || localStorage.getItem('kisanToken') || '';
+    const bearer = (typeof session !== 'undefined' && session && session.token) || localStorage.getItem('agroToken') || '';
     const headers = bearer ? { 'Authorization': 'Bearer ' + bearer } : {};
     const res = await fetch('/api/diagnosis/quota', { headers, cache: 'no-store' });
     if (res.ok) {
@@ -6443,7 +6443,7 @@ async function deleteAgroGptConversationUi(id) {
   }
   if (!confirm('Delete this conversation?')) return;
   try {
-    const tok = session?.token || localStorage.getItem('kisanToken') || '';
+    const tok = session?.token || localStorage.getItem('agroToken') || '';
     if (tok) {
       await fetch(`/api/agro-gpt/conversations/${encodeURIComponent(id)}`, {
         method: 'DELETE',
@@ -6612,7 +6612,7 @@ async function sendChat(preset, isVoice = false){
       saveCurrentConversationToHistory(isVoice ? 'Voice conversation' : msg, isVoice);
       return;
     }
-    chatHistory.push({role:'ai', text: reply.replace(/Kisan GPT/gi, 'Agro GPT').replace(/KisanGPT/gi, 'Agro GPT')});
+    chatHistory.push({role:'ai', text: reply.replace(/Agro GPT/gi, 'Agro GPT').replace(/AgroGPT/gi, 'Agro GPT')});
     renderChat();
     saveCurrentConversationToHistory(isVoice ? 'Voice conversation' : msg, isVoice);
   } catch(e){
@@ -6828,7 +6828,7 @@ let recognition = null;
 
 function toggleMic(){
   const activeView = document.querySelector('.view.active')?.dataset.view;
-  if(activeView === 'kisangpt' && typeof isRegisteredFarmer === 'function' && !isRegisteredFarmer()){
+  if(activeView === 'agrogpt' && typeof isRegisteredFarmer === 'function' && !isRegisteredFarmer()){
     if(typeof showAgroGptLoginNotice === 'function') showAgroGptLoginNotice();
     return;
   }
@@ -8377,7 +8377,7 @@ function askAgroGptCredit(){
     : (currentLang === 'hi'
       ? `${land} भूमि पर ${crop} की खेती के लिए किसान क्रेडिट कार्ड (KCC) 4% ब्याज दर फसल ऋण और पात्रता की शर्तें क्या हैं?`
       : `What are the eligibility criteria, interest subvention (4% KCC), and document requirements for a Kisan Credit Card crop loan for ${land} of ${crop}?`);
-  go('kisangpt');
+  go('agrogpt');
   setTimeout(() => {
     const input = document.getElementById('chatInput');
     if(input){
@@ -8488,7 +8488,7 @@ function askAgroGptPest(){
     : (currentLang === 'hi'
       ? `${crop} फसल में लगने वाले प्रमुख कीट और जैविक रोकथाम के उपाय क्या हैं?`
       : `What are the major pests affecting ${crop} and recommended IPM / bio-pesticide controls?`);
-  go('kisangpt');
+  go('agrogpt');
   setTimeout(() => {
     const input = document.getElementById('chatInput');
     if(input){
@@ -8934,8 +8934,8 @@ document.addEventListener('DOMContentLoaded', () => {
   const publicPathMap = {
     '/diagnose':      'diagnose',
     '/diagnose.html': 'diagnose',
-    '/agrogpt':       'kisangpt',
-    '/agrogpt.html':  'kisangpt',
+    '/agrogpt':       'agrogpt',
+    '/agrogpt.html':  'agrogpt',
     '/weather':       'weather',
     '/weather.html':  'weather',
     '/mandi':         'market',
@@ -9952,7 +9952,7 @@ const martState = {
 };
 
 function getAuthHeader() {
-  const tok = session?.token || localStorage.getItem('kisanToken') || '';
+  const tok = session?.token || localStorage.getItem('agroToken') || '';
   return tok ? { 'Authorization': `Bearer ${tok}` } : {};
 }
 
@@ -11597,8 +11597,8 @@ async function updateSellerOrderStatus(orderId, newStatus) {
   const pathMap = {
     '/diagnose':      'diagnose',
     '/diagnose.html': 'diagnose',
-    '/agrogpt':       'kisangpt',
-    '/agrogpt.html':  'kisangpt',
+    '/agrogpt':       'agrogpt',
+    '/agrogpt.html':  'agrogpt',
     '/weather':       'weather',
     '/weather.html':  'weather',
     '/mandi':         'market',
@@ -11634,7 +11634,7 @@ async function updateSellerOrderStatus(orderId, newStatus) {
 
 // Cross-tab synchronization for immediate AgroGPT lock/unlock
 window.addEventListener('storage', function(e) {
-  if (e.key === 'agroAiSession' || e.key === 'kisanAuth' || e.key === 'kisanToken') {
+  if (e.key === 'agroAiSession' || e.key === 'agroAuth' || e.key === 'agroToken') {
     try {
       session = JSON.parse(localStorage.getItem('agroAiSession')) || { signedIn:false, role:'farmer', method:null, phone:null, google:null, token:null };
     } catch(err) {}

@@ -18,7 +18,7 @@ const ASSETS = [
   './js/pages/home.js',
   './js/pages/mart.js',
   './js/pages/diagnose.js',
-  './js/pages/kisan-gpt.js',
+  './js/pages/agro-gpt.js',
   './js/pages/weather.js',
   './js/pages/market.js',
   './js/pages/more.js',

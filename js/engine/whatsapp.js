@@ -8,8 +8,8 @@
 
   // ── Check if user has WhatsApp enabled ────────────────────
   function isEnabled(category) {
-    if (!window.KisanEngine) return true;
-    const settings = window.KisanEngine.getSettings();
+    if (!window.AgroEngine) return true;
+    const settings = window.AgroEngine.getSettings();
     if (!settings.whatsapp_enabled) return false;
     if (category && settings.whatsapp_categories) {
       return settings.whatsapp_categories[category] !== false;
@@ -18,14 +18,14 @@
   }
 
   function getPhone() {
-    if (!window.KisanEngine) return '';
-    const farmer = window.KisanEngine.getFarmer();
+    if (!window.AgroEngine) return '';
+    const farmer = window.AgroEngine.getFarmer();
     return farmer.whatsapp_number || farmer.phone || '';
   }
 
   function getFarmerName() {
-    if (!window.KisanEngine) return 'Farmer';
-    return window.KisanEngine.getFarmer().name || 'Farmer';
+    if (!window.AgroEngine) return 'Farmer';
+    return window.AgroEngine.getFarmer().name || 'Farmer';
   }
 
   // ── Share via WhatsApp ─────────────────────────────────────
@@ -40,8 +40,8 @@
   function shareDiagnosisReport(report) {
     if (!isEnabled('diagnosis')) return false;
     const farmer = getFarmerName();
-    const farm = window.KisanEngine?.getFarm();
-    const location = farm?.location_name || window.KisanEngine?.get('farmer.district') || 'India';
+    const farm = window.AgroEngine?.getFarm();
+    const location = farm?.location_name || window.AgroEngine?.get('farmer.district') || 'India';
     const date = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
     const time = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
 
@@ -148,14 +148,14 @@ ${topMover ? `\n🔥 *TOP MOVER*: ${topMover.commodity} ${topMover.change > 0 ? 
   function shareGptResponse(question, answer) {
     if (!isEnabled('gpt_responses')) return false;
     const farmer = getFarmerName();
-    const msg = `🤖 *AGRO AI — KISAN GPT ANSWER*
+    const msg = `🤖 *AGRO AI — AGRO GPT ANSWER*
 ━━━━━━━━━━━━━━━━━━━━
 👨‍🌾 ${farmer}
 
 ❓ *Your Question*:
 ${question}
 
-💡 *Kisan GPT Answer*:
+💡 *Agro GPT Answer*:
 ${answer}
 ━━━━━━━━━━━━━━━━━━━━
 🤖 _Powered by Agro AI_ 🌱
@@ -171,25 +171,25 @@ _Ask more questions: bit.ly/agroai_`;
   }
 
   // ── Auto-trigger on events ─────────────────────────────────
-  if (window.KisanEngine) {
+  if (window.AgroEngine) {
     // Auto-prompt after diagnosis if enabled
-    window.KisanEngine.on('diagnosis.complete', (report) => {
+    window.AgroEngine.on('diagnosis.complete', (report) => {
       if (isEnabled('diagnosis')) {
         // Don't auto-send, but dispatch event for UI to show share button
-        window.KisanEngine.dispatch('whatsapp.diagnosis.ready', report);
+        window.AgroEngine.dispatch('whatsapp.diagnosis.ready', report);
       }
     });
 
     // Auto-prompt after weather update if urgent
-    window.KisanEngine.on('weather.updated', (weather) => {
+    window.AgroEngine.on('weather.updated', (weather) => {
       if (weather?.rain_1h > 10 && isEnabled('weather')) {
-        window.KisanEngine.dispatch('whatsapp.weather.alert.ready', weather);
+        window.AgroEngine.dispatch('whatsapp.weather.alert.ready', weather);
       }
     });
   }
 
   // ── Expose ─────────────────────────────────────────────────
-  window.KisanWhatsApp = {
+  window.AgroWhatsApp = {
     share,
     shareText,
     shareDiagnosisReport,
@@ -200,5 +200,5 @@ _Ask more questions: bit.ly/agroai_`;
     isEnabled,
   };
 
-  console.log('📱 KisanWhatsApp v2.0 loaded');
+  console.log('📱 AgroWhatsApp v2.0 loaded');
 })();

@@ -1,13 +1,13 @@
-// KisanAI — Premium Login Screen
+// AgroAI — Premium Login Screen
 (function () {
 
   let showPassword = false;
 
   /* ── one-time style injection ── */
   function injectStyles() {
-    if (document.getElementById('kisanLoginStyles')) return;
+    if (document.getElementById('agroLoginStyles')) return;
     const s = document.createElement('style');
-    s.id = 'kisanLoginStyles';
+    s.id = 'agroLoginStyles';
     s.textContent = `
       @keyframes login-fade-up {
         0%   { opacity: 0; transform: translateY(24px); }
@@ -162,7 +162,7 @@
             <h1 style="
               font-size: 22px; font-weight: 900; color: #ffffff;
               letter-spacing: -0.03em; margin-bottom: 3px;
-            ">KisanAI</h1>
+            ">AgroAI</h1>
             <p style="font-size: 11.5px; color: var(--text-muted); letter-spacing: 0.03em;">
               India's AI Farm Operating System
             </p>
@@ -219,7 +219,7 @@
               margin-top: 6px;
               font-size: 15px; font-weight: 700;
               letter-spacing: -0.01em;
-            ">Sign In to KisanAI</button>
+            ">Sign In to AgroAI</button>
           </form>
 
           <!-- ── OR DIVIDER ── -->
@@ -268,7 +268,7 @@
             border-top: 1px solid rgba(255,255,255,0.07);
             font-size: 13.5px;
           ">
-            <span style="color: var(--text-muted);">New to KisanAI?</span>
+            <span style="color: var(--text-muted);">New to AgroAI?</span>
             <a href="#/signup" style="
               color: var(--accent);
               font-weight: 700;
@@ -321,7 +321,7 @@
         errMsg.style.display = 'none';
         const btn = form.querySelector('[type=submit]');
         simulateLogin(btn, () => {
-          localStorage.setItem('kisanAuth', 'true');
+          localStorage.setItem('agroAuth', 'true');
           window.location.hash = '#/permissions';
         });
       });
@@ -368,7 +368,7 @@
       appleBtn.addEventListener('click', () => {
         appleBtn.textContent = '⏳ Connecting...';
         setTimeout(() => {
-          localStorage.setItem('kisanAuth', 'true');
+          localStorage.setItem('agroAuth', 'true');
           alert('✅ Apple Sign-In simulated successfully!');
           window.location.hash = '#/permissions';
         }, 1200);
@@ -387,7 +387,7 @@
     const guestBtn = container.querySelector('#guestModeBtn');
     if (guestBtn) {
       guestBtn.addEventListener('click', () => {
-        localStorage.setItem('kisanAuth', 'guest');
+        localStorage.setItem('agroAuth', 'guest');
         window.location.hash = '#/';
       });
     }
@@ -401,7 +401,7 @@
         setTimeout(() => {
           bioFp.textContent = '✅';
           setTimeout(() => {
-            localStorage.setItem('kisanAuth', 'true');
+            localStorage.setItem('agroAuth', 'true');
             window.location.hash = '#/';
           }, 600);
         }, 1000);
@@ -416,7 +416,7 @@
         setTimeout(() => {
           bioFace.textContent = '✅';
           setTimeout(() => {
-            localStorage.setItem('kisanAuth', 'true');
+            localStorage.setItem('agroAuth', 'true');
             window.location.hash = '#/';
           }, 600);
         }, 1000);
@@ -424,7 +424,7 @@
     }
   }
 
-  if (window.KisanRouter) {
-    window.KisanRouter.register('/login', render);
+  if (window.AgroRouter) {
+    window.AgroRouter.register('/login', render);
   }
 })();

@@ -639,7 +639,7 @@
           requestCurrentLocation(
             async (lat, lon, accuracy) => {
               try {
-                const address = await window.KisanAPI.reverseGeocode(lat, lon);
+                const address = await window.AgroAPI.reverseGeocode(lat, lon);
                 pickupCoords = {
                   lat, lon,
                   display_name: address || `${lat.toFixed(5)}, ${lon.toFixed(5)}`,
@@ -750,7 +750,7 @@
         if (!currentTrip) return;
         if (!confirm('Are you sure you want to cancel this booking?')) return;
         try {
-          await window.KisanAPI.cancelTrip(currentTrip.trip_id, 'farmer', 'Cancelled by farmer');
+          await window.AgroAPI.cancelTrip(currentTrip.trip_id, 'farmer', 'Cancelled by farmer');
           currentTrip = null;
           screen = 'book';
           errorMessage = null;
@@ -774,7 +774,7 @@
       if (refreshBtn) refreshBtn.onclick = async () => {
         if (!currentTrip) return;
         try {
-          const updated = await window.KisanAPI.getTripDetails(currentTrip.trip_id);
+          const updated = await window.AgroAPI.getTripDetails(currentTrip.trip_id);
           currentTrip = { ...currentTrip, ...updated };
           rerender();
         } catch(e) {
@@ -791,7 +791,7 @@
     if (!sg) return;
     sg.innerHTML = '<div style="font-size:12px;color:var(--text-muted);padding:6px;">Searching...</div>';
     try {
-      const results = await window.KisanAPI.geocodeAddress(query);
+      const results = await window.AgroAPI.geocodeAddress(query);
       if (!results || results.length === 0) {
         sg.innerHTML = '<div style="font-size:12px;color:#9ca3af;padding:6px;">No locations found. Try a more specific name.</div>';
         return;
@@ -814,7 +814,7 @@
     if (!sg) return;
     sg.innerHTML = '<div style="font-size:12px;color:var(--text-muted);padding:6px;">Searching...</div>';
     try {
-      const results = await window.KisanAPI.geocodeAddress(query);
+      const results = await window.AgroAPI.geocodeAddress(query);
       if (!results || results.length === 0) {
         sg.innerHTML = '<div style="font-size:12px;color:#9ca3af;padding:6px;">No locations found.</div>';
         return;
@@ -866,7 +866,7 @@
     rerender();
 
     try {
-      const result = await window.KisanAPI.searchLogistics({
+      const result = await window.AgroAPI.searchLogistics({
         pickup_address: pickupCoords.display_name,
         pickup_lat:     pickupCoords.lat,
         pickup_lon:     pickupCoords.lon,
@@ -918,7 +918,7 @@
         try { pickupTime = new Date(`${date}T${time}:00`).toISOString(); } catch(e) {}
       }
 
-      const result = await window.KisanAPI.createTrip({
+      const result = await window.AgroAPI.createTrip({
         farmer_id:              'default_farmer',
         driver_id:              opt.driver_id,
         vehicle_id:             opt.vehicle_id,
@@ -962,7 +962,7 @@
     if (wsConn) wsConn.close();
     wsStale = false;
 
-    wsConn = window.KisanAPI.connectTripWebSocket(currentTrip.trip_id, {
+    wsConn = window.AgroAPI.connectTripWebSocket(currentTrip.trip_id, {
       onOpen: () => {
         wsStale = false;
         rerender();
@@ -996,5 +996,5 @@
   }
 
   // ─── Register route ────────────────────────────────────────
-  if (window.KisanRouter) window.KisanRouter.register('/logistics', render);
+  if (window.AgroRouter) window.AgroRouter.register('/logistics', render);
 })();

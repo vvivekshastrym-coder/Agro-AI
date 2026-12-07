@@ -1,4 +1,4 @@
-// KisanAI Router
+// AgroAI Router
 (function() {
   const routes = {};
 
@@ -16,8 +16,8 @@
     if (path === '') path = '/';
 
     // Auth & Onboarding Route Guards
-    const onboarded = localStorage.getItem('kisanOnboarded');
-    const authenticated = localStorage.getItem('kisanAuth');
+    const onboarded = localStorage.getItem('agroOnboarded');
+    const authenticated = localStorage.getItem('agroAuth');
     const publicPaths = ['/splash', '/onboarding', '/language', '/login', '/signup', '/otp', '/permissions', '/mart', '/mart-seller'];
     const isPublic = publicPaths.some(p => path.startsWith(p));
 
@@ -44,8 +44,8 @@
         renderFn(container);
         
         // Apply translations to static parts
-        if (window.KisanI18n) {
-          window.KisanI18n.applyTranslations();
+        if (window.AgroI18n) {
+          window.AgroI18n.applyTranslations();
         }
         
         // Update active class in navigation
@@ -80,9 +80,9 @@
   window.addEventListener('load', resolveRoute);
   
   // Re-resolve route on language change to redraw content with new strings
-  window.addEventListener('kisanLanguageChanged', resolveRoute);
+  window.addEventListener('agroLanguageChanged', resolveRoute);
 
-  window.KisanRouter = {
+  window.AgroRouter = {
     register,
     navigate,
     resolveRoute
