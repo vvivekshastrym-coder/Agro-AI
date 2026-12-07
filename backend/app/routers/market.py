@@ -600,6 +600,12 @@ async def get_market_prices(
 
     # 2. Query verified database records
     query = db.query(MarketPrice)
+    # Hard-coded reference/demo rows were stored with the "State APMC Daily Bulletin" label and must
+    # never be presented as verified government prices (same exclusion as /api/market/mandi).
+    query = query.filter(or_(
+        MarketPrice.data_source.is_(None),
+        ~MarketPrice.data_source.ilike("%State APMC Daily Bulletin%"),
+    ))
     if market_name and market_name.strip():
         # Match by name substring (e.g. 'Kolar' matches 'Kolar APMC')
         query = query.filter(MarketPrice.market_name.ilike(f"%{market_name.strip()}%"))

@@ -74,7 +74,30 @@ def test_mandi_markets_search():
     assert data2["records"][0]["state"] == "Maharashtra"
 
 def test_separate_market_and_price_availability():
-    # 1. Market with verified price observation (e.g. Kolar APMC + Tomato)
+    import uuid
+    from datetime import date
+    from app.database.connection import SessionLocal
+    from app.database.models import MarketPrice
+
+    # 0. Hard-coded demo/reference rows ("State APMC Daily Bulletin") must NEVER be served as
+    #    verified prices, even when they exist in the table.
+    resp_demo = client.get("/api/market/prices?market_name=Kolar APMC&commodity=Tomato&state=Karnataka")
+    assert resp_demo.status_code == 200
+    for rec in resp_demo.json()["records"]:
+        assert "State APMC Daily Bulletin" not in rec["metadata"]["source"]
+
+    # 1. Market with a genuinely sourced price observation is served with its source metadata
+    db = SessionLocal()
+    try:
+        db.add(MarketPrice(
+            id=str(uuid.uuid4()), commodity="Tomato", variety="Hybrid", market_name="Kolar APMC",
+            district="Kolar", state="Karnataka", min_price=1000.0, max_price=1800.0, modal_price=1400.0,
+            unit="quintal", price_date=date.today(),
+            data_source="AGMARKNET / data.gov.in (test fixture)",
+        ))
+        db.commit()
+    finally:
+        db.close()
     resp1 = client.get("/api/market/prices?market_name=Kolar APMC&commodity=Tomato&state=Karnataka")
     assert resp1.status_code == 200
     data1 = resp1.json()
@@ -82,6 +105,7 @@ def test_separate_market_and_price_availability():
     assert len(data1["records"]) >= 1
     assert data1["records"][0]["modal_price"] > 0
     assert "metadata" in data1["records"][0]
+    assert "State APMC Daily Bulletin" not in data1["records"][0]["metadata"]["source"]
 
     # 2. Market in master directory without current price observation (e.g. Sagar APMC + Tomato)
     resp2 = client.get("/api/market/prices?market_name=Sagar APMC&commodity=Tomato&state=Karnataka")
