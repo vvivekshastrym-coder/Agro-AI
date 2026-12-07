@@ -236,10 +236,10 @@ def test_public_config_is_honest_by_default():
 
 def test_non_admin_cannot_call_admin_endpoints():
     h = H(f"drv-{uuid.uuid4().hex[:6]}")
-    assert client.get("/api/admin/drivers", headers=h).status_code == 403
-    assert client.post("/api/admin/drivers/x/decision", headers=h, json={"decision": "approve"}).status_code == 403
-    assert client.get("/api/admin/drivers/waitlist.csv", headers=h).status_code == 403
-    assert client.get("/api/admin/drivers/documents/x/signed-url", headers=h).status_code == 403
+    assert client.get("/api/admin/drivers", headers=h).status_code == 404
+    assert client.post("/api/admin/drivers/x/decision", headers=h, json={"decision": "approve"}).status_code == 404
+    assert client.get("/api/admin/drivers/waitlist.csv", headers=h).status_code == 404
+    assert client.get("/api/admin/drivers/documents/x/signed-url", headers=h).status_code == 404
 
 
 def test_expiry_job_requires_cron_secret(monkeypatch):

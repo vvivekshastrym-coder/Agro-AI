@@ -62,9 +62,9 @@ def _err(code: int, key: str, message: str) -> HTTPException:
 
 
 def _meta(request: Request):
-    from .auth import _client_ip
-    from ..auth.privacy import redact_ip
-    return redact_ip(_client_ip(request)), request.headers.get("user-agent")
+    from ..auth.admin_security import audit_request_context
+    ip, ua, _geo = audit_request_context(request)
+    return ip, ua
 
 
 def _get_profile(db: Session, driver_id: str) -> DriverProfile:

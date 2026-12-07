@@ -1,6 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { supabase } from '../lib/supabase';
-import { resolveAdminApiUrl } from '../lib/api';
+import { adminFetch, resolveAdminApiUrl } from '../lib/api';
 
 export type AdminRole =
   | 'super_admin'
@@ -43,6 +42,9 @@ interface AdminAuthContextType {
   isAdminOrAbove: boolean;
   mfaRequired: boolean;
   hasPermission: (module: string, action: string) => boolean;
+  mfaMode: 'verify' | 'enroll' | null;
+  enrollment: { secret: string; otpauth_uri: string } | null;
+  startEnrollment: (enrollmentKey?: string) => Promise<boolean>;
   login: (email: string, password?: string) => Promise<void>;
   logout: () => Promise<void>;
   logoutAllDevices: () => Promise<void>;
@@ -52,76 +54,61 @@ interface AdminAuthContextType {
 
 const AdminAuthContext = createContext<AdminAuthContextType | undefined>(undefined);
 
+type Challenge = { kind: 'verify' | 'enroll'; token: string };
+
+const errorMessage = (data: any, fallback: string): string => {
+  const d = data?.detail;
+  if (typeof d === 'string') return d;
+  return d?.error?.message || fallback;
+};
+
 export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<any | null>(null);
   const [profile, setProfile] = useState<AdminProfile | null>(null);
-  const [token, setToken] = useState<string | null>(() => localStorage.getItem('agro_admin_token'));
+  // The session is an HttpOnly cookie the browser holds; JavaScript never sees a bearer token.
+  const [token] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
-  const [mfaRequired, setMfaRequired] = useState<boolean>(false);
+  const [challenge, setChallenge] = useState<Challenge | null>(null);
+  const [enrollment, setEnrollment] = useState<{ secret: string; otpauth_uri: string } | null>(null);
+  const mfaRequired = challenge !== null;
 
-  const fetchAdminRole = async (tokenToUse: string, userHint?: any) => {
+  const clearLocal = () => {
+    setUser(null);
+    setProfile(null);
+    setChallenge(null);
+    setEnrollment(null);
+  };
+
+  const fetchAdminRole = async (userHint?: any): Promise<boolean> => {
     try {
-      const res = await fetch(resolveAdminApiUrl('/api/admin/me'), {
-        headers: {
-          Authorization: `Bearer ${tokenToUse}`,
-        },
+      const res = await adminFetch('/api/admin/me');
+      if (!res.ok) return false; // 404 = not signed in / not an admin; deliberately indistinguishable
+      const data = await res.json();
+      const roleVal = (data.role || 'staff') as AdminRole;
+      const hLevel: HierarchyLevel =
+        data.hierarchy_level ||
+        (roleVal === 'super_admin' ? 'SUPER_ADMIN_HEAD' : roleVal === 'admin' ? 'ADMIN' : 'STAFF');
+      setProfile({
+        id: data.id || data.user_id,
+        user_id: data.user_id,
+        email: data.email,
+        full_name: data.full_name || data.email?.split('@')[0] || 'Administrator',
+        role: roleVal,
+        hierarchy_level: hLevel,
+        permissions: data.permissions || {},
+        authorized_modules: data.authorized_modules || [],
+        departments: data.departments || [],
+        team_id: data.team_id || null,
+        is_active: data.is_active ?? true,
+        mfa_verified: true,
       });
-
-      if (res.ok) {
-        const data = await res.json();
-        // Check Supabase MFA assurance level ONLY when a Supabase session is active (not using local backend token)
-        let needsMfa = false;
-        const isBackendToken = localStorage.getItem('agro_admin_token') === tokenToUse;
-        if (!isBackendToken) {
-          try {
-            const { data: aalData } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-            if (aalData && aalData.nextLevel === 'aal2' && aalData.currentLevel !== 'aal2') {
-              needsMfa = true;
-            }
-          } catch {
-            // Non-Supabase local token path; backend enforces MFA_REQUIRED directly
-          }
-        }
-        const roleVal = (data.role || 'staff') as AdminRole;
-        const hLevel: HierarchyLevel =
-          data.hierarchy_level ||
-          (roleVal === 'super_admin' ? 'SUPER_ADMIN_HEAD' : roleVal === 'admin' ? 'ADMIN' : 'STAFF');
-        const profileObj: AdminProfile = {
-          id: data.id || data.user_id,
-          user_id: data.user_id,
-          email: data.email,
-          full_name: data.full_name || data.email?.split('@')[0] || 'Administrator',
-          role: roleVal,
-          hierarchy_level: hLevel,
-          permissions: data.permissions || {},
-          authorized_modules: data.authorized_modules || [],
-          departments: data.departments || [],
-          team_id: data.team_id || null,
-          is_active: data.is_active ?? true,
-          mfa_verified: !needsMfa,
-        };
-        setMfaRequired(needsMfa);
-        setProfile(profileObj);
-        setUser(userHint || { id: data.user_id, email: data.email, full_name: profileObj.full_name });
-        setError(null);
-        return true;
-      }
-
-      if (res.status === 401 || res.status === 403) {
-        const errJson = await res.json().catch(() => ({}));
-        const errCode = errJson?.detail?.error?.code;
-        if (errCode === 'MFA_REQUIRED') {
-          setMfaRequired(true);
-          setError('Multi-factor authentication (TOTP/Passkey) is required.');
-          return false;
-        }
-        const errMsg = errJson?.detail?.error?.message || errJson?.detail || 'Access Denied: Administrative privileges required.';
-        setError(errMsg);
-        return false;
-      }
-      return false;
-    } catch (err: any) {
+      setUser(userHint || { id: data.user_id, email: data.email, full_name: data.full_name });
+      setChallenge(null);
+      setEnrollment(null);
+      setError(null);
+      return true;
+    } catch (err) {
       console.error('Failed to verify admin status:', err);
       return false;
     }
@@ -129,47 +116,9 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const checkSession = async () => {
     setLoading(true);
-    setError(null);
     try {
-      const storedToken = localStorage.getItem('agro_admin_token');
-      if (storedToken) {
-        const ok = await fetchAdminRole(storedToken);
-        if (ok) {
-          setToken(storedToken);
-          setLoading(false);
-          return;
-        } else {
-          localStorage.removeItem('agro_admin_token');
-          setToken(null);
-        }
-      }
-
-      try {
-        const sessionPromise = supabase.auth.getSession();
-        const timeoutPromise = new Promise<{ data: { session: null } }>((resolve) =>
-          setTimeout(() => resolve({ data: { session: null } }), 1500)
-        );
-        const { data: { session } } = (await Promise.race([sessionPromise, timeoutPromise])) as any;
-        if (session?.user && session?.access_token) {
-          const ok = await fetchAdminRole(session.access_token, session.user);
-          if (ok) {
-            setToken(session.access_token);
-          } else {
-            setUser(null);
-            setProfile(null);
-          }
-        } else {
-          setUser(null);
-          setProfile(null);
-          setToken(null);
-        }
-      } catch {
-        setUser(null);
-        setProfile(null);
-        setToken(null);
-      }
-    } catch (err: any) {
-      setError(err.message || 'Session verification error');
+      const ok = await fetchAdminRole();
+      if (!ok) clearLocal();
     } finally {
       setLoading(false);
     }
@@ -179,142 +128,97 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     checkSession();
   }, []);
 
+  const post = async (path: string, payload: unknown) => {
+    const res = await adminFetch(path, { method: 'POST', body: JSON.stringify(payload) });
+    const data = await res.json().catch(() => ({}));
+    return { res, data };
+  };
+
+  const finishLogin = async (data: any) => {
+    const ok = await fetchAdminRole(data?.user);
+    if (!ok) throw new Error('Signed in, but the session cookie was not accepted. Check that cookies are enabled.');
+  };
+
   const login = async (email: string, password?: string) => {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(resolveAdminApiUrl('/api/admin/login'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: email.trim(), password: password || '' })
-      });
-
-      const data = await res.json();
-
+      const { res, data } = await post('/api/admin/login', { email: email.trim(), password: password || '' });
       if (!res.ok) {
-        const errMsg = data?.detail?.error?.message || data?.detail || 'Authentication failed.';
-        setError(errMsg);
-        throw new Error(errMsg);
+        const msg = errorMessage(data, 'Authentication failed.');
+        setError(msg);
+        throw new Error(msg);
       }
-
-      const jwtToken = data.access_token;
-      localStorage.setItem('agro_admin_token', jwtToken);
-      setToken(jwtToken);
-
-      const ok = await fetchAdminRole(jwtToken, data.user);
-      if (!ok) {
-        const userObj = data.user;
-        const roleVal = (data.role || 'staff') as AdminRole;
-        setUser(userObj);
-        setProfile({
-          id: userObj.id,
-          user_id: userObj.id,
-          email: userObj.email,
-          full_name: userObj.full_name,
-          role: roleVal,
-          hierarchy_level: roleVal === 'super_admin' ? 'SUPER_ADMIN_HEAD' : roleVal === 'admin' ? 'ADMIN' : 'STAFF',
-          permissions: {},
-          authorized_modules: [],
-          is_active: true,
-          mfa_verified: true,
-        });
+      if (data.status === 'mfa_required') {
+        setChallenge({ kind: 'verify', token: data.mfa_token });
+        return;
       }
-      setError(null);
-    } catch (err: any) {
-      if (password && !err.message.includes('approval') && !err.message.includes('Head Super Admin')) {
-        try {
-          const { data, error: supaErr } = await supabase.auth.signInWithPassword({ email, password });
-          if (!supaErr && data.session) {
-            const ok = await fetchAdminRole(data.session.access_token, data.user);
-            if (ok) {
-              setToken(data.session.access_token);
-              return;
-            }
-          }
-        } catch {
-          // ignore fallback error
-        }
+      if (data.status === 'mfa_enrollment_required') {
+        setChallenge({ kind: 'enroll', token: data.enroll_token });
+        return;
       }
-      throw err;
+      await finishLogin(data);
     } finally {
       setLoading(false);
     }
   };
 
+  const startEnrollment = async (enrollmentKey?: string): Promise<boolean> => {
+    if (!challenge || challenge.kind !== 'enroll') return false;
+    const { res, data } = await post('/api/admin/mfa/enroll/start', {
+      enroll_token: challenge.token,
+      ...(enrollmentKey ? { enrollment_key: enrollmentKey } : {}),
+    });
+    if (!res.ok) {
+      setError(errorMessage(data, 'Could not start authenticator setup.'));
+      return false;
+    }
+    setError(null);
+    setEnrollment({ secret: data.secret, otpauth_uri: data.otpauth_uri });
+    return true;
+  };
+
   const verifyMfa = async (code: string): Promise<boolean> => {
+    if (!challenge) return false;
+    const enrolling = challenge.kind === 'enroll';
+    const { res, data } = await post(
+      enrolling ? '/api/admin/mfa/enroll/confirm' : '/api/admin/mfa/verify',
+      enrolling ? { enroll_token: challenge.token, code } : { mfa_token: challenge.token, code },
+    );
+    if (!res.ok) {
+      setError(errorMessage(data, 'Invalid or expired authentication code.'));
+      return false;
+    }
     try {
-      const { data: factors } = await supabase.auth.mfa.listFactors();
-      const totpFactor = factors?.totp?.[0];
-      if (!totpFactor) {
-        setMfaRequired(false);
-        return true;
-      }
-
-      const { data: challenge, error: challengeErr } = await supabase.auth.mfa.challenge({
-        factorId: totpFactor.id,
-      });
-      if (challengeErr) throw challengeErr;
-
-      const { error: verifyErr } = await supabase.auth.mfa.verify({
-        factorId: totpFactor.id,
-        challengeId: challenge.id,
-        code,
-      });
-
-      if (verifyErr) throw verifyErr;
-
-      setMfaRequired(false);
-      const { data: { session } } = await supabase.auth.getSession();
-      if (session) {
-        await fetchAdminRole(session.access_token, session.user);
-      }
+      await finishLogin(data);
       return true;
     } catch (err: any) {
-      setError(err.message || 'Invalid 6-digit TOTP code');
+      setError(err.message);
       return false;
     }
   };
 
   const logout = async () => {
-    localStorage.removeItem('agro_admin_token');
     try {
-      await supabase.auth.signOut();
+      await post('/api/admin/logout', {});
     } catch {
-      // ignore
+      // server-side cookie clearing is best effort; local state is cleared regardless
     }
-    setUser(null);
-    setProfile(null);
-    setToken(null);
+    clearLocal();
     setError(null);
-    setMfaRequired(false);
   };
 
   const logoutAllDevices = async () => {
-    const activeToken = token || localStorage.getItem('agro_admin_token');
-    if (activeToken) {
-      try {
-        await fetch(resolveAdminApiUrl('/api/admin/sessions/revoke-all'), {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${activeToken}` },
-        });
-      } catch {
-        // continue local cleanup
-      }
-    }
-    localStorage.removeItem('agro_admin_token');
     try {
-      await supabase.auth.signOut({ scope: 'global' });
+      await post('/api/admin/sessions/revoke-all', {});
     } catch {
-      // ignore
+      // continue local cleanup
     }
-    setUser(null);
-    setProfile(null);
-    setToken(null);
+    clearLocal();
     setError(null);
-    setMfaRequired(false);
   };
 
-  // Configurable idle session timeout (default 15 minutes)
+  // Idle timeout mirrors the server (default 15 min here; the server enforces its own 20-min sliding limit)
   useEffect(() => {
     if (!user || !profile) return;
     const idleMs = Number((import.meta as any).env?.VITE_ADMIN_IDLE_TIMEOUT_MS || 900000);
@@ -360,6 +264,9 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         isSuperAdmin,
         isAdminOrAbove,
         mfaRequired,
+        mfaMode: challenge ? challenge.kind : null,
+        enrollment,
+        startEnrollment,
         hasPermission,
         login,
         logout,

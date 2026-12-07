@@ -5,7 +5,7 @@ Executive decisions and staff access approvals strictly gated to Head Super Admi
 from fastapi import APIRouter, Depends, HTTPException, status, Query, Request, Response, UploadFile, File, Form
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import func, or_
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from typing import Optional, List, Dict, Any, Literal
 import datetime
 import uuid
@@ -31,6 +31,7 @@ from ..database.models import (
 )
 from ..auth.deps import get_current_user, verify_supabase_token, GUEST_SESSION_SECRET
 from ..auth.passwords import hash_password, verify_password
+from ..auth import admin_security as _sec
 from ..services.excel_exporter import fetch_farmer_export_data, generate_farmers_excel_bytes, generate_farmers_csv_bytes, EXPORT_DIR
 
 SUPER_ADMIN_EMAIL = "vvivekshastrym@gmail.com"
@@ -242,9 +243,7 @@ def has_permission(admin: AdminUser, module: str, action: str) -> bool:
 def _log_unauthorized_attempt(db: Session, user: Optional[User], role_str: str, reason: str, request: Optional[Request] = None):
     """Records failed or unauthorized administrative access attempts in AdminAuditLog."""
     try:
-        from ..auth.privacy import redact_ip
-        ip = redact_ip(request.client.host if request and request.client else None)
-        ua = request.headers.get("user-agent") if request else None
+        ip, ua, geo = _sec.audit_request_context(request)
         path = request.url.path if request else "unknown"
         entry = AdminAuditLog(
             id=str(uuid.uuid4()),
@@ -253,7 +252,7 @@ def _log_unauthorized_attempt(db: Session, user: Optional[User], role_str: str, 
             action="UNAUTHORIZED_ADMIN_ATTEMPT",
             target_entity="admin_security_gate",
             target_id=path,
-            details={"reason": reason, "path": path, "email": user.email if user else None},
+            details={"reason": reason, "path": path, "email": user.email if user else None, "geo": geo},
             ip_address=ip,
             user_agent=ua,
         )
@@ -279,12 +278,11 @@ def _is_prod_env() -> bool:
 
 
 def _is_mfa_enforced(admin: AdminUser) -> bool:
-    """Enforces server-side aal2 MFA when ADMIN_MFA_REQUIRED=true is enabled on the server.
-    Keep ADMIN_MFA_REQUIRED unset until founder/admin TOTP factors are enrolled in Supabase Auth
-    so administrators are not locked out during initial rollout."""
+    """Server-side TOTP MFA: MANDATORY in production (first login walks the admin through enrolment).
+    Dev/test default is off; override either way with ADMIN_MFA_REQUIRED=true|false."""
     if not getattr(admin, "mfa_enforced", True):
         return False
-    return os.getenv("ADMIN_MFA_REQUIRED", "").strip().lower() in ("1", "true", "yes")
+    return _sec.mfa_required_for_admins()
 
 
 def _claims_have_mfa(claims: Optional[dict]) -> bool:
@@ -349,10 +347,8 @@ def require_admin(*allowed_roles: AdminUserRole, module: Optional[str] = None, a
                     db.refresh(admin)
                 else:
                     _log_unauthorized_attempt(db, user, user.role.value if user.role else "farmer", "No active AdminUser record in production", request)
-                    raise HTTPException(
-                        status_code=status.HTTP_403_FORBIDDEN,
-                        detail={"error": {"code": "ADMIN_FORBIDDEN", "message": "Administrative privileges required."}}
-                    )
+                    # Generic 404 (not 403): non-admins must not be able to confirm that admin routes exist.
+                    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
             else:
                 # Non-production local dev/test bootstrap (only when no active super_admin exists or designated dev founder)
                 if user.email and (user.email.lower() == SUPER_ADMIN_EMAIL or user.email.lower() in COMPANY_ADMIN_EMAILS):
@@ -398,10 +394,7 @@ def require_admin(*allowed_roles: AdminUserRole, module: Optional[str] = None, a
                     db.refresh(admin)
                 else:
                     _log_unauthorized_attempt(db, user, user.role.value if user.role else "farmer", "No active AdminUser record", request)
-                    raise HTTPException(
-                        status_code=status.HTTP_403_FORBIDDEN,
-                        detail={"error": {"code": "ADMIN_FORBIDDEN", "message": "Administrative privileges required. Access must be approved by a Super Admin."}}
-                    )
+                    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
 
         # 0. Permission expiry check (revokes access automatically once expired)
         exp_at = getattr(admin, "permission_expires_at", None)
@@ -418,6 +411,12 @@ def require_admin(*allowed_roles: AdminUserRole, module: Optional[str] = None, a
         claims = _extract_bearer_claims(request)
         token_sv = claims.get("sv")
         current_sv = getattr(admin, "session_version", 1) or 1
+        # Only locally issued admin tokens carry a session version ("token_version"). A token without
+        # one (e.g. a Supabase/Google/guest session) can never be revoked, so it must not reach admin
+        # APIs at all. Enforced in production-like environments; the middleware gate enforces it everywhere.
+        if token_sv is None and is_prod:
+            _log_unauthorized_attempt(db, user, admin.role.value, "Admin API called without a revocable session token", request)
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
         if token_sv is not None and int(token_sv) != int(current_sv):
             _log_unauthorized_attempt(db, user, admin.role.value, "Revoked admin session token", request)
             raise HTTPException(
@@ -484,10 +483,14 @@ def create_admin_jwt(
     role: str,
     session_version: int = 1,
     mfa_verified: bool = False,
+    abs_expires_at: Optional[int] = None,
 ) -> str:
-    """Creates a short-lived local admin session token with session_version & MFA assurance claims."""
+    """Creates a short-lived local admin session token with session_version & MFA assurance claims.
+
+    `exp` is the IDLE window (default 20 min, refreshed by the middleware while the admin is active);
+    `abs` is the hard cap (default 8 h) that sliding renewal can never extend."""
     now = int(time.time())
-    max_ttl = int(os.getenv("ADMIN_SESSION_MAX_SECONDS", "28800"))  # default 8 hours
+    absolute = int(abs_expires_at) if abs_expires_at else now + _sec.session_absolute_seconds()
     payload = {
         "sub": user_id,
         "email": email,
@@ -498,7 +501,8 @@ def create_admin_jwt(
         "aal": "aal2" if mfa_verified else "aal1",
         "mfa_verified": bool(mfa_verified),
         "iat": now,
-        "exp": now + max_ttl,
+        "abs": absolute,
+        "exp": min(now + _sec.session_idle_seconds(), absolute),
         "user_metadata": {
             "full_name": full_name or (email.split("@")[0] if email else "Admin"),
             "name": full_name or (email.split("@")[0] if email else "Admin"),
@@ -530,12 +534,12 @@ def _sanitize_audit_payload(payload: Any) -> Any:
 
 def log_admin_action(db: Session, actor: AdminUser, action: str, target_entity: str, target_id: str, details: dict = None, request: Request = None):
     """Writes an immutable server-side audit log entry with automatic secret redaction."""
-    from ..auth.privacy import redact_ip
-    ip = redact_ip(request.client.host if request and request.client else None)
-    ua = request.headers.get("user-agent") if request else None
+    ip, ua, geo = _sec.audit_request_context(request)
     safe_details = _sanitize_audit_payload(details or {})
     if isinstance(safe_details, dict):
         safe_details["hierarchy_level"] = get_hierarchy_level(actor)
+        if geo:
+            safe_details["geo"] = geo
     log_entry = AdminAuditLog(
         id=str(uuid.uuid4()),
         actor_id=actor.user_id,
@@ -552,18 +556,24 @@ def log_admin_action(db: Session, actor: AdminUser, action: str, target_entity: 
 
 
 # ── SCHEMAS ───────────────────────────────────────────────────────
-class AdminLoginRequest(BaseModel):
-    email: str
-    password: str
+class _StrictBody(BaseModel):
+    """Admin request bodies reject unknown fields, so a client can never smuggle extra attributes
+    (e.g. {"role": "super_admin"}) into a handler: mass-assignment protection."""
+    model_config = ConfigDict(extra="forbid")
 
-class AccessRequestCreate(BaseModel):
-    email: str
-    full_name: str
-    password: str = Field(..., min_length=6)
-    requested_role: str = Field("support_agent")
-    notes: Optional[str] = None
 
-class AccessRequestApproveBody(BaseModel):
+class AdminLoginRequest(_StrictBody):
+    email: str = Field(..., min_length=3, max_length=254)
+    password: str = Field(..., min_length=1, max_length=256)
+
+class AccessRequestCreate(_StrictBody):
+    email: str = Field(..., min_length=3, max_length=254)
+    full_name: str = Field(..., min_length=1, max_length=100)
+    password: str = Field(..., min_length=6, max_length=256)
+    requested_role: str = Field("support_agent", max_length=50)
+    notes: Optional[str] = Field(None, max_length=1000)
+
+class AccessRequestApproveBody(_StrictBody):
     role: AdminUserRole = Field(AdminUserRole.support_agent)
 
 class PlanCreateRequest(BaseModel):
@@ -582,7 +592,7 @@ class VersionCreateRequest(BaseModel):
 class PlanStatusUpdate(BaseModel):
     status: str = Field(..., pattern=r"^(draft|published|paused|archived)$")
 
-class RoleAssignRequest(BaseModel):
+class RoleAssignRequest(_StrictBody):
     user_id: str
     role: Optional[AdminUserRole] = None
     hierarchy_level: Optional[str] = None # SUPER_ADMIN_HEAD, ADMIN, STAFF
@@ -635,7 +645,8 @@ def _check_admin_login_rate_limit(key: str, db: Session, request: Request):
         wait_mins = max(1, int((window - (now - attempts[0])) // 60))
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail={"error": {"code": "LOGIN_RATE_LIMITED", "message": f"Too many failed login attempts. Please wait {wait_mins} minute(s) before trying again."}}
+            detail={"error": {"code": "LOGIN_RATE_LIMITED", "message": f"Too many failed login attempts. Please wait {wait_mins} minute(s) before trying again."}},
+            headers={"Retry-After": str(max(1, int(window - (now - attempts[0]))))},
         )
 
 
@@ -644,6 +655,76 @@ def _record_admin_login_failure(key: str):
     attempts = [t for t in _ADMIN_LOGIN_FAILURES.get(key, []) if now - t < 900]
     attempts.append(now)
     _ADMIN_LOGIN_FAILURES[key] = attempts
+
+
+def _enforce_login_lockout(db: Session, email: str, ip: str, request: Request, scope_prefix: str = "login") -> None:
+    """Database-backed lockout (holds across serverless instances): 5 failures / 15 min per account
+    and 20 / 15 min per source IP, then HTTP 429 with Retry-After."""
+    left = max(
+        _sec.lockout_remaining(db, f"{scope_prefix}_email", email, _sec.LOGIN_MAX_PER_ACCOUNT, _sec.LOGIN_WINDOW),
+        _sec.lockout_remaining(db, f"{scope_prefix}_ip", ip, _sec.LOGIN_MAX_PER_IP, _sec.LOGIN_WINDOW),
+    )
+    if left:
+        _log_unauthorized_attempt(db, None, "login_lockout", "Admin authentication locked out", request)
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail={"error": {"code": "LOGIN_RATE_LIMITED",
+                              "message": f"Too many failed attempts. Please wait {max(1, (left + 59) // 60)} minute(s) before trying again."}},
+            headers={"Retry-After": str(left)},
+        )
+
+
+def _note_login_failure(db: Session, email: str, ip: str, rate_key: str, scope_prefix: str = "login") -> None:
+    _record_admin_login_failure(rate_key)
+    _sec.record_failure(db, f"{scope_prefix}_email", email, _sec.LOGIN_WINDOW)
+    _sec.record_failure(db, f"{scope_prefix}_ip", ip, _sec.LOGIN_WINDOW)
+
+
+def _issue_admin_session(request: Request, response: Response, user: User, admin_rec: AdminUser, mfa_verified: bool) -> Dict[str, Any]:
+    """Mints the session, sets the HttpOnly/Secure/SameSite=Strict cookie + CSRF cookie, and builds the
+    login payload. The bearer token is only returned outside production (tests / scripted clients)
+    or when ADMIN_LOGIN_RETURNS_TOKEN=true, so browsers never hold a script-readable credential."""
+    token = create_admin_jwt(
+        user.id, user.email, user.full_name, admin_rec.role.value,
+        session_version=getattr(admin_rec, "session_version", 1) or 1,
+        mfa_verified=mfa_verified,
+    )
+    _sec.set_session_cookies(response, request, token)
+    payload: Dict[str, Any] = {
+        "status": "ok",
+        "token_type": "bearer",
+        "role": admin_rec.role.value,
+        "mfa_required": False,
+        "user": {
+            "id": user.id,
+            "email": user.email,
+            "full_name": user.full_name,
+            "role": admin_rec.role.value,
+        },
+    }
+    if not _is_prod_env() or os.getenv("ADMIN_LOGIN_RETURNS_TOKEN", "").strip().lower() in ("1", "true", "yes"):
+        payload["access_token"] = token
+    return payload
+
+
+def _complete_login(request: Request, response: Response, db: Session, user: User, admin_rec: AdminUser) -> Dict[str, Any]:
+    """Password verified → decide between a full session, a TOTP challenge, or first-time TOTP enrolment."""
+    if not _is_mfa_enforced(admin_rec):
+        return _issue_admin_session(request, response, user, admin_rec, mfa_verified=True)
+
+    factor = _sec.get_factor(db, user.id)
+    if factor is not None and factor.enrolled_at is not None:
+        return {
+            "status": "mfa_required",
+            "mfa_token": _sec.create_challenge_token(user.id, "mfa"),
+            "expires_in": 300,
+        }
+    return {
+        "status": "mfa_enrollment_required",
+        "enroll_token": _sec.create_challenge_token(user.id, "mfa_enroll", ttl=600),
+        "enrollment_key_required": bool(os.getenv("ADMIN_MFA_ENROLLMENT_KEY", "").strip()),
+        "expires_in": 600,
+    }
 
 
 # ── AUTHENTICATION & ACCESS APPROVAL ROUTES ───────────────────────
@@ -1092,12 +1173,16 @@ async def recover_stuck_diagnosis_jobs_admin(
 
 
 @router.post("/login")
-async def admin_login(req: AdminLoginRequest, request: Request, db: Session = Depends(get_db)):
-    """Direct secure admin login with rate limiting, password verification and Super Admin access gate."""
+async def admin_login(req: AdminLoginRequest, request: Request, response: Response, db: Session = Depends(get_db)):
+    """Direct secure admin login: shared lockout, password check, then mandatory TOTP in production.
+
+    Returns {status: "ok"} (session cookie set), {status: "mfa_required"} or {status: "mfa_enrollment_required"}.
+    """
     email_clean = req.email.strip().lower()
-    client_ip = request.client.host if request and request.client else "unknown"
+    client_ip = _sec.get_client_ip(request) or "unknown"
     rate_key = f"{email_clean}:{client_ip}"
     _check_admin_login_rate_limit(rate_key, db, request)
+    _enforce_login_lockout(db, email_clean, client_ip, request)
 
     if email_clean in COMPANY_ADMIN_EMAILS:
         is_prod = _is_prod_env()
@@ -1136,10 +1221,11 @@ async def admin_login(req: AdminLoginRequest, request: Request, db: Session = De
             or (bool(user.password_hash) and verify_password(user_input_pwd, user.password_hash))
         )
         if not pwd_valid:
-            _record_admin_login_failure(rate_key)
+            _note_login_failure(db, email_clean, client_ip, rate_key)
+            # Generic message: never confirm that an address belongs to a company administrator.
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail={"error": {"code": "INVALID_CREDENTIALS", "message": f"Invalid password for {account_name}."}}
+                detail={"error": {"code": "INVALID_CREDENTIALS", "message": "Invalid email or password."}}
             )
 
         if configured_super_pwd and (
@@ -1173,29 +1259,14 @@ async def admin_login(req: AdminLoginRequest, request: Request, db: Session = De
         db.refresh(admin_rec)
 
         _ADMIN_LOGIN_FAILURES.pop(rate_key, None)
-        token = create_admin_jwt(
-            user.id, user.email, user.full_name, target_role.value,
-            session_version=getattr(admin_rec, "session_version", 1) or 1,
-            mfa_verified=not _is_mfa_enforced(admin_rec),
-        )
-        return {
-            "access_token": token,
-            "token_type": "bearer",
-            "role": target_role.value,
-            "mfa_required": _is_mfa_enforced(admin_rec),
-            "user": {
-                "id": user.id,
-                "email": user.email,
-                "full_name": user.full_name or account_name,
-                "role": target_role.value
-            }
-        }
+        _sec.clear_failures(db, "login_email", email_clean)
+        return _complete_login(request, response, db, user, admin_rec)
 
     # Other company staff accounts
     user = db.query(User).filter(User.email == email_clean).first()
     user_input_pwd = req.password.strip()
     if not user or not user.password_hash:
-        _record_admin_login_failure(rate_key)
+        _note_login_failure(db, email_clean, client_ip, rate_key)
         pending = db.query(AdminAccessRequest).filter(AdminAccessRequest.email == email_clean, AdminAccessRequest.status == "pending").first()
         if pending:
             raise HTTPException(
@@ -1208,7 +1279,7 @@ async def admin_login(req: AdminLoginRequest, request: Request, db: Session = De
         )
 
     if not verify_password(user_input_pwd, user.password_hash):
-        _record_admin_login_failure(rate_key)
+        _note_login_failure(db, email_clean, client_ip, rate_key)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={"error": {"code": "INVALID_CREDENTIALS", "message": "Invalid email or password."}}
@@ -1216,29 +1287,159 @@ async def admin_login(req: AdminLoginRequest, request: Request, db: Session = De
 
     admin_rec = db.query(AdminUser).filter(AdminUser.user_id == user.id, AdminUser.is_active == True).first()
     if not admin_rec:
-        _record_admin_login_failure(rate_key)
+        _note_login_failure(db, email_clean, client_ip, rate_key)
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail={"error": {"code": "APPROVAL_REQUIRED", "message": "Access Denied: Your account has not been approved by a Super Admin."}}
         )
 
     _ADMIN_LOGIN_FAILURES.pop(rate_key, None)
-    token = create_admin_jwt(
-        user.id, user.email, user.full_name, admin_rec.role.value,
-        session_version=getattr(admin_rec, "session_version", 1) or 1,
-        mfa_verified=not _is_mfa_enforced(admin_rec),
+    _sec.clear_failures(db, "login_email", email_clean)
+    return _complete_login(request, response, db, user, admin_rec)
+
+
+# ── MFA (TOTP) ENROLMENT / VERIFICATION ───────────────────────────
+class MfaVerifyRequest(_StrictBody):
+    mfa_token: str = Field(..., min_length=20, max_length=2000)
+    code: str = Field(..., min_length=6, max_length=10)
+
+
+class MfaEnrollStartRequest(_StrictBody):
+    enroll_token: str = Field(..., min_length=20, max_length=2000)
+    enrollment_key: Optional[str] = Field(None, max_length=200)
+
+
+class MfaEnrollConfirmRequest(_StrictBody):
+    enroll_token: str = Field(..., min_length=20, max_length=2000)
+    code: str = Field(..., min_length=6, max_length=10)
+
+
+class MfaResetRequest(_StrictBody):
+    user_id: str = Field(..., min_length=8, max_length=64)
+
+
+def _admin_for_challenge(db: Session, user_id: Optional[str]):
+    if not user_id:
+        return None, None
+    user = db.query(User).filter(User.id == user_id).first()
+    admin_rec = db.query(AdminUser).filter(AdminUser.user_id == user_id, AdminUser.is_active == True).first() if user else None  # noqa: E712
+    return user, admin_rec
+
+
+def _mfa_denied() -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail={"error": {"code": "MFA_INVALID", "message": "Verification failed. Sign in again."}},
     )
-    return {
-        "access_token": token,
-        "token_type": "bearer",
-        "role": admin_rec.role.value,
-        "user": {
-            "id": user.id,
-            "email": user.email,
-            "full_name": user.full_name,
-            "role": admin_rec.role.value
-        }
-    }
+
+
+@router.post("/mfa/verify")
+async def admin_mfa_verify(req: MfaVerifyRequest, request: Request, response: Response, db: Session = Depends(get_db)):
+    """Second step of login: exchange (mfa_token + 6-digit TOTP) for the session cookie."""
+    ip = _sec.get_client_ip(request) or "unknown"
+    user_id = _sec.read_challenge_token(req.mfa_token, "mfa")
+    _enforce_login_lockout(db, user_id or "invalid", ip, request, scope_prefix="mfa")
+    user, admin_rec = _admin_for_challenge(db, user_id)
+    factor = _sec.get_factor(db, user_id) if admin_rec else None
+    secret = _sec.decrypt_secret(factor.secret_enc) if factor and factor.enrolled_at else None
+    step = _sec.verify_totp(secret, req.code, factor.last_used_step) if secret else None
+    if step is None:
+        _note_login_failure(db, user_id or "invalid", ip, f"mfa:{user_id}:{ip}", scope_prefix="mfa")
+        if user:
+            _log_unauthorized_attempt(db, user, admin_rec.role.value, "Invalid TOTP code", request)
+        raise _mfa_denied()
+    factor.last_used_step = step  # a code can be used once
+    db.commit()
+    _sec.clear_failures(db, "mfa_email", user_id)
+    result = _issue_admin_session(request, response, user, admin_rec, mfa_verified=True)
+    log_admin_action(db, admin_rec, "ADMIN_LOGIN_MFA_OK", "admin_users", admin_rec.id, {}, request)
+    return result
+
+
+@router.post("/mfa/enroll/start")
+async def admin_mfa_enroll_start(req: MfaEnrollStartRequest, request: Request, db: Session = Depends(get_db)):
+    """Begin TOTP enrolment (only reachable right after a correct password). Returns the secret once."""
+    ip = _sec.get_client_ip(request) or "unknown"
+    user_id = _sec.read_challenge_token(req.enroll_token, "mfa_enroll")
+    _enforce_login_lockout(db, user_id or "invalid", ip, request, scope_prefix="mfa")
+    user, admin_rec = _admin_for_challenge(db, user_id)
+    if not admin_rec:
+        _note_login_failure(db, user_id or "invalid", ip, f"mfa:{user_id}:{ip}", scope_prefix="mfa")
+        raise _mfa_denied()
+
+    required_key = os.getenv("ADMIN_MFA_ENROLLMENT_KEY", "").strip()
+    if required_key and not hmac.compare_digest((req.enrollment_key or "").strip(), required_key):
+        # Stops someone who merely knows the password from enrolling their own authenticator first.
+        _note_login_failure(db, user_id, ip, f"mfa:{user_id}:{ip}", scope_prefix="mfa")
+        _log_unauthorized_attempt(db, user, admin_rec.role.value, "Wrong MFA enrolment key", request)
+        raise _mfa_denied()
+
+    existing = _sec.get_factor(db, user_id)
+    if existing is not None and existing.enrolled_at is not None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                            detail={"error": {"code": "MFA_ALREADY_ENROLLED", "message": "Sign in again to use your authenticator."}})
+
+    from ..database.models import AdminMfaFactor
+    secret = _sec.generate_totp_secret()
+    if existing is None:
+        db.add(AdminMfaFactor(user_id=user_id, secret_enc=_sec.encrypt_secret(secret), last_used_step=0))
+    else:
+        existing.secret_enc = _sec.encrypt_secret(secret)
+    db.commit()
+    return {"secret": secret, "otpauth_uri": _sec.otpauth_uri(user.email, secret), "issuer": "Agro AI Admin", "digits": 6, "period": 30}
+
+
+@router.post("/mfa/enroll/confirm")
+async def admin_mfa_enroll_confirm(req: MfaEnrollConfirmRequest, request: Request, response: Response, db: Session = Depends(get_db)):
+    """Finish enrolment by proving the authenticator works; on success the session starts immediately."""
+    ip = _sec.get_client_ip(request) or "unknown"
+    user_id = _sec.read_challenge_token(req.enroll_token, "mfa_enroll")
+    _enforce_login_lockout(db, user_id or "invalid", ip, request, scope_prefix="mfa")
+    user, admin_rec = _admin_for_challenge(db, user_id)
+    factor = _sec.get_factor(db, user_id) if admin_rec else None
+    secret = _sec.decrypt_secret(factor.secret_enc) if factor and factor.enrolled_at is None else None
+    step = _sec.verify_totp(secret, req.code, 0) if secret else None
+    if step is None:
+        _note_login_failure(db, user_id or "invalid", ip, f"mfa:{user_id}:{ip}", scope_prefix="mfa")
+        raise _mfa_denied()
+    factor.enrolled_at = datetime.datetime.now(datetime.timezone.utc)
+    factor.last_used_step = step
+    db.commit()
+    _sec.clear_failures(db, "mfa_email", user_id)
+    result = _issue_admin_session(request, response, user, admin_rec, mfa_verified=True)
+    log_admin_action(db, admin_rec, "ADMIN_MFA_ENROLLED", "admin_mfa_factors", user_id, {}, request)
+    return result
+
+
+@router.post("/mfa/reset")
+async def admin_mfa_reset(
+    req: MfaResetRequest,
+    request: Request,
+    admin: AdminUser = Depends(require_admin(AdminUserRole.super_admin)),
+    db: Session = Depends(get_db),
+):
+    """Super Admin only: remove another administrator's authenticator (lost phone) and revoke their sessions.
+    The head Super Admin's own factor can only be reset directly in the database."""
+    target = db.query(AdminUser).filter(AdminUser.user_id == req.user_id).first()
+    if not target:
+        raise HTTPException(status_code=404, detail="Not Found")
+    target_user = db.query(User).filter(User.id == req.user_id).first()
+    if target_user and (target_user.email or "").lower() == SUPER_ADMIN_EMAIL and admin.user_id != target.user_id:
+        raise HTTPException(status_code=403, detail={"error": {"code": "HEAD_ADMIN_PROTECTED", "message": "The head Super Admin's authenticator cannot be reset by another account."}})
+    factor = _sec.get_factor(db, req.user_id)
+    if factor is not None:
+        db.delete(factor)
+    target.session_version = (target.session_version or 1) + 1
+    db.commit()
+    log_admin_action(db, admin, "ADMIN_MFA_RESET", "admin_mfa_factors", req.user_id, {}, request)
+    return {"status": "reset", "user_id": req.user_id}
+
+
+@router.post("/logout")
+async def admin_logout(request: Request, response: Response, db: Session = Depends(get_db)):
+    """Clears the session cookies. Idempotent and safe to call unauthenticated."""
+    _sec.clear_session_cookies(response)
+    return {"status": "signed_out"}
 
 
 @router.post("/request-access")
@@ -1917,14 +2118,14 @@ async def delete_plan_version(
 
 
 # ── USERS, ROLES, PERMISSIONS & AUDIT LOGS ─────────────────────────
-class FarmerVerifyBody(BaseModel):
+class FarmerVerifyBody(_StrictBody):
     is_verified: bool = True
-    notes: Optional[str] = None
+    notes: Optional[str] = Field(None, max_length=1000)
 
 
-class UserSuspendBody(BaseModel):
+class UserSuspendBody(_StrictBody):
     is_active: bool
-    reason: str = Field(..., min_length=3)
+    reason: str = Field(..., min_length=3, max_length=500)
 
 
 @router.get("/users")
@@ -2184,7 +2385,10 @@ async def get_audit_logs(
             "target_entity": l.target_entity,
             "target_id": l.target_id,
             "details": l.details,
-            "ip_redacted": bool(l.ip_address),
+            "ip_redacted": bool(l.ip_address) and str(l.ip_address).startswith("redacted:"),
+            "ip_address": l.ip_address,
+            "user_agent": l.user_agent,
+            "geo": (l.details or {}).get("geo") if isinstance(l.details, dict) else None,
             "created_at": l.created_at.isoformat() if l.created_at else None
         } for l in logs
     ]
@@ -3628,14 +3832,18 @@ class LockdownToggleRequest(BaseModel):
 @router.post("/sessions/revoke-all")
 async def revoke_my_admin_sessions(
     request: Request,
+    response: Response,
     admin: AdminUser = Depends(require_admin()),
     db: Session = Depends(get_db),
 ):
-    """Immediately invalidates all active local admin tokens for the signed-in administrator."""
+    """Immediately invalidates every active admin session for the signed-in administrator on all
+    devices: the per-admin token version is bumped and the gate/require_admin compare it on EVERY
+    request, so older tokens/cookies stop working at once. This browser's cookies are cleared too."""
     admin.session_version = (getattr(admin, "session_version", 1) or 1) + 1
     db.commit()
     db.refresh(admin)
     log_admin_action(db, admin, "ADMIN_SESSIONS_REVOKED", "admin_users", admin.id, {"session_version": admin.session_version}, request)
+    _sec.clear_session_cookies(response)
     return {"status": "revoked", "session_version": admin.session_version}
 
 

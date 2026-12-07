@@ -271,10 +271,10 @@ def test_non_admins_and_support_limits():
     h, _, _, _, out = submitted_company()
     pk = out["application"]["id"]
     farmer = H()
-    assert client.get(ADMIN_API, headers=farmer).status_code == 403
-    assert client.get(f"{ADMIN_API}/{pk}", headers=farmer).status_code == 403
-    assert client.post(f"{ADMIN_API}/{pk}/decision", headers=farmer, json={"decision": "approve"}).status_code == 403
-    assert client.get(ADMIN_API).status_code == 401
+    assert client.get(ADMIN_API, headers=farmer).status_code == 404
+    assert client.get(f"{ADMIN_API}/{pk}", headers=farmer).status_code == 404
+    assert client.post(f"{ADMIN_API}/{pk}/decision", headers=farmer, json={"decision": "approve"}).status_code == 404
+    assert client.get(ADMIN_API).status_code == 404
 
     support = make_admin(AdminUserRole.support_agent)
     assert client.get(ADMIN_API, headers=support).status_code == 200

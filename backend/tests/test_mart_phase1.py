@@ -366,7 +366,7 @@ def test_seller_cannot_publish_or_approve_own_product(admins):
     assert client.post(f"/api/mart/v1/seller/products/{pid}/submit", headers=h).status_code == 200
     assert not visible(pid)  # submitted ≠ published
     assert client.post(f"/api/admin/mart/v1/products/{pid}/decision", headers=h,
-                       json={"decision": "approve", "checklist": CHECKLIST}).status_code == 403
+                       json={"decision": "approve", "checklist": CHECKLIST}).status_code == 404
     assert client.patch(f"/api/mart/v1/seller/products/{pid}", headers=h, json={"status": "approved"}).status_code == 422
     assert client.patch(f"/api/mart/v1/seller/products/{pid}", headers=h, json={"mrp_verified": True}).status_code == 422
     assert client.patch(f"/api/mart/v1/seller/products/{pid}", headers=h, json={"claims_verified": True}).status_code == 422
@@ -601,9 +601,9 @@ def test_access_with_two_sellers_and_a_customer(admins):
     assert create_product(customer).status_code == 404
     for path in ("/api/admin/mart/v1/overview", "/api/admin/mart/v1/sellers", "/api/admin/mart/v1/products",
                  "/api/admin/mart/v1/audit", "/api/admin/mart/v1/settings"):
-        assert client.get(path, headers=customer).status_code == 403
-        assert client.get(path, headers=ha).status_code == 403
-        assert client.get(path).status_code == 401
+        assert client.get(path, headers=customer).status_code == 404
+        assert client.get(path, headers=ha).status_code == 404
+        assert client.get(path).status_code == 404
     assert client.post("/api/mart/v1/seller/register", json={}).status_code in (401, 422)
     assert client.post("/api/mart/v1/seller/register", json={"seller_type": "general"}).status_code == 401
     # sellers only see their own (masked) record; admins see masked PII too

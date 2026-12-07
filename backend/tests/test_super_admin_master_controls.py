@@ -136,4 +136,4 @@ def test_user_ban_reinstate_and_force_logout_controls():
     r_rev = client.post(f"/api/admin/users/{ops_uid}/revoke-sessions", json={"reason": "Lost device reported"}, headers=sa_hdr)
     assert r_rev.status_code == 200
     assert r_rev.json()["admin_session_version"] == 2
-    assert client.get("/api/admin/me", headers=ops_hdr).status_code == 401
+    assert client.get("/api/admin/me", headers=ops_hdr).status_code == 404

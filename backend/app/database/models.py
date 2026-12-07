@@ -1204,6 +1204,19 @@ class AdminUser(Base):
     user = relationship('User')
 
 
+class AdminMfaFactor(Base):
+    """TOTP second factor for an administrator. Stored in its own table (not on admin_users) so the
+    secret is isolated, RLS-locked and can be rolled out without altering an existing table.
+    `secret_enc` is Fernet-encrypted; `enrolled_at` is NULL while enrolment is still pending."""
+    __tablename__ = 'admin_mfa_factors'
+
+    user_id = Column(String, ForeignKey('users.id', ondelete='CASCADE'), primary_key=True)
+    secret_enc = Column(Text, nullable=False)
+    enrolled_at = Column(DateTime(timezone=True), nullable=True)
+    last_used_step = Column(Integer, default=0, nullable=False)  # replay protection (30s time-steps)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
 class AdminAccessRequest(Base):
     """Queue for staff members requesting access to the Agro AI admin panel."""
     __tablename__ = 'admin_access_requests'

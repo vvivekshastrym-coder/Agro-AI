@@ -89,6 +89,12 @@ else:
             apply_partners_and_mart_migration(engine)
     except Exception as _pm_err:
         logger.warning("Partners & Mart PostgreSQL migration notice: %s", _pm_err)
+    try:
+        if "admin_security_v1" not in _applied_migrations:
+            from .database.admin_security_migration import apply_admin_security_migration
+            apply_admin_security_migration(engine)
+    except Exception as _as_err:
+        logger.warning("Admin security PostgreSQL migration notice: %s", _as_err)
 
 # ─── Rate Limiter ─────────────────────────────────────────────
 limiter = Limiter(key_func=get_remote_address)
@@ -211,9 +217,23 @@ async def add_security_headers(request: Request, call_next):
     response.headers['Cross-Origin-Opener-Policy'] = 'same-origin-allow-popups'
     # setdefault: routes may set a STRICTER policy (e.g. sandboxed private documents)
     response.headers.setdefault('Content-Security-Policy', "default-src 'self'; script-src 'self' https://verify.msg91.com https://verify.phone91.com https://control.msg91.com https://js.hcaptcha.com https://*.hcaptcha.com https://www.google.com 'unsafe-inline' 'unsafe-eval' https://apis.google.com https://accounts.google.com https://www.gstatic.com https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://checkout.razorpay.com; style-src 'self' https://verify.msg91.com https://verify.phone91.com https://*.hcaptcha.com 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com https://accounts.google.com; font-src 'self' https://fonts.gstatic.com https://cdnjs.cloudflare.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://*.msg91.com https://*.phone91.com https://*.hcaptcha.com https://api.db-ip.com https://ipinfo.io https://*.supabase.co https://*.googleapis.com https://accounts.google.com https://www.gstatic.com https://agroai.live https://www.agroai.live https://api.open-meteo.com https://nominatim.openstreetmap.org; frame-src 'self' https://*.msg91.com https://*.phone91.com https://*.hcaptcha.com https://www.google.com https://accounts.google.com https://gen-lang-client-0224945015.firebaseapp.com https://api.razorpay.com https://checkout.razorpay.com; frame-ancestors 'none'; object-src 'none'; base-uri 'self';")
-    if norm_path.startswith('/api/admin') or norm_path == '/admin' or norm_path.startswith('/admin/'):
+    if norm_path.startswith('/api/admin') or norm_path == '/admin' or norm_path.startswith('/admin/') or norm_path.startswith('/admin-console'):
         response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, private, max-age=0'
         response.headers['Pragma'] = 'no-cache'
+        # Admin console: much stricter than the farmer site (no inline/eval scripts, no third-party
+        # scripts or frames, forms only to ourselves) and never framed, cached or referred.
+        response.headers['Content-Security-Policy'] = (
+            "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+            "font-src 'self' data:; img-src 'self' data: blob: https:; "
+            "connect-src 'self' https://*.supabase.co; manifest-src 'self'; "
+            "frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"
+        )
+        response.headers['Strict-Transport-Security'] = 'max-age=63072000; includeSubDomains; preload'
+        response.headers['Referrer-Policy'] = 'no-referrer'
+        response.headers['Cross-Origin-Opener-Policy'] = 'same-origin'
+        response.headers['Cross-Origin-Resource-Policy'] = 'same-origin'
+        response.headers['Permissions-Policy'] = 'camera=(), microphone=(), geolocation=(), payment=()'
+        response.headers['X-Robots-Tag'] = 'noindex, nofollow, noarchive'
     elif raw_path in ('/', '/index.html', '/sw.js', '/privacy', '/delete-account') or raw_path.endswith(('.html', '.js')):
         response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
     return response
@@ -283,6 +303,12 @@ async def log_requests(request: Request, call_next):
     return response
 
 from urllib.parse import parse_qsl, urlencode
+
+# Zero-trust admin gate. Registered BEFORE rewrite_vercel_serverless_path so that it runs AFTER the
+# path rewrite (Starlette runs the most recently added middleware first) and therefore always sees
+# the real destination path; a client cannot dodge the gate with the serverless rewrite headers.
+from .auth.admin_security import admin_gate as _admin_gate
+app.middleware('http')(_admin_gate)
 
 @app.middleware('http')
 async def rewrite_vercel_serverless_path(request: Request, call_next):

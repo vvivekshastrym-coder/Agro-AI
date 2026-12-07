@@ -69,8 +69,8 @@ def test_non_admin_blocked_from_admin_console():
     # If no admins exist yet, first caller bootstraps as super_admin, subsequent callers are rejected.
     # We verify that a second non-admin is strictly forbidden.
     res2 = client.get("/api/admin/plans", headers=auth("farmer_suresh"))
-    assert res2.status_code == 403
-    assert res2.json()["detail"]["error"]["code"] == "ADMIN_FORBIDDEN"
+    assert res2.status_code == 404  # non-admins get a generic 404
+    assert res2.json()["detail"] == "Not Found"
 
 
 def test_plan_lifecycle_and_publishing():
@@ -366,5 +366,5 @@ def test_non_super_admin_forbidden_from_deleting_plan():
     # Farmer Suresh has no super admin rights
     suresh_auth = auth("farmer_suresh")
     res = client.delete("/api/admin/plans/some-plan-id", headers=suresh_auth)
-    assert res.status_code == 403
+    assert res.status_code == 404
 

@@ -236,12 +236,7 @@ export const MandiManagement: React.FC = () => {
       if (evidenceFile && res.id) {
         const fd = new FormData();
         fd.append('file', evidenceFile);
-        const token = localStorage.getItem('agro_admin_token') || '';
-        await fetch(`/api/admin/mandi/evidence/${res.id}`, {
-          method: 'POST',
-          headers: token ? { Authorization: `Bearer ${token}` } : {},
-          body: fd,
-        });
+        await adminFetch(`/api/admin/mandi/evidence/${res.id}`, { method: 'POST', body: fd });
       }
       setStatusMsg({
         type: 'ok',

@@ -58,7 +58,7 @@ def test_inputs_catalog_returns_real_empty_state_without_seeding_products():
 
 def test_inputs_admin_console_requires_super_admin():
     response = client.get("/api/admin/inputs-catalog")
-    assert response.status_code in {401, 403}
+    assert response.status_code in {401, 403, 404}
 
 
 def test_only_recently_verified_products_and_prices_are_public():

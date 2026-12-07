@@ -3,7 +3,8 @@ import { useAdminAuth } from '../context/AdminAuthContext';
 import { Shield, Lock, ArrowRight, AlertCircle, CheckCircle2, UserCheck, KeyRound, Sparkles } from 'lucide-react';
 
 export const AdminLogin: React.FC = () => {
-  const { login, verifyMfa, mfaRequired, error: authError, loading } = useAdminAuth();
+  const { login, verifyMfa, mfaRequired, mfaMode, enrollment, startEnrollment, error: authError, loading } = useAdminAuth();
+  const [enrollKey, setEnrollKey] = useState('');
   
   const [tab, setTab] = useState<'signin' | 'request'>('signin');
   
@@ -28,6 +29,10 @@ export const AdminLogin: React.FC = () => {
     setLocalError(null);
 
     if (mfaRequired) {
+      if (mfaMode === 'enroll' && !enrollment) {
+        await startEnrollment(enrollKey.trim() || undefined);
+        return;
+      }
       if (!totpCode || totpCode.length !== 6) {
         setLocalError('Please enter a valid 6-digit TOTP code from your authenticator app.');
         return;
@@ -213,10 +218,36 @@ export const AdminLogin: React.FC = () => {
                     <div className="w-10 h-10 rounded-full bg-[#E8F5E9] text-[#2D6A4F] mx-auto flex items-center justify-center mb-2">
                       <Shield size={20} />
                     </div>
-                    <h3 className="font-semibold text-base text-[#1F2937]">Two-Factor Authentication</h3>
-                    <p className="text-xs text-[#6B7280] mt-1">Enter the 6-digit code from your authenticator app</p>
+                    <h3 className="font-semibold text-base text-[#1F2937]">
+                      {mfaMode === 'enroll' ? 'Set up Two-Factor Authentication' : 'Two-Factor Authentication'}
+                    </h3>
+                    <p className="text-xs text-[#6B7280] mt-1">
+                      {mfaMode === 'enroll' && !enrollment
+                        ? 'Admin accounts require an authenticator app (Google Authenticator, Authy, 1Password).'
+                        : 'Enter the 6-digit code from your authenticator app'}
+                    </p>
                   </div>
 
+                  {mfaMode === 'enroll' && !enrollment && (
+                    <input
+                      type="password"
+                      value={enrollKey}
+                      onChange={(e) => setEnrollKey(e.target.value)}
+                      placeholder="Enrolment key (if your organisation set one)"
+                      autoComplete="off"
+                      className="w-full px-4 py-2.5 rounded-xl border border-[#D1D5DB] text-sm focus:outline-none focus:ring-2 focus:ring-[#2D6A4F]"
+                    />
+                  )}
+
+                  {mfaMode === 'enroll' && enrollment && (
+                    <div className="rounded-xl bg-[#F9FAFB] border border-[#E5E7EB] p-3 text-xs space-y-2">
+                      <p className="text-[#374151]">Add this account to your authenticator app using the key below, then enter the code it shows.</p>
+                      <p className="font-mono text-sm break-all select-all text-[#1B4332]">{enrollment.secret}</p>
+                      <a href={enrollment.otpauth_uri} className="text-[#2D6A4F] underline">Open in authenticator app</a>
+                    </div>
+                  )}
+
+                  {(mfaMode !== 'enroll' || enrollment) && (
                   <div>
                     <input
                       type="text"
@@ -226,15 +257,18 @@ export const AdminLogin: React.FC = () => {
                       placeholder="000000"
                       className="w-full py-3 text-center tracking-widest text-2xl font-mono rounded-xl border border-[#D1D5DB] focus:outline-none focus:ring-2 focus:ring-[#2D6A4F]"
                       autoFocus
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
                     />
                   </div>
+                  )}
 
                   <button
                     type="submit"
-                    disabled={loading || totpCode.length !== 6}
+                    disabled={loading || ((mfaMode !== 'enroll' || !!enrollment) && totpCode.length !== 6)}
                     className="w-full py-3 px-4 rounded-xl bg-[#1B4332] hover:bg-[#2D6A4F] text-white font-medium text-sm flex items-center justify-center gap-2 transition disabled:opacity-50 cursor-pointer"
                   >
-                    {loading ? 'Verifying…' : 'Verify & Continue'}
+                    {loading ? 'Verifying…' : mfaMode === 'enroll' && !enrollment ? 'Generate setup key' : 'Verify & Continue'}
                     <CheckCircle2 size={16} />
                   </button>
                 </form>

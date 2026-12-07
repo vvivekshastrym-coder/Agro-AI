@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { adminFetch, getAdminToken } from '../lib/api';
+import { adminFetch } from '../lib/api';
 import { useAdminAuth } from '../context/AdminAuthContext';
 import {
   FileSpreadsheet,
@@ -182,10 +182,7 @@ export const FarmerDataExport: React.FC = () => {
   };
 
   const downloadErrorReport = async (jobId: string) => {
-    const token = await getAdminToken();
-    const res = await fetch(`/api/admin/excel-registry/jobs/${jobId}/errors-csv`, {
-      headers: { Authorization: token ? `Bearer ${token}` : '' }
-    });
+    const res = await adminFetch(`/api/admin/excel-registry/jobs/${jobId}/errors-csv`);
     if (!res.ok) return;
     const blob = await res.blob();
     const url = window.URL.createObjectURL(blob);
@@ -202,12 +199,7 @@ export const FarmerDataExport: React.FC = () => {
     setDownloading(type);
     try {
       const endpoint = type === 'excel' ? '/api/admin/export/farmers-excel' : '/api/admin/export/farmers-csv';
-      const token = await getAdminToken();
-      const res = await fetch(endpoint, {
-        headers: {
-          Authorization: token ? `Bearer ${token}` : '',
-        },
-      });
+      const res = await adminFetch(endpoint);
 
       if (!res.ok) throw new Error(`Download failed with status ${res.status}`);
 

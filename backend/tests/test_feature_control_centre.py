@@ -63,9 +63,9 @@ def test_only_super_admin_can_change_feature_status_and_protected_keys_blocked()
     f_hdr = {"Authorization": f"Bearer {_token(f_uid, f_email, 'farmer')}"}
 
     # Ops Admin and Farmer cannot toggle global features
-    for hdr in (ops_hdr, f_hdr):
+    for hdr, expected in ((ops_hdr, 403), (f_hdr, 404)):  # admin lacking role: 403; non-admin: 404
         r = client.post("/api/admin/features/mandi/status", json={"status": "DISABLED", "reason": "Unauthorized attempt"}, headers=hdr)
-        assert r.status_code == 403
+        assert r.status_code == expected
 
     # Protected security keys cannot be disabled even by Super Admin
     for sec_key in ("auth", "admin", "audit_logs"):

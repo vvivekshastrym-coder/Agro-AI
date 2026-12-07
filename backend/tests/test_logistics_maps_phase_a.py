@@ -106,7 +106,7 @@ def test_globally_disabled_feature_and_wrong_role_rejected(ctx):
     # Farmer cannot access Super Admin logistics-maps endpoint
     current["user"] = farmer
     r_sa = client.get("/api/admin/logistics-maps/overview")
-    assert r_sa.status_code in (401, 403)
+    assert r_sa.status_code in (401, 403, 404)
 
 
 def test_invalid_coords_and_farm_gate_pins(ctx):

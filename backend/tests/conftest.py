@@ -49,6 +49,8 @@ def _clear_shared_otp_limits():
     db = SessionLocal()
     try:
         db.query(ApiRateLimit).filter(ApiRateLimit.bucket_key.like("otp_send_ip:%")).delete(synchronize_session=False)
+        # admin login / MFA / probe lockout counters (shared DB-backed, see auth/admin_security.py)
+        db.query(ApiRateLimit).filter(ApiRateLimit.bucket_key.like("adm:%")).delete(synchronize_session=False)
         db.query(RateLimitViolation).filter(RateLimitViolation.endpoint == "/api/auth/phone-otp/send").delete(synchronize_session=False)
         db.query(AbuseBlock).filter(AbuseBlock.subject_type == "ip").delete(synchronize_session=False)
         db.commit()

@@ -185,7 +185,7 @@ export const UserDirectory: React.FC = () => {
     try {
       const res = await adminFetch(`/api/admin/users/${userId}/verify-farmer`, {
         method: 'POST',
-        body: JSON.stringify({ verified, notes: verified ? 'Verified via Admin Console' : 'Verification revoked' })
+        body: JSON.stringify({ is_verified: verified, notes: verified ? 'Verified via Admin Console' : 'Verification revoked' })
       });
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
@@ -207,7 +207,7 @@ export const UserDirectory: React.FC = () => {
     try {
       const res = await adminFetch(`/api/admin/users/${userId}/suspend`, {
         method: 'POST',
-        body: JSON.stringify({ suspended: currentActive, reason: currentActive ? 'Suspended via Admin Console' : 'Restored via Admin Console' })
+        body: JSON.stringify({ is_active: !currentActive, reason: currentActive ? 'Suspended via Admin Console' : 'Restored via Admin Console' })
       });
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));

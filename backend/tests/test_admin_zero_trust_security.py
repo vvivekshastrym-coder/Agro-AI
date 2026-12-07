@@ -73,7 +73,7 @@ def test_farmer_blocked_from_admin_and_no_cache_header():
     uid, email = _seed_user_and_admin(None, "farmer")
     tok = _make_token(uid, email, role="farmer", mfa=True)
     resp = client.get("/api/admin/me", headers={"Authorization": f"Bearer {tok}"})
-    assert resp.status_code == 403
+    assert resp.status_code == 404  # generic: a farmer cannot confirm admin routes exist
     assert "no-store" in resp.headers.get("cache-control", "").lower()
 
 
@@ -95,8 +95,8 @@ def test_production_never_auto_promotes_by_hardcoded_email(monkeypatch):
 
     tok = _make_token(uid, admin_router.SUPER_ADMIN_EMAIL, role="super_admin", mfa=True)
     resp = client.get("/api/admin/me", headers={"Authorization": f"Bearer {tok}"})
-    assert resp.status_code == 403
-    assert resp.json()["detail"]["error"]["code"] == "ADMIN_FORBIDDEN"
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "Not Found"
 
 
 def test_mfa_enforced_blocks_aal1_and_allows_aal2(monkeypatch):
@@ -126,8 +126,7 @@ def test_session_revocation_invalidates_old_admin_token():
 
     # Old token (sv=1) must now be rejected with 401 SESSION_REVOKED
     r_old = client.get("/api/admin/me", headers={"Authorization": f"Bearer {tok_v1}"})
-    assert r_old.status_code == 401
-    assert r_old.json()["detail"]["error"]["code"] == "SESSION_REVOKED"
+    assert r_old.status_code == 404  # revoked sessions look like any non-admin
 
     # New token (sv=2) works
     tok_v2 = _make_token(uid, email, role="super_admin", sv=2, mfa=True)
@@ -168,7 +167,7 @@ def test_emergency_lockdown_blocks_non_super_admin_and_preserves_audit_logs():
         assert r_on.json()["revoked_admin_sessions"] >= 1
 
         # Ops Admin's old token is revoked (401); even a refreshed sv token is blocked by lockdown (503)
-        assert client.get("/api/admin/me", headers={"Authorization": f"Bearer {ops_tok}"}).status_code == 401
+        assert client.get("/api/admin/me", headers={"Authorization": f"Bearer {ops_tok}"}).status_code == 404
         ops_tok_v2 = _make_token(ops_uid, ops_email, role="admin", sv=2, mfa=True)
         r_blocked = client.get("/api/admin/me", headers={"Authorization": f"Bearer {ops_tok_v2}"})
         assert r_blocked.status_code == 503
