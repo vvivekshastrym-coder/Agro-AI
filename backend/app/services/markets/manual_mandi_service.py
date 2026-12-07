@@ -135,6 +135,9 @@ def ensure_mandi_manual_schema(db: Session) -> None:
 
     if inspector.has_table("mandi_prices"):
         existing_cols = {c["name"] for c in inspector.get_columns("mandi_prices")}
+        is_pg = bind.dialect.name == "postgresql"
+        # Column types written for SQLite (DATETIME, BOOLEAN DEFAULT 0) are invalid on Postgres,
+        # which has no DATETIME type and rejects integer defaults for BOOLEAN columns.
         add_cols = [
             ("market_id", "VARCHAR"),
             ("commodity_id", "VARCHAR"),
@@ -171,7 +174,16 @@ def ensure_mandi_manual_schema(db: Session) -> None:
         ]
         for col_name, col_def in add_cols:
             if col_name not in existing_cols:
-                db.execute(text(f"ALTER TABLE mandi_prices ADD COLUMN {col_name} {col_def}"))
+                if is_pg:
+                    if col_name == "retrieved_at":
+                        # Matches the model's NOT NULL server_default=now(); backfills existing rows.
+                        col_def = "TIMESTAMPTZ NOT NULL DEFAULT NOW()"
+                    else:
+                        col_def = col_def.replace("DATETIME", "TIMESTAMPTZ")
+                        col_def = col_def.replace("DEFAULT 0", "DEFAULT FALSE")
+                    db.execute(text(f"ALTER TABLE mandi_prices ADD COLUMN IF NOT EXISTS {col_name} {col_def}"))
+                else:
+                    db.execute(text(f"ALTER TABLE mandi_prices ADD COLUMN {col_name} {col_def}"))
 
     # Seed canonical commodity names & aliases (NO prices!)
     for canonical, category, aliases in CANONICAL_COMMODITIES:
