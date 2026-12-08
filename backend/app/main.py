@@ -116,6 +116,12 @@ else:
             apply_logistics_core_migration(engine)
     except Exception as _lc_err:
         logger.warning("Logistics core PostgreSQL migration notice: %s", _lc_err)
+    try:
+        if "phase2_content_mandi_v1" not in _applied_migrations:
+            from .database.phase2_migration import apply_phase2_migration
+            apply_phase2_migration(engine)
+    except Exception as _p2_err:
+        logger.warning("Phase 2 PostgreSQL migration notice: %s", _p2_err)
 
 # ─── Rate Limiter ─────────────────────────────────────────────
 limiter = Limiter(key_func=get_remote_address)
@@ -406,6 +412,9 @@ app.include_router(admin_governance_router.router, prefix='/api/admin/governance
 from .routers import admin_logistics_v2 as admin_logistics_v2_router
 app.include_router(admin_logistics_v2_router.router, prefix='/api/admin/logistics/v2', tags=['Logistics Core Admin'])  # before admin.router
 app.include_router(admin_logistics_v2_router.internal_router, prefix='/api/internal/logistics', tags=['Logistics Core Jobs'])
+from .routers import admin_content as admin_content_router
+app.include_router(admin_content_router.router, prefix='/api/admin/content', tags=['Content & Schemes Admin'])  # before admin.router
+app.include_router(admin_content_router.public_router, prefix='/api/content', tags=['Content'])
 app.include_router(coming_soon_router.router, prefix='/api/coming-soon', tags=['Coming Soon'])
 app.include_router(admin.router,       prefix='/api/admin',       tags=['Admin Console'])
 app.include_router(plans.router,       prefix='/api/plans',       tags=['Subscription Plans'])

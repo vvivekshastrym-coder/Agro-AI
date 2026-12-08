@@ -158,7 +158,7 @@ export async function mandiPrice(crop: string, state: string, language: string) 
     records: Array<{
       id: string; commodity: string; variety?: string; market_name: string; district?: string;
       state: string; min_price: number; max_price: number; modal_price: number; unit: string;
-      price_date: string | null; metadata?: { source?: string; retrieved_at?: string | null; freshness?: string; data_type?: string };
+      price_date: string | null; metadata?: { source?: string; label?: string; stale?: boolean; retrieved_at?: string | null; freshness?: string; data_type?: string };
     }>;
   };
 }

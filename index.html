@@ -1211,6 +1211,7 @@
       </div>
 
       <div id="diagnoseResultArea"></div>
+      <div id="diagHistoryArea" style="margin-top:14px;"></div>
     </section>
 
     <!-- ============ AGRO GPT ============ -->
@@ -3798,18 +3799,43 @@ function renderSchemesList(schemes, filter) {
           </ul>
         </details>
 
+        <!-- Phase 2: source, last check and recheck reminder (same fields as the app) -->
+        <div style="font-size:11.5px;color:#4B5563;margin-bottom:8px;">
+          ${s.last_verified_at ? 'Checked by our team on ' + escHtml(new Date(s.last_verified_at).toLocaleDateString('en-IN', { dateStyle: 'medium' })) : 'Not yet checked by our team'}
+          · <a href="${escHtml(s.official_source_url || s.application_portal)}" target="_blank" rel="noopener noreferrer">Official page ↗</a>
+        </div>
+        ${s.needs_recheck && s.last_verified_at ? `<div style="font-size:11.5px;background:#FEF3C7;color:#92400E;border-radius:8px;padding:6px 10px;margin-bottom:8px;">${escHtml(s.recheck_note || 'Details may have changed.')} Please check the official page.</div>` : ''}
+
         <!-- Action Buttons -->
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <a href="${s.application_portal}" target="_blank" rel="noopener noreferrer" class="btn btn-primary" style="flex:1;text-align:center;text-decoration:none;padding:8px 12px;font-size:13px;font-weight:600;white-space:nowrap;">
             Apply on Official Portal ↗
           </a>
+          <button class="btn btn-outline" type="button" style="padding:8px 12px;font-size:13px;white-space:nowrap;" onclick="reportSchemeOutdated(${escHtml(JSON.stringify(s.slug))}, this)">
+            Looks out of date?
+          </button>
           <button class="btn btn-outline" type="button" style="padding:8px 12px;font-size:13px;white-space:nowrap;" onclick="askAgroGptAboutScheme('${s.title.replace(/'/g, "\\'")}')">
             💬 Ask Agro GPT
           </button>
         </div>
       </div>
     `;
-  }).join('');
+  }).join('') + (schemes && schemes.length && schemes[0].disclaimer
+    ? `<p class="muted" style="font-size:11.5px;margin:10px 2px 0;">${escHtml(schemes[0].disclaimer)}</p>` : '');
+}
+
+async function reportSchemeOutdated(slug, btn) {
+  const note = window.prompt('What looks out of date? (optional)');
+  if (note === null) return;
+  try {
+    const res = await fetch(`/api/schemes/${encodeURIComponent(slug)}/report-outdated`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ note }),
+    });
+    if (btn) btn.textContent = res.ok ? 'Thank you, our team will check' : (res.status === 429 ? 'Too many reports, try later' : 'Could not send');
+    if (btn && res.ok) btn.disabled = true;
+  } catch (e) {
+    if (btn) btn.textContent = 'Could not send';
+  }
 }
 
 function askAgroGptAboutScheme(title) {
@@ -6006,7 +6032,54 @@ function renderGptLangBar(){
 }
 
 
+/* Phase 2: "My past checks", the same list the app shows (delete removes it in both places). */
+function diagBearer() {
+  return (typeof session !== 'undefined' && session && session.token) || localStorage.getItem('agroToken') || '';
+}
+
+async function loadDiagnosisHistory() {
+  const box = document.getElementById('diagHistoryArea');
+  if (!box) return;
+  const bearer = diagBearer();
+  if (!bearer) { box.innerHTML = ''; return; }
+  try {
+    const res = await fetch('/api/diagnosis/history/summary', { headers: { 'Authorization': 'Bearer ' + bearer }, cache: 'no-store' });
+    if (!res.ok) { box.innerHTML = ''; return; }
+    const items = (await res.json()).items || [];
+    box.innerHTML = `<div class="card" style="padding:12px 16px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+        <div style="font-weight:700;font-size:14px;color:var(--forest-dark);">My past checks</div>
+        ${items.length ? '<button type="button" class="btn btn-outline" style="font-size:12px;padding:5px 10px;" onclick="exportDiagnosisHistory()">Download (CSV)</button>' : ''}
+      </div>
+      ${items.length ? items.map(h => `<div style="display:flex;justify-content:space-between;gap:8px;border-top:1px solid var(--line);padding:8px 0;font-size:12.5px;">
+          <div><strong>${escHtml(h.disease || '—')}</strong>${h.crop ? ' · ' + escHtml(h.crop) : ''}<div class="muted" style="font-size:11.5px;">${h.created_at ? escHtml(new Date(h.created_at).toLocaleString('en-IN')) : ''}${h.severity ? ' · ' + escHtml(h.severity) : ''}</div></div>
+          <button type="button" style="background:none;border:none;color:#B91C1C;font-size:12px;cursor:pointer;" onclick="deleteDiagnosisReport(${escHtml(JSON.stringify(h.id))})">Delete</button>
+        </div>`).join('') : '<div class="muted" style="font-size:12.5px;margin-top:6px;">No checks yet.</div>'}
+    </div>`;
+  } catch (e) {
+    box.innerHTML = '';
+  }
+}
+
+async function deleteDiagnosisReport(id) {
+  if (!window.confirm('Delete this check? It is removed from the app too.')) return;
+  const res = await fetch(`/api/diagnosis/history/${encodeURIComponent(id)}`, { method: 'DELETE', headers: { 'Authorization': 'Bearer ' + diagBearer() } }).catch(() => null);
+  if (!res || !res.ok) { alert('Could not delete. Check your connection.'); return; }
+  loadDiagnosisHistory();
+}
+
+async function exportDiagnosisHistory() {
+  const res = await fetch('/api/diagnosis/history/export.csv', { headers: { 'Authorization': 'Bearer ' + diagBearer() } }).catch(() => null);
+  if (!res || !res.ok) { alert('Could not download. Check your connection.'); return; }
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement('a');
+  a.href = url; a.download = 'agro-ai-diagnosis-history.csv';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
 async function refreshDiagnosisQuotaUI() {
+  if (typeof loadDiagnosisHistory === 'function') loadDiagnosisHistory();
   const textEl = document.getElementById('diagQuotaText');
   const badgeEl = document.getElementById('diagQuotaBadge');
   const analyzeBtn = document.getElementById('analyzeBtn');
@@ -8145,7 +8218,7 @@ async function fetchMandiPrice(marketName, commodity) {
       'Recently';
 
     area.innerHTML = `
-      <div class="card" style="margin-top:14px;border:1.5px solid #bbf7d0;background:#ffffff;">
+      <div class="card" style="margin-top:14px;border:1.5px solid #bbf7d0;background:#ffffff;${top.stale ? 'opacity:.6;filter:grayscale(1);' : ''}">
         <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:6px;gap:8px;flex-wrap:wrap;">
           <div>
             <div style="font-weight:700;font-size:17px;color:var(--forest);">
@@ -8184,8 +8257,13 @@ async function fetchMandiPrice(marketName, commodity) {
 
         <div style="font-size:11.5px;color:var(--ink-soft);display:flex;flex-direction:column;gap:3px;border-top:1px solid var(--line);padding-top:8px;">
           <div><strong>Market reported:</strong> ${escHtml(top.reporting_date)} · <strong>Last updated:</strong> ${escHtml(fetchedTimeFormatted)}</div>
-          <div><strong>Source:</strong> ${escHtml(top.source_name)} · <strong>Label:</strong> ${escHtml(top.source_label)} · <strong>Status:</strong> ${escHtml(top.verification_status)}</div>
+          <div><strong>Source:</strong> ${escHtml(top.display_label || top.source_name)} · <strong>Label:</strong> ${escHtml(top.source_label)} · <strong>Status:</strong> ${escHtml(top.verification_status)}</div>
         </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
+          <button type="button" class="btn btn-outline" style="font-size:12px;padding:6px 12px;" onclick="mandiShowMonthly(${escHtml(JSON.stringify(top.market))}, ${escHtml(JSON.stringify(top.commodity))})">${isKn ? 'ತಿಂಗಳ ಸಾರಾಂಶ' : (isHi ? 'मासिक सारांश' : 'Monthly summary')}</button>
+          <button type="button" class="btn btn-outline" style="font-size:12px;padding:6px 12px;" onclick="mandiReportWrong(${escHtml(JSON.stringify(top.id))}, this)">${isKn ? 'ಈ ಬೆಲೆ ತಪ್ಪಾಗಿದೆಯೇ?' : (isHi ? 'यह भाव गलत लगता है?' : 'Price looks wrong?')}</button>
+        </div>
+        <div id="mandiMonthlyArea" style="margin-top:8px;"></div>
       </div>`;
       return;
   } catch (e) {
@@ -8199,6 +8277,40 @@ async function fetchMandiPrice(marketName, commodity) {
           ${isKn ? 'ಮಾರುಕಟ್ಟೆ ಸರ್ವರ್ ಲಭ್ಯವಿಲ್ಲ. ದಯವಿಟ್ಟು ಸ್ವಲ್ಪ ಸಮಯದ ನಂತರ ಪ್ರಯತ್ನಿಸಿ.' : (isHi ? 'मंडी सर्वर अनुपलब्ध है। कृपया थोड़ी देर बाद प्रयास करें।' : 'Market server is currently unreachable. Please retry shortly.')}
         </div>
       </div>`;
+  }
+}
+
+/* Phase 2: monthly summary and "price looks wrong" report (same backend as the app). */
+async function mandiShowMonthly(market, commodity) {
+  const box = document.getElementById('mandiMonthlyArea');
+  if (!box) return;
+  box.innerHTML = '<div class="muted" style="font-size:12px;">Loading…</div>';
+  try {
+    const res = await fetch(`/api/markets/monthly?market=${encodeURIComponent(market)}&commodity=${encodeURIComponent(commodity)}&months=6`);
+    if (res.status === 429) { box.innerHTML = '<div class="muted" style="font-size:12px;">Too many requests. Try again in a minute.</div>'; return; }
+    const data = await res.json();
+    const months = (data.months || []).slice().reverse();
+    if (!months.length) { box.innerHTML = '<div class="muted" style="font-size:12px;">No published prices in the last 6 months.</div>'; return; }
+    box.innerHTML = `<table style="width:100%;font-size:12px;border-collapse:collapse;">
+      <tr style="text-align:left;"><th>Month</th><th>Avg modal</th><th>Low</th><th>High</th><th>Days</th><th>Change</th></tr>
+      ${months.map(m => `<tr><td>${escHtml(m.month)}</td><td>₹${Number(m.average_modal).toLocaleString('en-IN')}</td><td>₹${Number(m.lowest_min).toLocaleString('en-IN')}</td><td>₹${Number(m.highest_max).toLocaleString('en-IN')}</td><td>${m.days_reported}${m.limited_data ? ' <span class="muted">(limited data)</span>' : ''}</td><td>${m.change_from_previous_pct == null ? '—' : (m.change_from_previous_pct > 0 ? '+' : '') + m.change_from_previous_pct + '%'}</td></tr>`).join('')}
+    </table><div class="muted" style="font-size:11px;margin-top:4px;">${escHtml(data.note || '')}</div>`;
+  } catch (e) {
+    box.innerHTML = '<div class="muted" style="font-size:12px;">Could not load the monthly summary.</div>';
+  }
+}
+
+async function mandiReportWrong(priceId, btn) {
+  const note = window.prompt('What looks wrong? (optional)');
+  if (note === null) return;
+  try {
+    const res = await fetch(`/api/markets/prices/${encodeURIComponent(priceId)}/report`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ note }),
+    });
+    if (btn) btn.textContent = res.ok ? 'Thank you, our team will check' : (res.status === 429 ? 'Too many reports, try later' : 'Could not send');
+    if (btn && res.ok) btn.disabled = true;
+  } catch (e) {
+    if (btn) btn.textContent = 'Could not send';
   }
 }
 

@@ -38,6 +38,15 @@ from ..services.markets.manual_mandi_service import (
     get_effective_freshness_rule,
 )
 from ..services.markets.market_service import MandiMarketService
+from ..services.markets.mandi_publish import (
+    bulk_commit,
+    bulk_preview,
+    describe_hold,
+    get_publish_settings,
+    settings_view,
+    undo_entry,
+    update_publish_settings,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -347,6 +356,8 @@ async def get_verification_queue(
                 "entered_at": r.entered_at.isoformat() if r.entered_at else None,
                 "verification_status": r.verification_status,
                 "remarks": r.remarks,
+                "hold_reasons": describe_hold(r.hold_reason),
+                "bulk_batch_id": r.bulk_batch_id,
                 "evidences": evidences,
                 "latest_official_price": (
                     {
@@ -367,7 +378,7 @@ async def review_manual_price(
     price_id: str,
     body: ReviewPriceBody,
     db: Session = Depends(get_db),
-    admin_ctx=Depends(require_admin(AdminUserRole.super_admin, AdminUserRole.supervisor)),
+    admin_ctx=Depends(require_admin(AdminUserRole.super_admin, AdminUserRole.admin, AdminUserRole.supervisor)),
 ):
     actor_id, actor_role = _actor_info(admin_ctx)
     try:
@@ -647,3 +658,124 @@ async def upsert_freshness_rule(
     )
     db.commit()
     return {"id": rule.id, "scope": rule.scope, "fresh_hours": rule.fresh_hours, "delayed_hours": rule.delayed_hours, "stale_hours": rule.stale_hours}
+
+
+# ── Phase 2: direct publish, undo, bulk upload, thresholds ──────────────────
+
+_ENTRY_ROLES = (AdminUserRole.super_admin, AdminUserRole.admin, AdminUserRole.supervisor, AdminUserRole.staff)
+
+
+class UndoBody(BaseModel):
+    reason: str = Field(..., min_length=3, max_length=500)
+
+
+class PublishSettingsBody(BaseModel):
+    hold_change_pct: Optional[float] = None
+    average_window_days: Optional[int] = None
+    max_backdate_days: Optional[int] = None
+    bulk_outlier_share_pct: Optional[float] = None
+    undo_window_minutes: Optional[int] = None
+    stale_days: Optional[int] = None
+    anon_reads_per_minute: Optional[int] = None
+
+
+@router.get("/recent-entries")
+async def recent_staff_entries(
+    mine: bool = Query(False),
+    db: Session = Depends(get_db),
+    admin_ctx=Depends(require_admin(*_ENTRY_ROLES)),
+):
+    """Latest staff-entered prices with their publish state, for checking and undoing."""
+    ensure_mandi_manual_schema(db)
+    actor_id, _ = _actor_info(admin_ctx)
+    q = db.query(MandiPriceRecord).filter(MandiPriceRecord.is_manual == True, MandiPriceRecord.is_test == False)  # noqa: E712
+    if mine:
+        q = q.filter(MandiPriceRecord.entered_by == actor_id)
+    rows = q.order_by(desc(MandiPriceRecord.entered_at)).limit(100).all()
+    return {
+        "items": [
+            {
+                "id": r.id, "market": r.market, "commodity": r.commodity, "variety": r.variety,
+                "modal_price": r.modal_price, "min_price": r.min_price, "max_price": r.max_price,
+                "unit": r.unit_original or r.unit, "reporting_date": r.reporting_date or r.market_date,
+                "verification_status": r.verification_status, "published": bool(r.direct_publish) and r.verification_status == "verified",
+                "hold_reasons": describe_hold(r.hold_reason), "entered_by": r.entered_by, "mine": r.entered_by == actor_id,
+                "entered_at": r.entered_at.isoformat() if r.entered_at else None, "bulk_batch_id": r.bulk_batch_id,
+            }
+            for r in rows
+        ],
+        "undo_window_minutes": get_publish_settings(db).undo_window_minutes,
+    }
+
+
+@router.post("/prices/{price_id}/undo")
+async def undo_staff_price(
+    price_id: str,
+    body: UndoBody,
+    db: Session = Depends(get_db),
+    admin_ctx=Depends(require_admin(*_ENTRY_ROLES)),
+):
+    actor_id, actor_role = _actor_info(admin_ctx)
+    try:
+        return undo_entry(db, price_id=price_id, actor_id=actor_id, actor_role=actor_role, reason=body.reason)
+    except PermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+
+@router.post("/bulk/preview")
+async def bulk_upload_preview(
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    admin_ctx=Depends(require_admin(*_ENTRY_ROLES)),
+):
+    """Checks a CSV without saving anything: errors per line, which rows would be held, and an error file."""
+    content = await file.read()
+    try:
+        return bulk_preview(db, content)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+
+@router.post("/bulk/commit")
+async def bulk_upload_commit(
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    admin_ctx=Depends(require_admin(*_ENTRY_ROLES)),
+):
+    """Saves the valid rows (published or held by the same rules as single entry) and returns an error file
+    for the rest."""
+    actor_id, actor_role = _actor_info(admin_ctx)
+    content = await file.read()
+    try:
+        return bulk_commit(db, content, actor_id=actor_id, actor_role=actor_role)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+
+@router.get("/publish-settings")
+async def get_mandi_publish_settings(
+    db: Session = Depends(get_db),
+    admin_ctx=Depends(require_admin(*_ENTRY_ROLES)),
+):
+    ensure_mandi_manual_schema(db)
+    row = get_publish_settings(db)
+    db.commit()
+    return settings_view(row)
+
+
+@router.put("/publish-settings")
+async def put_mandi_publish_settings(
+    body: PublishSettingsBody,
+    db: Session = Depends(get_db),
+    admin_ctx=Depends(require_admin(AdminUserRole.super_admin)),
+):
+    ensure_mandi_manual_schema(db)
+    actor_id, actor_role = _actor_info(admin_ctx)
+    try:
+        return update_publish_settings(db, body.model_dump(exclude_none=True), actor_id=actor_id, actor_role=actor_role)
+    except PermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))

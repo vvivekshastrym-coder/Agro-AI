@@ -1,0 +1,33 @@
+import { useEffect, useState } from "react";
+import { getAboutPage, type ContentPage } from "../lib/phase2Api";
+import { useApp } from "../lib/AppContext";
+
+/** Phase 2: About Agro AI. The text comes from the admin panel; nothing shows until the team publishes it. */
+export default function About() {
+  const { language } = useApp();
+  const [page, setPage] = useState<ContentPage | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const locale = (language || "en").toLowerCase().split("-")[0];
+
+  useEffect(() => {
+    getAboutPage(locale).then(setPage).catch((e) => setError(e.message));
+  }, [locale]);
+
+  return (
+    <div className="p-4 flex flex-col gap-4 lg:p-8">
+      <div>
+        <div className="text-xs text-ink-soft">/about</div>
+        <h2 className="text-xl font-semibold text-forest">{page?.available && page.title ? page.title : "About Agro AI"}</h2>
+      </div>
+      <div className="bg-white rounded-3xl p-4 shadow-soft border border-line">
+        {error && <p className="text-sm text-red-700">{error}</p>}
+        {!page && !error && <p className="text-sm text-ink-soft">Loading…</p>}
+        {page && !page.available && <p className="text-sm text-ink-soft">This page is being prepared by the Agro AI team.</p>}
+        {page?.available && <>
+          <div className="text-sm whitespace-pre-line leading-relaxed">{page.body}</div>
+          {page.updated_at && <p className="mt-3 text-[11px] text-ink-soft">Updated {new Date(page.updated_at).toLocaleDateString()}</p>}
+        </>}
+      </div>
+    </div>
+  );
+}

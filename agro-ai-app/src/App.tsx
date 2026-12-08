@@ -20,6 +20,8 @@ const ComingSoon = lazy(() => import("./pages/ComingSoon"));
 const Transport = lazy(() => import("./pages/Transport"));
 const TransportBooking = lazy(() => import("./pages/TransportBooking"));
 const DriverMode = lazy(() => import("./pages/DriverMode"));
+const Schemes = lazy(() => import("./pages/Schemes"));
+const About = lazy(() => import("./pages/About"));
 const DroneServices = lazy(() => import("./pages/DroneServices"));
 const InputsCompare = lazy(() => import("./pages/InputsCompare"));
 const Mart = lazy(() => import("./pages/Mart"));
@@ -133,6 +135,8 @@ function MainLayout() {
               <Route path="/driver" element={<DriverMode />} />
               <Route path="/drone-services" element={<DroneServices />} />
               <Route path="/profile" element={<FarmerProfile />} />
+              <Route path="/schemes" element={<Schemes />} />
+              <Route path="/about" element={<About />} />
               <Route path="/login" element={<Navigate to="/" replace />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>

@@ -62,7 +62,7 @@ export default function Market() {
       <div className="lg:col-span-2">
         <div className="text-xs text-ink-soft">/market</div>
         <h2 className="text-xl font-semibold text-forest">Wholesale Mandi Prices</h2>
-        <p className="text-xs text-ink-soft">Official market reports only. Reporting date and retrieval time are shown separately.</p>
+        <p className="text-xs text-ink-soft">Government market reports, and prices entered by the Agro AI team (each price says which). Old prices are greyed.</p>
         {crops.length > 0 && (
           <p className="text-xs text-forest mt-0.5">
             Defaulted to your farm crop: <span className="font-bold">{crops[0].crop_name}</span> ({profile?.state || "Karnataka"})
@@ -118,11 +118,12 @@ export default function Market() {
           <div className="mt-4 lg:mt-0">
             {result.available ? <div className="space-y-3">
               <div className="text-xs text-ink-soft">Source: {result.source || "Verified market source"} · Latest report: {result.latest_observation_date || "date unavailable"}</div>
-              {result.records.filter((r) => (!district || `${r.district} ${r.market_name}`.toLowerCase().includes(district.toLowerCase())) && (!marketSearch || r.market_name.toLowerCase().includes(marketSearch.toLowerCase()))).map((r) => <article key={r.id} className="rounded-2xl border border-line p-3">
+              {result.records.filter((r) => (!district || `${r.district} ${r.market_name}`.toLowerCase().includes(district.toLowerCase())) && (!marketSearch || r.market_name.toLowerCase().includes(marketSearch.toLowerCase()))).map((r) => <article key={r.id} className={`rounded-2xl border border-line p-3 ${r.metadata?.stale ? "opacity-60 grayscale" : ""}`}>
                 <div className="flex justify-between gap-3"><div><div className="font-semibold text-forest">{r.commodity}</div><div className="text-xs text-ink-soft">{r.market_name}, {r.district}</div></div><span className="text-[10px] rounded-full bg-leaf-pale px-2 py-1 h-fit">{r.metadata?.freshness || "UNKNOWN"}</span></div>
                 <div className="mt-2 text-lg font-bold text-saffron">₹{r.modal_price.toLocaleString("en-IN")} / {r.unit}</div>
                 <div className="text-xs text-ink-soft">Min ₹{r.min_price.toLocaleString("en-IN")} · Max ₹{r.max_price.toLocaleString("en-IN")} · Report date {r.price_date || "unknown"}</div>
-                <div className="text-[10px] text-ink-soft">{r.metadata?.source || "Verified market source"} · Retrieved {r.metadata?.retrieved_at ? new Date(r.metadata.retrieved_at).toLocaleString() : "time unavailable"}</div>
+                {r.metadata?.stale && <div className="text-[11px] font-semibold text-ink-soft">Old price: reported {r.price_date || "on an unknown date"}, not today's rate</div>}
+                <div className="text-[10px] text-ink-soft">{r.metadata?.label || r.metadata?.source || "Verified market source"} · Retrieved {r.metadata?.retrieved_at ? new Date(r.metadata.retrieved_at).toLocaleString() : "time unavailable"}</div>
               </article>)}
               <p className="text-xs text-ink-soft">Older rows show reporting history. No unpublished price is estimated.</p>
             </div> : <p className="text-sm text-ink-soft">{result.message || "No verified report is available for this selection."}</p>}

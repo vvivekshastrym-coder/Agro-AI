@@ -953,6 +953,10 @@ class MandiPriceRecord(Base):
     supersedes_id = Column(String, nullable=True)
     conflict_flag = Column(Boolean, default=False, nullable=False)
     conflict_with_id = Column(String, nullable=True)
+    # Phase 2: staff prices publish directly unless an automatic hold applies.
+    hold_reason = Column(Text, nullable=True)
+    direct_publish = Column(Boolean, default=False, nullable=False)
+    bulk_batch_id = Column(String(40), nullable=True, index=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
@@ -1069,6 +1073,23 @@ class MandiFreshnessRule(Base):
     delayed_hours = Column(Integer, default=72, nullable=False)
     stale_hours = Column(Integer, default=168, nullable=False)
     suspicious_change_pct = Column(Float, default=40.0, nullable=False)
+    updated_by = Column(String, nullable=True)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class MandiPublishSettings(Base):
+    """Phase 2: thresholds for direct publishing of staff-entered mandi prices. One row (id='global'),
+    changed only by Super Admin (audited)."""
+    __tablename__ = 'mandi_publish_settings'
+
+    id = Column(String(20), primary_key=True, default='global')
+    hold_change_pct = Column(Float, default=30.0, nullable=False)      # hold if modal differs > this from the average
+    average_window_days = Column(Integer, default=30, nullable=False)  # window for that average
+    max_backdate_days = Column(Integer, default=7, nullable=False)     # older reporting dates are held
+    bulk_outlier_share_pct = Column(Float, default=20.0, nullable=False)  # hold the whole file above this share
+    undo_window_minutes = Column(Integer, default=30, nullable=False)  # author may undo own entry within this
+    stale_days = Column(Integer, default=7, nullable=False)            # greyed after this many days
+    anon_reads_per_minute = Column(Integer, default=60, nullable=False)
     updated_by = Column(String, nullable=True)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
@@ -1606,12 +1627,49 @@ class GovernmentScheme(Base):
     required_documents = Column(JSON, default=list)
     key_highlights = Column(JSON, default=list)
     is_active = Column(Boolean, default=True, nullable=False)
+    # Phase 2: shown on the website and in the app so farmers can check the official page themselves.
+    official_source_url = Column(String(500), nullable=True)
+    last_verified_at = Column(DateTime(timezone=True), nullable=True)
+    last_verified_by = Column(String, nullable=True)
     
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 
 
 # ── AGRO AI MART: FARM-TO-CONSUMER FRESH PRODUCE MARKETPLACE ───
+
+class SchemeOutdatedReport(Base):
+    """Phase 2: a farmer's 'this scheme information looks out of date' report, worked by content staff."""
+    __tablename__ = 'scheme_outdated_reports'
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    scheme_id = Column(String, ForeignKey('government_schemes.id', ondelete='CASCADE'), nullable=False, index=True)
+    note = Column(Text, nullable=True)
+    reporter_user_id = Column(String, nullable=True)
+    status = Column(String(20), default='open', nullable=False, index=True)  # open, resolved, dismissed
+    resolved_by = Column(String, nullable=True)
+    resolved_at = Column(DateTime(timezone=True), nullable=True)
+    resolution_note = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class SiteContent(Base):
+    """Phase 2: admin-managed text pages (About Us). Nothing is shown until an admin publishes it."""
+    __tablename__ = 'site_content'
+    __table_args__ = (UniqueConstraint('key', 'locale', name='uq_site_content_key_locale'),)
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    key = Column(String(50), nullable=False, index=True)       # e.g. about
+    locale = Column(String(10), default='en', nullable=False)  # en, kn, hi
+    draft_title = Column(String(200), nullable=True)
+    draft_body = Column(Text, nullable=True)
+    draft_updated_by = Column(String, nullable=True)
+    draft_updated_at = Column(DateTime(timezone=True), nullable=True)
+    published_title = Column(String(200), nullable=True)
+    published_body = Column(Text, nullable=True)
+    published_by = Column(String, nullable=True)
+    published_at = Column(DateTime(timezone=True), nullable=True)
+
 
 class MartCategory(Base):
     __tablename__ = 'mart_categories'

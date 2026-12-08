@@ -31,6 +31,7 @@ from ...database.models import (
     MandiMarket,
     MandiPriceHistory,
     MandiPriceRecord,
+    MandiPublishSettings,
     MandiSyncRun,
 )
 
@@ -130,6 +131,7 @@ def ensure_mandi_manual_schema(db: Session) -> None:
         MandiForecast.__table__,
         MandiMarket.__table__,
         MandiPriceRecord.__table__,
+        MandiPublishSettings.__table__,
         AdminAuditLog.__table__,
     ):
         tbl.create(bind=bind, checkfirst=True)
@@ -179,6 +181,9 @@ def ensure_mandi_manual_schema(db: Session) -> None:
             ("supersedes_id", "VARCHAR"),
             ("conflict_flag", "BOOLEAN NOT NULL DEFAULT 0"),
             ("conflict_with_id", "VARCHAR"),
+            ("hold_reason", "TEXT"),
+            ("direct_publish", "BOOLEAN NOT NULL DEFAULT 0"),
+            ("bulk_batch_id", "VARCHAR(40)"),
         ]
         for col_name, col_def in add_cols:
             if col_name not in existing_cols:
@@ -293,6 +298,10 @@ def compute_freshness_badge(reporting_date_str: Optional[str], rule: MandiFreshn
         return "fresh"
     if age_hours <= rule.delayed_hours:
         return "delayed"
+    # Owner decision (Phase 2): a price only turns "stale" after stale_hours (7 days by default);
+    # between delayed_hours and stale_hours it stays "delayed".
+    if age_hours <= max(rule.stale_hours, rule.delayed_hours):
+        return "delayed"
     return "stale"
 
 
@@ -351,6 +360,9 @@ def _write_history(
             old_values=old_values,
             new_values=new_values,
             reason=reason,
+            # Explicit timestamp: the server default has one-second resolution on SQLite, and undo needs
+            # the true order of entries written in the same second.
+            changed_at=datetime.now(timezone.utc),
         )
     )
 
@@ -397,8 +409,11 @@ class ManualMandiService:
         actor_role: str,
         override_reason: Optional[str] = None,
         is_test: bool = False,
+        force_hold_reason: Optional[str] = None,
+        bulk_batch_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         ensure_mandi_manual_schema(db)
+        from .mandi_publish import compute_hold_reasons
 
         # 1. Validate unit & prices
         clean_unit = (unit or "").strip()
@@ -449,7 +464,7 @@ class ManualMandiService:
         origin = "admin_entered_with_evidence" if has_evidence else "admin_entered_unverified"
         priority = ORIGIN_PRIORITY_MAP[origin]
         origin_class = ORIGIN_CLASS_MAP[origin]
-        status = "draft" if save_as_draft else "pending_verification"
+        status = "draft"  # final status is decided after the hold checks below
 
         # 5. Check newer/higher-priority verified official record
         newer_official = (
@@ -487,6 +502,33 @@ class ManualMandiService:
             db, market, commodity, modal_price, rule.suspicious_change_pct
         )
 
+        # 7b. Phase 2: publish directly unless an automatic hold applies (owner decision 2026-12-08).
+        existing_id_row = (
+            db.query(MandiPriceRecord.id)
+            .filter(
+                MandiPriceRecord.market == market.market_name,
+                MandiPriceRecord.commodity == commodity.canonical_name,
+                MandiPriceRecord.variety == (variety or "").strip(),
+                MandiPriceRecord.grade == (grade or "").strip(),
+                MandiPriceRecord.unit_original == clean_unit,
+                MandiPriceRecord.reporting_date == rep_date.isoformat(),
+                MandiPriceRecord.origin_class == origin_class,
+                MandiPriceRecord.is_test == is_test,
+            )
+            .first()
+        )
+        hold_reasons: List[str] = []
+        if not save_as_draft:
+            hold_reasons = compute_hold_reasons(
+                db, market=market, commodity=commodity, modal_price=modal_price, rep_date=rep_date,
+                is_test=is_test, exclude_id=existing_id_row[0] if existing_id_row else None,
+            )
+            if force_hold_reason and force_hold_reason not in hold_reasons:
+                hold_reasons.append(force_hold_reason)
+            status = "pending_verification" if hold_reasons else "verified"
+        hold_reason = ";".join(hold_reasons) or None
+        direct = status == "verified"
+
         # 8. Upsert or insert manual record for (market, commodity, variety, grade, unit_original, reporting_date, origin_class='manual')
         now = datetime.now(timezone.utc)
         existing = (
@@ -520,12 +562,18 @@ class ManualMandiService:
         if existing:
             if existing.entered_by and existing.entered_by != actor_id and actor_role != "super_admin":
                 raise PermissionError("You can only edit your own draft/pending manual entries.")
+            # Full snapshot so an undo can restore the row exactly.
             old_snapshot = {
                 "min_price": existing.min_price,
                 "max_price": existing.max_price,
                 "modal_price": existing.modal_price,
                 "verification_status": existing.verification_status,
                 "origin": existing.origin,
+                "source_name": existing.source_name,
+                "hold_reason": existing.hold_reason,
+                "direct_publish": bool(existing.direct_publish),
+                "entered_by": existing.entered_by,
+                "verified_by": existing.verified_by,
             }
             existing.min_price = min_price
             existing.max_price = max_price
@@ -547,9 +595,12 @@ class ManualMandiService:
             existing.entered_by = actor_id
             existing.entered_at = now
             existing.verified_by = None
-            existing.verified_at = None
+            existing.verified_at = now if direct else None
             existing.reject_reason = None
             existing.retrieved_at = now
+            existing.hold_reason = hold_reason
+            existing.direct_publish = direct
+            existing.bulk_batch_id = bulk_batch_id
             record = existing
             action = "manual_price_updated"
         else:
@@ -581,6 +632,10 @@ class ManualMandiService:
                 entered_by=actor_id,
                 entered_at=now,
                 verification_status=status,
+                verified_at=now if direct else None,
+                hold_reason=hold_reason,
+                direct_publish=direct,
+                bulk_batch_id=bulk_batch_id,
                 is_manual=True,
                 is_test=is_test,
                 unit_original=clean_unit,
@@ -617,12 +672,18 @@ class ManualMandiService:
                 "source": source_name.strip(),
                 "reason": override_reason or remarks,
                 "suspicious_flagged": suspicious_flagged,
+                "hold_reason": hold_reason,
+                "direct_publish": direct,
             },
         )
         db.commit()
+        from .mandi_publish import describe_hold
+
         return {
             "id": record.id,
             "verification_status": record.verification_status,
+            "published": direct,
+            "hold_reasons": describe_hold(hold_reason),
             "origin": record.origin,
             "source_priority": record.source_priority,
             "unit_normalised": record.unit_normalised,
@@ -643,8 +704,8 @@ class ManualMandiService:
         actor_role: str,
     ) -> Dict[str, Any]:
         ensure_mandi_manual_schema(db)
-        if actor_role not in ("super_admin", "supervisor", "mandi_supervisor"):
-            raise PermissionError("Only Supervisor or Super Admin can verify or reject mandi prices.")
+        if actor_role not in ("super_admin", "admin", "supervisor", "mandi_supervisor"):
+            raise PermissionError("Only Admin, Supervisor or Super Admin can verify or reject mandi prices.")
 
         record = db.query(MandiPriceRecord).filter(MandiPriceRecord.id == price_id).first()
         if not record:
@@ -678,6 +739,9 @@ class ManualMandiService:
             record.verified_by = actor_id
             record.verified_at = now
             record.reject_reason = None
+            if record.hold_reason:
+                # A released automatic hold publishes the same way a direct staff price does.
+                record.direct_publish = True
             if explicit_unverified_publish:
                 record.explicit_unverified_publish = True
 
@@ -1056,13 +1120,10 @@ class ManualMandiService:
         Enforces verified-only, non-test, non-unverified-manual visibility and strips all admin-only fields.
         """
         ensure_mandi_manual_schema(db)
+        from .mandi_publish import farmer_visible_filter
+
         q = db.query(MandiPriceRecord).filter(
-            MandiPriceRecord.verification_status == "verified",
-            MandiPriceRecord.is_test == False,
-            or_(
-                MandiPriceRecord.origin != "admin_entered_unverified",
-                MandiPriceRecord.explicit_unverified_publish == True,
-            ),
+            farmer_visible_filter(),
         )
 
         resolved_comm = resolve_canonical_commodity(db, commodity) if commodity else None
@@ -1134,13 +1195,10 @@ class ManualMandiService:
     def get_farmer_filters(cls, db: Session, *, state: Optional[str] = None) -> Dict[str, Any]:
         """Returns only states, districts, markets, and canonical commodities where verified non-test data exists."""
         ensure_mandi_manual_schema(db)
+        from .mandi_publish import farmer_visible_filter
+
         base = db.query(MandiPriceRecord).filter(
-            MandiPriceRecord.verification_status == "verified",
-            MandiPriceRecord.is_test == False,
-            or_(
-                MandiPriceRecord.origin != "admin_entered_unverified",
-                MandiPriceRecord.explicit_unverified_publish == True,
-            ),
+            farmer_visible_filter(),
         )
         states = sorted({r[0] for r in base.with_entities(MandiPriceRecord.state).distinct().all() if r[0]})
         dist_q = base.with_entities(MandiPriceRecord.district).distinct()
@@ -1166,6 +1224,9 @@ class ManualMandiService:
         rule = get_effective_freshness_rule(db, r.state, r.market, r.commodity)
         freshness = compute_freshness_badge(rep_date, rule)
         origin_label, source_wording = compute_farmer_source_label(r)
+        from .mandi_publish import display_label, get_publish_settings, is_stale
+
+        stale = is_stale(rep_date, get_publish_settings(db).stale_days)
         return {
             "id": r.id,
             "market": r.market,
@@ -1190,17 +1251,18 @@ class ManualMandiService:
             "source_label": source_wording,
             "verification_status": r.verification_status,
             "freshness": freshness,
-            "stale_warning": freshness == "stale",
+            "stale_warning": stale,
+            "stale": stale,
+            "display_label": display_label(r),
         }
 
     @classmethod
     def _get_empty_fallback(
         cls, db: Session, *, commodity: Optional[str], state: Optional[str], market: Optional[str]
     ) -> Dict[str, Any]:
-        base = db.query(MandiPriceRecord).filter(
-            MandiPriceRecord.verification_status == "verified",
-            MandiPriceRecord.is_test == False,
-        )
+        from .mandi_publish import farmer_visible_filter
+
+        base = db.query(MandiPriceRecord).filter(farmer_visible_filter())
         last_rec = None
         if market or commodity:
             q = base
