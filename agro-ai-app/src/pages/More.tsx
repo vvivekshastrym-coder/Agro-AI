@@ -13,6 +13,7 @@ const ITEMS = [
   { icon: "🛰️", label: "Satellite Twin", tier: "Growth", soon: "satellite" },
   { icon: "🌍", label: "Carbon Credits", tier: "Year 2", soon: "carbon" },
   { icon: "🛡️", label: "Auto Insurance", tier: "Year 2", soon: "insurance" },
+  { icon: "🏦", label: "Bank Loans", tier: "Year 2", soon: "bank_loans" },
   { icon: "🧪", label: "Soil DNA Lab", tier: "Year 2", soon: "soil_dna" },
   { icon: "🪪", label: "Farm Passport", tier: "Year 2", soon: "farm_passport" }
 ];
