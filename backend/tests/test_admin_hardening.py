@@ -191,3 +191,11 @@ def test_client_ip_ignores_spoofed_header_when_untrusted(monkeypatch):
         client = type("C", (), {"host": "10.1.1.1"})()
 
     assert sec.get_client_ip(R()) == "10.1.1.1"
+
+
+def test_rotated_super_admin_password_invalidates_old_one(monkeypatch):
+    assert client.post("/api/admin/login", json={"email": SUPER_ADMIN_EMAIL, "password": PWD}).status_code == 200
+    monkeypatch.setenv("SUPER_ADMIN_PASSWORD", "A-much-Stronger-Passphrase-2026!")
+    assert client.post("/api/admin/login", json={"email": SUPER_ADMIN_EMAIL, "password": PWD}).status_code == 401
+    assert client.post("/api/admin/login", json={"email": SUPER_ADMIN_EMAIL,
+                                                 "password": "A-much-Stronger-Passphrase-2026!"}).status_code == 200

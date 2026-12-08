@@ -1213,13 +1213,13 @@ async def admin_login(req: AdminLoginRequest, request: Request, response: Respon
             db.refresh(user)
 
         user_input_pwd = req.password.strip()
-        pwd_valid = (
-            (bool(configured_super_pwd) and (
-                hmac.compare_digest(user_input_pwd, configured_super_pwd)
-                or (not is_prod and hmac.compare_digest(user_input_pwd.lower(), configured_super_pwd.lower()))
-            ))
-            or (bool(user.password_hash) and verify_password(user_input_pwd, user.password_hash))
-        )
+        if configured_super_pwd:
+            # The configured password is authoritative: once it is rotated, the old stored hash must stop working.
+            pwd_valid = hmac.compare_digest(user_input_pwd, configured_super_pwd) or (
+                not is_prod and hmac.compare_digest(user_input_pwd.lower(), configured_super_pwd.lower())
+            )
+        else:
+            pwd_valid = bool(user.password_hash) and verify_password(user_input_pwd, user.password_hash)
         if not pwd_valid:
             _note_login_failure(db, email_clean, client_ip, rate_key)
             # Generic message: never confirm that an address belongs to a company administrator.
