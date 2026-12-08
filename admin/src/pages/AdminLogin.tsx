@@ -3,7 +3,7 @@ import { useAdminAuth } from '../context/AdminAuthContext';
 import { Shield, Lock, ArrowRight, AlertCircle, CheckCircle2, UserCheck, KeyRound, Sparkles } from 'lucide-react';
 
 export const AdminLogin: React.FC = () => {
-  const { login, verifyMfa, mfaRequired, mfaMode, enrollment, startEnrollment, error: authError, loading } = useAdminAuth();
+  const { login, verifyMfa, mfaRequired, mfaMode, enrollment, enrollmentKeyRequired, startEnrollment, cancelMfa, error: authError, submitting } = useAdminAuth();
   const [enrollKey, setEnrollKey] = useState('');
   
   const [tab, setTab] = useState<'signin' | 'request'>('signin');
@@ -33,13 +33,14 @@ export const AdminLogin: React.FC = () => {
         await startEnrollment(enrollKey.trim() || undefined);
         return;
       }
-      if (!totpCode || totpCode.length !== 6) {
+      const cleanCode = totpCode.replace(/\D/g, '');
+      if (cleanCode.length !== 6) {
         setLocalError('Please enter a valid 6-digit TOTP code from your authenticator app.');
         return;
       }
-      const success = await verifyMfa(totpCode);
+      const success = await verifyMfa(cleanCode);
       if (!success) {
-        setLocalError('Invalid or expired authentication code.');
+        setTotpCode('');
       }
       return;
     }
@@ -52,7 +53,9 @@ export const AdminLogin: React.FC = () => {
     try {
       await login(email, password || undefined);
     } catch (err: any) {
-      setLocalError(err.message || 'Authentication failed. Please verify credentials.');
+      if (!err?.message) {
+        setLocalError('Authentication failed. Please verify credentials.');
+      }
     }
   };
 
@@ -198,10 +201,10 @@ export const AdminLogin: React.FC = () => {
                   <div className="pt-2">
                     <button
                       type="submit"
-                      disabled={loading}
+                      disabled={submitting}
                       className="w-full py-3 px-4 rounded-xl bg-[#1B4332] hover:bg-[#2D6A4F] text-white font-medium text-sm flex items-center justify-center gap-2 shadow-sm transition disabled:opacity-60 cursor-pointer"
                     >
-                      {loading ? 'Authenticating…' : 'Sign In to Console'}
+                      {submitting ? 'Authenticating…' : 'Sign In to Console'}
                       <ArrowRight size={16} />
                     </button>
                   </div>
@@ -233,8 +236,9 @@ export const AdminLogin: React.FC = () => {
                       type="password"
                       value={enrollKey}
                       onChange={(e) => setEnrollKey(e.target.value)}
-                      placeholder="Enrolment key (if your organisation set one)"
+                      placeholder={enrollmentKeyRequired ? 'Enrolment key (required)' : 'Enrolment key (if your organisation set one)'}
                       autoComplete="off"
+                      required={enrollmentKeyRequired}
                       className="w-full px-4 py-2.5 rounded-xl border border-[#D1D5DB] text-sm focus:outline-none focus:ring-2 focus:ring-[#2D6A4F]"
                     />
                   )}
@@ -251,9 +255,9 @@ export const AdminLogin: React.FC = () => {
                   <div>
                     <input
                       type="text"
-                      maxLength={6}
+                      maxLength={10}
                       value={totpCode}
-                      onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, ''))}
+                      onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                       placeholder="000000"
                       className="w-full py-3 text-center tracking-widest text-2xl font-mono rounded-xl border border-[#D1D5DB] focus:outline-none focus:ring-2 focus:ring-[#2D6A4F]"
                       autoFocus
@@ -265,11 +269,25 @@ export const AdminLogin: React.FC = () => {
 
                   <button
                     type="submit"
-                    disabled={loading || ((mfaMode !== 'enroll' || !!enrollment) && totpCode.length !== 6)}
+                    disabled={submitting || ((mfaMode !== 'enroll' || !!enrollment) && totpCode.length !== 6)}
                     className="w-full py-3 px-4 rounded-xl bg-[#1B4332] hover:bg-[#2D6A4F] text-white font-medium text-sm flex items-center justify-center gap-2 transition disabled:opacity-50 cursor-pointer"
                   >
-                    {loading ? 'Verifying…' : mfaMode === 'enroll' && !enrollment ? 'Generate setup key' : 'Verify & Continue'}
+                    {submitting ? 'Verifying…' : mfaMode === 'enroll' && !enrollment ? 'Generate setup key' : 'Verify & Continue'}
                     <CheckCircle2 size={16} />
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => {
+                      cancelMfa();
+                      setTotpCode('');
+                      setEnrollKey('');
+                      setLocalError(null);
+                    }}
+                    className="w-full py-2.5 px-4 rounded-xl border border-[#E5DFD3] text-[#4B5563] hover:text-[#1F2937] hover:bg-[#FAF8F5] font-medium text-xs transition disabled:opacity-50 cursor-pointer"
+                  >
+                    Back to Sign In
                   </button>
                 </form>
               )}

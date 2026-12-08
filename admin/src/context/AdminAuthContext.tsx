@@ -37,6 +37,7 @@ interface AdminAuthContextType {
   profile: AdminProfile | null;
   token: string | null;
   loading: boolean;
+  submitting: boolean;
   error: string | null;
   isSuperAdmin: boolean;
   isAdminOrAbove: boolean;
@@ -44,7 +45,9 @@ interface AdminAuthContextType {
   hasPermission: (module: string, action: string) => boolean;
   mfaMode: 'verify' | 'enroll' | null;
   enrollment: { secret: string; otpauth_uri: string } | null;
+  enrollmentKeyRequired: boolean;
   startEnrollment: (enrollmentKey?: string) => Promise<boolean>;
+  cancelMfa: () => void;
   login: (email: string, password?: string) => Promise<void>;
   logout: () => Promise<void>;
   logoutAllDevices: () => Promise<void>;
@@ -62,22 +65,41 @@ const errorMessage = (data: any, fallback: string): string => {
   return d?.error?.message || fallback;
 };
 
+const clearLegacyToken = () => {
+  try {
+    localStorage.removeItem('agro_admin_token');
+  } catch {
+    // ignore storage errors
+  }
+};
+
 export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<any | null>(null);
   const [profile, setProfile] = useState<AdminProfile | null>(null);
   // The session is an HttpOnly cookie the browser holds; JavaScript never sees a bearer token.
   const [token] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
+  const [submitting, setSubmitting] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [challenge, setChallenge] = useState<Challenge | null>(null);
   const [enrollment, setEnrollment] = useState<{ secret: string; otpauth_uri: string } | null>(null);
+  const [enrollmentKeyRequired, setEnrollmentKeyRequired] = useState<boolean>(false);
   const mfaRequired = challenge !== null;
 
   const clearLocal = () => {
+    clearLegacyToken();
     setUser(null);
     setProfile(null);
     setChallenge(null);
     setEnrollment(null);
+    setEnrollmentKeyRequired(false);
+  };
+
+  const cancelMfa = () => {
+    setChallenge(null);
+    setEnrollment(null);
+    setEnrollmentKeyRequired(false);
+    setError(null);
   };
 
   const fetchAdminRole = async (userHint?: any): Promise<boolean> => {
@@ -106,6 +128,7 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       setUser(userHint || { id: data.user_id, email: data.email, full_name: data.full_name });
       setChallenge(null);
       setEnrollment(null);
+      setEnrollmentKeyRequired(false);
       setError(null);
       return true;
     } catch (err) {
@@ -116,6 +139,7 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const checkSession = async () => {
     setLoading(true);
+    clearLegacyToken();
     try {
       const ok = await fetchAdminRole();
       if (!ok) clearLocal();
@@ -140,7 +164,8 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const login = async (email: string, password?: string) => {
-    setLoading(true);
+    if (submitting) return;
+    setSubmitting(true);
     setError(null);
     try {
       const { res, data } = await post('/api/admin/login', { email: email.trim(), password: password || '' });
@@ -150,51 +175,64 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         throw new Error(msg);
       }
       if (data.status === 'mfa_required') {
+        setEnrollmentKeyRequired(false);
         setChallenge({ kind: 'verify', token: data.mfa_token });
         return;
       }
       if (data.status === 'mfa_enrollment_required') {
+        setEnrollmentKeyRequired(Boolean(data.enrollment_key_required));
         setChallenge({ kind: 'enroll', token: data.enroll_token });
         return;
       }
       await finishLogin(data);
     } finally {
-      setLoading(false);
+      setSubmitting(false);
     }
   };
 
   const startEnrollment = async (enrollmentKey?: string): Promise<boolean> => {
-    if (!challenge || challenge.kind !== 'enroll') return false;
-    const { res, data } = await post('/api/admin/mfa/enroll/start', {
-      enroll_token: challenge.token,
-      ...(enrollmentKey ? { enrollment_key: enrollmentKey } : {}),
-    });
-    if (!res.ok) {
-      setError(errorMessage(data, 'Could not start authenticator setup.'));
-      return false;
+    if (!challenge || challenge.kind !== 'enroll' || submitting) return false;
+    setSubmitting(true);
+    try {
+      const { res, data } = await post('/api/admin/mfa/enroll/start', {
+        enroll_token: challenge.token,
+        ...(enrollmentKey ? { enrollment_key: enrollmentKey } : {}),
+      });
+      if (!res.ok) {
+        setError(errorMessage(data, 'Could not start authenticator setup.'));
+        return false;
+      }
+      setError(null);
+      setEnrollment({ secret: data.secret, otpauth_uri: data.otpauth_uri });
+      return true;
+    } finally {
+      setSubmitting(false);
     }
-    setError(null);
-    setEnrollment({ secret: data.secret, otpauth_uri: data.otpauth_uri });
-    return true;
   };
 
   const verifyMfa = async (code: string): Promise<boolean> => {
-    if (!challenge) return false;
-    const enrolling = challenge.kind === 'enroll';
-    const { res, data } = await post(
-      enrolling ? '/api/admin/mfa/enroll/confirm' : '/api/admin/mfa/verify',
-      enrolling ? { enroll_token: challenge.token, code } : { mfa_token: challenge.token, code },
-    );
-    if (!res.ok) {
-      setError(errorMessage(data, 'Invalid or expired authentication code.'));
-      return false;
-    }
+    if (!challenge || submitting) return false;
+    setSubmitting(true);
     try {
-      await finishLogin(data);
-      return true;
-    } catch (err: any) {
-      setError(err.message);
-      return false;
+      const cleanCode = code.replace(/\D/g, '').slice(0, 6);
+      const enrolling = challenge.kind === 'enroll';
+      const { res, data } = await post(
+        enrolling ? '/api/admin/mfa/enroll/confirm' : '/api/admin/mfa/verify',
+        enrolling ? { enroll_token: challenge.token, code: cleanCode } : { mfa_token: challenge.token, code: cleanCode },
+      );
+      if (!res.ok) {
+        setError(errorMessage(data, 'Invalid or expired authentication code.'));
+        return false;
+      }
+      try {
+        await finishLogin(data);
+        return true;
+      } catch (err: any) {
+        setError(err.message);
+        return false;
+      }
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -260,13 +298,16 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         profile,
         token,
         loading,
+        submitting,
         error,
         isSuperAdmin,
         isAdminOrAbove,
         mfaRequired,
         mfaMode: challenge ? challenge.kind : null,
         enrollment,
+        enrollmentKeyRequired,
         startEnrollment,
+        cancelMfa,
         hasPermission,
         login,
         logout,
