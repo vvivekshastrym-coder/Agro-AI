@@ -65,3 +65,14 @@ backend/evals/diagnosis/benchmark_results.json
 
 # Private local document storage (dev/test only; production uses the private Supabase bucket)
 private_uploads/
+
+# Build output and local tooling (never commit)
+flutter_app/android/build/
+*.tsbuildinfo
+
+# Firebase client config for the Flutter Android app (kept local, like .env)
+flutter_app/android/app/google-services.json
+
+# Local performance/QA reports
+scratch/lighthouse-*
+scratch/qa/
