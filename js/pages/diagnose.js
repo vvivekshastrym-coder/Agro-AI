@@ -29,7 +29,7 @@
   }
 
   function renderQuota() {
-    if (!quotaState) return '<div style="margin:12px 0;color:var(--text-muted);font-size:13px;">Free Plan — 10 diagnoses per day</div>';
+    if (!quotaState) return '<div style="margin:12px 0;color:var(--text-muted);font-size:13px;">Free Plan — 3 diagnoses per day</div>';
     const exhausted = quotaState.remaining_diagnoses === 0;
     return `<section class="glass-card" style="margin:12px 0;padding:14px;">
       <strong>Free Plan — ${quotaState.daily_limit} diagnoses per day</strong>
@@ -245,7 +245,7 @@
           errorMessage = err.message || 'Error communicating with backend API';
           if (err.code === 'DAILY_DIAGNOSIS_LIMIT_REACHED') {
             quotaState = err.quota || quotaState;
-            errorMessage = 'You have completed all 10 free diagnoses for today. Your daily diagnosis limit will reset at midnight IST. Please come back tomorrow.';
+            errorMessage = 'You have completed all your free diagnoses for today. Your daily diagnosis limit will reset at midnight IST. Please come back tomorrow.';
           }
           window.AgroAPI.getDiagnosisQuota().then((q) => { quotaState = q; const host = container.querySelector('#diagQuota'); if (host) host.innerHTML = renderQuota(); }).catch(() => {});
         }

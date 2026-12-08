@@ -195,6 +195,26 @@ export const PlanManager: React.FC = () => {
     }
   };
 
+  // Maker-checker: a draft goes to the Super Admin's Approvals queue; nothing is published until approved.
+  const handleSubmitForApproval = async (planId: string, versionId: string, versionName: string) => {
+    const reason = prompt(`Why should "${versionName}" be published? (sent to the Super Admin)`);
+    if (!reason || reason.trim().length < 5) {
+      if (reason !== null) setError('Give a reason of at least 5 characters.');
+      return;
+    }
+    try {
+      const res = await adminFetch('/api/admin/governance/changes', {
+        method: 'POST',
+        body: JSON.stringify({ change_type: 'plan_publish', payload: { plan_id: planId, version_id: versionId }, reason: reason.trim() }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body?.detail?.error?.message || 'Could not submit for approval.');
+      setSuccessMsg(`"${versionName}" was sent to the Super Admin for approval. Payments stay off.`);
+    } catch (err: any) {
+      setError(err.message);
+    }
+  };
+
   const handleUpdateStatus = async (planId: string, newStatus: string) => {
     if (!isSuperAdmin) {
       setError('Executive Authority Required: Only Head Super Admin (vvivekshastrym@gmail.com) can change plan lifecycle status.');
@@ -559,10 +579,13 @@ export const PlanManager: React.FC = () => {
                                     </button>
                                   </>
                                 ) : (
-                                  <div className="w-full py-2 px-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-semibold flex items-center justify-center gap-1.5 text-center">
+                                  <button
+                                    onClick={() => handleSubmitForApproval(plan.id, v.id, v.name)}
+                                    className="w-full py-2 px-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 hover:bg-amber-100 text-[11px] font-semibold flex items-center justify-center gap-1.5 text-center transition cursor-pointer"
+                                  >
                                     <Lock size={12} className="shrink-0" />
-                                    <span>Publishing Requires Head Super Admin Approval</span>
-                                  </div>
+                                    <span>Submit for Super Admin approval</span>
+                                  </button>
                                 )}
                               </div>
                             )}

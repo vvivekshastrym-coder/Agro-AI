@@ -18,13 +18,25 @@
     googleMaps:       { web: 'blocked',     app: 'full' },
     logisticsBooking: { web: 'redirect',    app: 'full' },
     liveTracking:     { web: 'blocked',     app: 'full' },
-    digitalTwin:      { web: 'preview',     app: 'full' },
-    droneOperations:  { web: 'information', app: 'full' }
+    digitalTwin:      { web: 'redirect',    app: 'full' },
+    droneOperations:  { web: 'redirect',    app: 'full' },
+    mart:             { web: 'redirect',    app: 'full' },
+    inputsCompare:    { web: 'redirect',    app: 'full' }
   };
 
   // App views that need the mobile app on the web (view id -> feature)
   const APP_ONLY_VIEWS = {
-    logistics: { feature: 'logisticsBooking' }
+    logistics:     { feature: 'logisticsBooking' },
+    drone:         { feature: 'droneOperations', icon: '🚁', title: 'Drone services are in the Agro AI app',
+                     text: 'Request spraying or crop scouting from drone service providers checked by the Agro AI team, in the Agro AI app.' },
+    mart:          { feature: 'mart', icon: '🛍️', title: 'Agro AI Mart is in the Agro AI app',
+                     text: 'Browse farm inputs, tools and produce from sellers checked by the Agro AI team, in the Agro AI app.' },
+    'mart-seller': { feature: 'mart', icon: '🛍️', title: 'Selling on Agro AI Mart is in the Agro AI app',
+                     text: 'Register as a seller and manage your listings and orders in the Agro AI app.' },
+    inputs:        { feature: 'inputsCompare', icon: '🛒', title: 'Inputs price compare is in the Agro AI app',
+                     text: 'Compare seed, fertiliser and pesticide prices from listed shops in the Agro AI app.' },
+    satellite:     { feature: 'digitalTwin', icon: '🛰️', title: 'Satellite field monitoring will be in the Agro AI app',
+                     text: 'Crop health maps of your own field are coming to the Agro AI app. No satellite images are shown until a provider is connected.' }
   };
 
   // Server switch (admin-controlled, no deploy): logistics_booking_enabled + Play Store link.
@@ -81,9 +93,24 @@
     }
   }
 
+  // Generic "Get the app" card for app-only features other than logistics booking.
+  function showGetAppCard(host, v) {
+    const url = logisticsConfig.play_store_url;
+    host.innerHTML =
+      '<div style="text-align:center;font-size:44px;" aria-hidden="true">' + esc(v.icon) + '</div>' +
+      '<h2 class="display" style="text-align:center;margin:8px 0 6px;">' + esc(v.title) + '</h2>' +
+      '<p class="muted" style="text-align:center;margin:0 0 16px;">' + esc(v.text) + '</p>' +
+      (url
+        ? '<a class="btn btn-primary btn-block" href="' + esc(url) + '" target="_blank" rel="noopener">Get the Agro AI app</a>'
+        : '<p class="muted" style="text-align:center;font-size:13px;">The Agro AI app download link will appear here once it is on Google Play.</p>') +
+      '<button type="button" class="btn btn-outline btn-block" id="appOnlyBackHome" style="margin-top:14px;">Back to Home</button>';
+    document.getElementById('appOnlyBackHome').addEventListener('click', () => { if (typeof window.go === 'function') window.go('home'); });
+  }
+
   function showAppUpgrade(view) {
     const host = document.getElementById('appOnlyBody');
     if (!APP_ONLY_VIEWS[view] || !host) return;
+    if (APP_ONLY_VIEWS[view].feature !== 'logisticsBooking') { showGetAppCard(host, APP_ONLY_VIEWS[view]); return; }
     const url = logisticsConfig.play_store_url;
     const launched = Boolean(logisticsConfig.logistics_booking_enabled);
     host.innerHTML =

@@ -40,24 +40,24 @@ def _succeed(db, uid, request_id, digest):
     return report
 
 
-def test_new_user_starts_with_ten_and_successful_save_reduces_quota():
+def test_new_user_starts_with_three_and_successful_save_reduces_quota():
     uid = _user_id()
     with SessionLocal() as db:
         before = quota_snapshot(db, uid)
         assert before["plan"] == "Free"
-        assert before["daily_limit"] == 10
+        assert before["daily_limit"] == 3
         assert before["successful_diagnoses_used"] == 0
-        assert before["remaining_diagnoses"] == 10
+        assert before["remaining_diagnoses"] == 3
         _succeed(db, uid, "request-success-01", "a" * 64)
         after = quota_snapshot(db, uid)
         assert after["successful_diagnoses_used"] == 1
-        assert after["remaining_diagnoses"] == 9
+        assert after["remaining_diagnoses"] == 2
 
 
-def test_ten_successes_allowed_and_eleventh_rejected_with_structured_reset():
+def test_three_successes_allowed_and_fourth_rejected_with_structured_reset():
     uid = _user_id()
     with SessionLocal() as db:
-        for index in range(10):
+        for index in range(3):
             _succeed(db, uid, f"request-success-{index:02}", f"{index:064x}")
         assert quota_snapshot(db, uid)["remaining_diagnoses"] == 0
         with pytest.raises(HTTPException) as error:
@@ -116,8 +116,8 @@ def test_concurrent_new_requests_cannot_reserve_more_than_daily_limit():
 
     with ThreadPoolExecutor(max_workers=12) as pool:
         outcomes = list(pool.map(attempt, range(12)))
-    assert outcomes.count("reserved") == 10
-    assert outcomes.count("limited") == 2
+    assert outcomes.count("reserved") == 3
+    assert outcomes.count("limited") == 9
     with SessionLocal() as db:
         assert quota_snapshot(db, uid)["successful_diagnoses_used"] == 0
         with pytest.raises(HTTPException) as error:
@@ -162,7 +162,7 @@ def test_super_admin_can_configure_limit_and_audit_the_change():
     headers = {"Authorization": f"Bearer {token}"}
     client = TestClient(app)
     before = client.get("/api/admin/diagnosis-usage", headers=headers)
-    assert before.status_code == 200 and before.json()["daily_limit"] == 10
+    assert before.status_code == 200 and before.json()["daily_limit"] == 3
     try:
         changed = client.put("/api/admin/diagnosis-usage/daily-limit", json={"daily_limit": 7}, headers=headers)
         assert changed.status_code == 200 and changed.json()["daily_limit"] == 7
@@ -170,10 +170,10 @@ def test_super_admin_can_configure_limit_and_audit_the_change():
         assert after.status_code == 200 and after.json()["daily_limit"] == 7
         assert any(entry["details"].get("new_limit") == 7 for entry in after.json()["quota_history"])
     finally:
-        client.put("/api/admin/diagnosis-usage/daily-limit", json={"daily_limit": 10}, headers=headers)
+        client.put("/api/admin/diagnosis-usage/daily-limit", json={"daily_limit": 3}, headers=headers)
     with SessionLocal() as db:
         config = db.query(DiagnosisQuotaConfig).filter_by(plan_key="free").one()
-        assert config.daily_limit == 10
+        assert config.daily_limit == 3
 
 
 def test_lease_timeout_recovery_reclaims_reservation_and_allows_retry():
@@ -230,7 +230,7 @@ def test_diagnosis_request_status_endpoint():
     assert data["request_id"] == req_id
     assert data["state"] == "processing"
     assert "quota" in data
-    assert data["quota"]["daily_limit"] == 10
+    assert data["quota"]["daily_limit"] == 3
 
 
 def test_admin_recover_stuck_diagnosis_jobs():

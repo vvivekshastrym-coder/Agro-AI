@@ -36,20 +36,31 @@
   <header class="top">
     <div class="wrap">
       <a class="brand" href="/">🌾 Agro AI</a>
-      <nav class="small"><a href="/mart.html#seller">Sell on Mart</a> · <a href="/mart.html#cart">Cart</a> · <a href="/mart.html#orders">My orders</a> · <a href="/mart.html#support">Help</a> · <a href="/mart-policies.html">Policies</a></nav>
+      <nav class="small"><a href="/mart-policies.html">Policies</a></nav>
     </div>
   </header>
   <main class="wrap" id="app" tabindex="-1">
-    <noscript><div class="card">Please enable JavaScript to browse Agro AI Mart.</div></noscript>
-    <p class="muted">Loading…</p>
+    <!-- Mart is app-only (owner decision, 8 Dec 2026). The web Mart scripts stay in /js/mart/ and are no longer loaded. -->
+    <div class="card" style="max-width:520px;margin:24px auto;text-align:center;">
+      <div style="font-size:44px;" aria-hidden="true">🛍️</div>
+      <h1 style="margin:8px 0 6px;font-size:22px;">Agro AI Mart is in the Agro AI app</h1>
+      <p class="muted">Browse farm inputs, tools and produce from sellers checked by the Agro AI team, and register as a seller, in the Agro AI app.</p>
+      <p id="getApp" class="muted" style="font-size:13px;">The Agro AI app download link will appear here once it is on Google Play.</p>
+      <p style="margin-top:14px;"><a href="/">Back to Agro AI</a></p>
+    </div>
   </main>
-  <div id="live" class="sr-only" aria-live="polite"></div>
   <footer>
     <a href="/mart-policies.html">Mart policies (draft)</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · © Agro AI
   </footer>
-  <script src="/js/mart/mart-checkout.js"></script>
-  <script src="/js/engine/otp-widget.js"></script>
-  <script src="/js/mart/mart-seller.js"></script>
-  <script src="/js/mart/mart-catalogue.js"></script>
+  <script>
+    fetch('/api/drivers/config', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (cfg) {
+      var url = cfg && cfg.play_store_url;
+      if (!url || !/^https:\/\//.test(url)) return;
+      var a = document.createElement('a');
+      a.className = 'btn btn-primary'; a.href = url; a.target = '_blank'; a.rel = 'noopener';
+      a.textContent = 'Get the Agro AI app';
+      var slot = document.getElementById('getApp'); slot.textContent = ''; slot.appendChild(a);
+    }).catch(function () {});
+  </script>
 </body>
 </html>

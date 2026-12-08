@@ -3,6 +3,7 @@ Enforces strict server-side role validation against the admin_users table on eve
 Executive decisions and staff access approvals strictly gated to Head Super Admin (vvivekshastrym@gmail.com).
 """
 from fastapi import APIRouter, Depends, HTTPException, status, Query, Request, Response, UploadFile, File, Form
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import func, or_
 from pydantic import BaseModel, ConfigDict, Field
@@ -57,6 +58,8 @@ ADMIN_MODULES = [
     "payment_orders",
     "data_requests",
     "audit_logs",
+    "ai_limits",
+    "governance",
 ]
 
 ADMIN_ACTIONS = [
@@ -85,6 +88,8 @@ DEFAULT_ROLE_PERMISSIONS: Dict[str, Dict[str, List[str]]] = {
         "payment_orders": ["read", "edit", "approve"],
         "data_requests": ["read", "create", "edit", "approve"],
         "audit_logs": ["read"],
+        "ai_limits": ["read", "edit"],
+        "governance": ["read", "submit"],
     },
     AdminUserRole.staff.value: {
         "overview": ["read"],
@@ -222,6 +227,11 @@ def get_effective_permissions(admin: AdminUser) -> Dict[str, List[str]]:
         m: list(DEFAULT_ROLE_PERMISSIONS.get(admin.role.value, {}).get(m, []))
         for m in ADMIN_MODULES
     }
+    # Role permissions edited by the Super Admin (admin_role_permissions) replace the code defaults per module.
+    from ..services.governance import role_permission_overrides
+    for mod, actions in (role_permission_overrides().get(admin.role.value) or {}).items():
+        if mod in ADMIN_MODULES:
+            base[mod] = [a for a in actions if a in ADMIN_ACTIONS and (mod != "audit_logs" or a == "read")]
     custom = admin.permissions if isinstance(admin.permissions, dict) else {}
     for mod, actions in custom.items():
         if mod in ADMIN_MODULES and isinstance(actions, list):
@@ -575,6 +585,7 @@ class AccessRequestCreate(_StrictBody):
 
 class AccessRequestApproveBody(_StrictBody):
     role: AdminUserRole = Field(AdminUserRole.support_agent)
+    regions: Optional[List[Dict[str, str]]] = Field(None, max_length=50)  # empty/None = all regions
 
 class PlanCreateRequest(BaseModel):
     slug: str = Field(..., min_length=3, max_length=50, pattern=r"^[a-z0-9_-]+$")
@@ -598,6 +609,8 @@ class RoleAssignRequest(_StrictBody):
     hierarchy_level: Optional[str] = None # SUPER_ADMIN_HEAD, ADMIN, STAFF
     permissions: Optional[Dict[str, List[str]]] = None
     is_active: bool = True
+    regions: Optional[List[Dict[str, str]]] = Field(None, max_length=50)  # [{"state":..,"district":..}]; empty = all
+    reason: Optional[str] = Field(None, max_length=500)
 
 class InputProductCreateRequest(BaseModel):
     title: str = Field(..., min_length=2, max_length=200)
@@ -1584,13 +1597,17 @@ async def approve_access_request(
             user_id=user.id,
             role=req.role,
             hierarchy_level=target_tier,
+            regions=req.regions or [],
             is_active=True
         )
         db.add(admin_rec)
     else:
         admin_rec.role = req.role
         admin_rec.hierarchy_level = target_tier
+        if req.regions is not None:
+            admin_rec.regions = req.regions
         admin_rec.is_active = True
+        admin_rec.session_version = (admin_rec.session_version or 1) + 1
 
     req_obj.status = "approved"
     req_obj.reviewed_by = admin.user_id
@@ -2246,35 +2263,19 @@ async def assign_admin_role(
             _log_unauthorized_attempt(db, target_user, admin.role.value, "Attempted to create second Super Admin Head", request)
             raise HTTPException(status_code=403, detail={"error": {"code": "SINGLE_SUPER_ADMIN_HEAD", "message": f"Only {SUPER_ADMIN_EMAIL} is the designated Super Admin Head."}})
 
-    # Determine canonical hierarchy_level
-    if assigned_role == AdminUserRole.super_admin:
-        target_level = "SUPER_ADMIN_HEAD"
-    elif assigned_role == AdminUserRole.admin or req.hierarchy_level == "ADMIN":
-        target_level = "ADMIN"
-    else:
-        target_level = "STAFF"
+    payload = req.model_dump(mode="json", exclude_none=False)
+    payload.pop("reason", None)
+    if caller_tier != "SUPER_ADMIN_HEAD":
+        # Maker-checker: role changes by anyone but the Super Admin wait for Super Admin approval.
+        from ..services import governance as _gov
+        reason = (req.reason or "").strip() or f"Role change requested by {admin.role.value}"
+        change = _gov.propose(db, admin, "admin_role_assign", payload, reason, check_permission=False, request=request)
+        return JSONResponse(status_code=202, content={
+            "status": "pending_approval", "change_id": change.id, "user_id": req.user_id,
+            "message": "Sent to the Super Admin for approval. Nothing changes until it is approved.",
+        })
 
-    if existing_target_admin:
-        if req.role:
-            existing_target_admin.role = req.role
-        existing_target_admin.hierarchy_level = target_level
-        if req.permissions is not None:
-            existing_target_admin.permissions = req.permissions
-        existing_target_admin.assigned_by = admin.user_id
-        existing_target_admin.is_active = req.is_active
-        admin_rec = existing_target_admin
-    else:
-        admin_rec = AdminUser(
-            id=str(uuid.uuid4()),
-            user_id=req.user_id,
-            role=assigned_role,
-            hierarchy_level=target_level,
-            permissions=req.permissions or {},
-            assigned_by=admin.user_id,
-            is_active=req.is_active
-        )
-        db.add(admin_rec)
-
+    admin_rec = apply_role_assignment(db, payload, admin.user_id)
     db.commit()
     db.refresh(admin_rec)
     log_admin_action(
@@ -2288,6 +2289,7 @@ async def assign_admin_role(
             "assigned_hierarchy_level": admin_rec.hierarchy_level,
             "permissions": admin_rec.permissions,
             "is_active": admin_rec.is_active,
+            "regions": admin_rec.regions or [],
         },
         request
     )
@@ -2297,8 +2299,53 @@ async def assign_admin_role(
         "hierarchy_level": admin_rec.hierarchy_level,
         "permissions": get_effective_permissions(admin_rec),
         "is_active": admin_rec.is_active,
+        "regions": admin_rec.regions or [],
         "status": "updated"
     }
+
+
+def apply_role_assignment(db: Session, payload: dict, actor_user_id: str) -> AdminUser:
+    """Writes a validated role assignment (called directly for the Super Admin, or when a pending change is
+    approved). Does not commit. Deactivation or a role change ends the target's existing admin sessions."""
+    existing_target_admin = db.query(AdminUser).filter(AdminUser.user_id == payload["user_id"]).first()
+    role = AdminUserRole(payload["role"]) if payload.get("role") else None
+    assigned_role = role or (existing_target_admin.role if existing_target_admin else AdminUserRole.staff)
+    level_req = payload.get("hierarchy_level")
+    if assigned_role == AdminUserRole.super_admin:
+        target_level = "SUPER_ADMIN_HEAD"
+    elif assigned_role == AdminUserRole.admin or level_req == "ADMIN":
+        target_level = "ADMIN"
+    elif assigned_role == AdminUserRole.supervisor or level_req == "SUPERVISOR":
+        target_level = "SUPERVISOR"
+    else:
+        target_level = "STAFF"
+    is_active = bool(payload.get("is_active", True))
+    if existing_target_admin:
+        role_changed = role is not None and existing_target_admin.role != role
+        if role:
+            existing_target_admin.role = role
+        existing_target_admin.hierarchy_level = target_level
+        if payload.get("permissions") is not None:
+            existing_target_admin.permissions = payload["permissions"]
+        if payload.get("regions") is not None:
+            existing_target_admin.regions = payload["regions"]
+        existing_target_admin.assigned_by = actor_user_id
+        if role_changed or (existing_target_admin.is_active and not is_active):
+            existing_target_admin.session_version = (existing_target_admin.session_version or 1) + 1
+        existing_target_admin.is_active = is_active
+        return existing_target_admin
+    admin_rec = AdminUser(
+        id=str(uuid.uuid4()),
+        user_id=payload["user_id"],
+        role=assigned_role,
+        hierarchy_level=target_level,
+        permissions=payload.get("permissions") or {},
+        regions=payload.get("regions") or [],
+        assigned_by=actor_user_id,
+        is_active=is_active,
+    )
+    db.add(admin_rec)
+    return admin_rec
 
 
 @router.post("/users/{user_id}/verify-farmer")
@@ -2340,6 +2387,16 @@ async def suspend_or_restore_user(
         raise HTTPException(status_code=404, detail={"error": {"code": "USER_NOT_FOUND", "message": "User not found."}})
     if u.email and u.email.lower() == SUPER_ADMIN_EMAIL and not req.is_active:
         raise HTTPException(status_code=400, detail={"error": {"code": "CANNOT_SUSPEND_SUPER_ADMIN", "message": "Head Super Admin cannot be suspended."}})
+
+    if admin.role != AdminUserRole.super_admin:
+        # Maker-checker: blocking or restoring an account needs Super Admin approval.
+        from ..services import governance as _gov
+        change = _gov.propose(db, admin, "user_suspend", {"user_id": u.id, "is_active": req.is_active, "reason": req.reason},
+                              req.reason, check_permission=False, request=request)
+        return JSONResponse(status_code=202, content={
+            "status": "pending_approval", "change_id": change.id, "user_id": u.id,
+            "message": "Sent to the Super Admin for approval. Nothing changes until it is approved.",
+        })
 
     u.is_active = req.is_active
     admin_rec = db.query(AdminUser).filter(AdminUser.user_id == user_id).first()
@@ -4566,10 +4623,19 @@ async def reinstate_user_account(
     admin: AdminUser = Depends(require_admin(AdminUserRole.super_admin, AdminUserRole.admin)),
     db: Session = Depends(get_db),
 ):
-    """Reinstates a suspended or banned farmer account with audit logging."""
+    """Reinstates a suspended or banned farmer account with audit logging. A mid admin's request waits for the
+    Super Admin (maker-checker), so a ban cannot be undone without approval."""
     u = db.query(User).filter(User.id == user_id).first()
     if not u:
         raise HTTPException(status_code=404, detail={"error": {"code": "USER_NOT_FOUND", "message": "User not found."}})
+    if admin.role != AdminUserRole.super_admin:
+        from ..services import governance as _gov
+        change = _gov.propose(db, admin, "user_suspend", {"user_id": u.id, "is_active": True, "reason": body.reason.strip()},
+                              body.reason, check_permission=False, request=request)
+        return JSONResponse(status_code=202, content={
+            "status": "pending_approval", "change_id": change.id, "user_id": u.id,
+            "message": "Sent to the Super Admin for approval. Nothing changes until it is approved.",
+        })
     u.is_active = True
     if hasattr(u, "account_status"):
         u.account_status = "active"

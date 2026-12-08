@@ -17,6 +17,28 @@ from ..auth.entitlements import check_and_consume_entitlement
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
+# Answers produced without calling a paid model are not counted towards the spend estimate.
+_NO_MODEL_TIERS = {"rule_based_fallback", "verified_insufficient_evidence", "approved_knowledge_rag"}
+
+
+def _is_guest(user: User) -> bool:
+    return str(user.id).startswith("guest") or (getattr(user, "auth_provider", "") or "") == "guest"
+
+
+def _reserve_message(db: Session, user: User, message: str, request: Request) -> Dict[str, Any]:
+    """Server-side AgroGPT caps (daily, hourly, length, guest IP and spend). Raises a friendly 429/422/503."""
+    from ..services.ai_limits import reserve_agrogpt_message
+    from ..auth import admin_security as _sec
+    client_ip = _sec.get_client_ip(request) if request is not None else None
+    return reserve_agrogpt_message(db, user.id, message, _is_guest(user), client_ip)
+
+
+@router.get("/quota")
+async def agro_gpt_quota(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Remaining Agro GPT messages for today (the app and website only display this)."""
+    from ..services.ai_limits import agrogpt_quota
+    return agrogpt_quota(db, user.id)
+
 @router.get("/health")
 async def get_agro_gpt_health():
     """Health check endpoint for AgroGPT, Hybrid RAG, and knowledge base availability."""
@@ -79,13 +101,14 @@ async def attach_diagnosis_context(req: DiagnosisContextRequest, db: Session = D
     return {"status": "success", "message": "Diagnosis context attached to Agro GPT", "report_id": report.id}
 
 @router.post("/chat")
-async def agro_gpt_chat(req: ChatRequest, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+async def agro_gpt_chat(req: ChatRequest, request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """
     POST /api/agro-gpt/chat
     Main Agro GPT chat endpoint with full farmer DB context retrieval.
     Accessible to registered farmers and guest session farmers alike.
     """
     farmer_id = user.id
+    _reserve_message(db, user, req.message, request)
     conversation_id = req.conversation_id or str(uuid.uuid4())
     
     # 0. Enforce server-side entitlement for registered accounts
@@ -245,6 +268,9 @@ async def agro_gpt_chat(req: ChatRequest, db: Session = Depends(get_db), user: U
     except Exception:
         db.rollback()
 
+    if result.get("tier") not in _NO_MODEL_TIERS:
+        from ..services.ai_limits import record_spend
+        record_spend(db, "agrogpt")
     return {
         "conversation_id": conversation_id,
         "message_id": assistant_msg_id,
@@ -298,12 +324,13 @@ async def submit_agrogpt_feedback(
     return {"id": fb.id, "status": "recorded"}
 
 @router.post("/chat/stream")
-async def agro_gpt_chat_stream(req: ChatRequest, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+async def agro_gpt_chat_stream(req: ChatRequest, request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """
     POST /api/agro-gpt/chat/stream
     Streams Agro GPT response via SSE (Server-Sent Events).
     """
     farmer_id = user.id
+    _reserve_message(db, user, req.message, request)
     conversation_id = req.conversation_id or str(uuid.uuid4())
     
     # Enforce server-side entitlement
@@ -357,6 +384,9 @@ async def agro_gpt_chat_stream(req: ChatRequest, db: Session = Depends(get_db), 
                                          req.language or "en", "rule_based_fallback")
                 result = {"text": txt, "tier": "rule_based_fallback", "guard_flags": flags}
         full_reply = result["text"]
+        if result.get("tier") not in _NO_MODEL_TIERS:
+            from ..services.ai_limits import record_spend
+            record_spend(db, "agrogpt")
         words = full_reply.split(" ")
         for i in range(0, len(words), 4):
             yield f"data: {json.dumps({'text': ' '.join(words[i:i+4]) + ' '})}\n\n"

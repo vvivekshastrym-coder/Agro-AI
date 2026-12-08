@@ -220,7 +220,7 @@ class DiagnosisQuotaConfig(Base):
     __tablename__ = 'diagnosis_quota_config'
 
     plan_key = Column(String(30), primary_key=True, default='free')
-    daily_limit = Column(Integer, nullable=False, default=10)
+    daily_limit = Column(Integer, nullable=False, default=3)
     updated_by = Column(String, ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
@@ -1198,6 +1198,8 @@ class AdminUser(Base):
     is_active = Column(Boolean, default=True)
     mfa_enforced = Column(Boolean, default=True, nullable=False)
     session_version = Column(Integer, default=1, nullable=False)
+    # Region scope for Mid Admins and Staff: list of {"state": ..., "district": ...}; empty = all regions.
+    regions = Column(JSON, default=list, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 
@@ -1235,6 +1237,100 @@ class CommunityPestReport(Base):
     symptom = Column(String(500), nullable=False)
     village = Column(String(120), nullable=False, index=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), index=True)
+
+
+class AdminRolePermission(Base):
+    """Super-Admin-editable permissions per admin role and module. Overrides the code defaults
+    (DEFAULT_ROLE_PERMISSIONS); individual admins can still carry narrower custom overrides."""
+    __tablename__ = 'admin_role_permissions'
+    __table_args__ = (UniqueConstraint('role', 'module', name='uq_admin_role_permission'),)
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    role = Column(String(40), nullable=False, index=True)
+    module = Column(String(60), nullable=False)
+    actions = Column(JSON, nullable=False, default=list)
+    updated_by = Column(String, ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class PendingChange(Base):
+    """Maker-checker queue: a sensitive change proposed by one admin takes effect only after a Super Admin
+    approves it (or immediately when the Super Admin makes it). `before` keeps the previous value so an
+    applied change can be rolled back in one step."""
+    __tablename__ = 'admin_pending_changes'
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    change_type = Column(String(50), nullable=False, index=True)
+    target_key = Column(String(200), nullable=False, index=True)
+    summary = Column(String(300), nullable=False, default="")
+    payload = Column(JSON, nullable=False, default=dict)
+    before = Column(JSON, nullable=True)
+    reason = Column(String(500), nullable=False, default="")
+    # pending -> approved (scheduled) -> applied -> rolled_back; or pending -> rejected / cancelled; failed
+    status = Column(String(20), nullable=False, default='pending', index=True)
+    proposed_by = Column(String, ForeignKey('users.id', ondelete='SET NULL'), nullable=True, index=True)
+    proposed_level = Column(String(30), nullable=True)
+    reviewed_by = Column(String, ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+    review_reason = Column(String(500), nullable=True)
+    reviewed_at = Column(DateTime(timezone=True), nullable=True)
+    effective_at = Column(DateTime(timezone=True), nullable=True, index=True)
+    applied_at = Column(DateTime(timezone=True), nullable=True)
+    rolled_back_at = Column(DateTime(timezone=True), nullable=True)
+    error = Column(String(500), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), index=True)
+
+
+class PlatformSetting(Base):
+    """Server-side settings edited from the admin panel (never hardcoded in clients), e.g. AI usage limits."""
+    __tablename__ = 'platform_settings'
+
+    key = Column(String(80), primary_key=True)
+    value = Column(JSON, nullable=False, default=dict)
+    updated_by = Column(String, ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class AiUsageCounter(Base):
+    """Atomic per-account AI usage counters. `bucket` is an IST day (2026-12-08) or hour (2026-12-08T14)."""
+    __tablename__ = 'ai_usage_counters'
+    __table_args__ = (UniqueConstraint('subject', 'feature', 'bucket', name='uq_ai_usage_counter'),)
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    subject = Column(String(120), nullable=False, index=True)   # user id
+    feature = Column(String(40), nullable=False)                 # agrogpt_day, agrogpt_hour, spend_day:<provider>
+    bucket = Column(String(20), nullable=False, index=True)
+    count = Column(Integer, nullable=False, default=0)
+    amount_minor = Column(Integer, nullable=False, default=0)    # estimated spend in paise (spend buckets)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class AdminAlert(Base):
+    """Owner-facing alerts raised by the server (e.g. AI spend nearing its cap). Shown in the admin panel."""
+    __tablename__ = 'admin_alerts'
+    __table_args__ = (UniqueConstraint('dedupe_key', name='uq_admin_alert_dedupe'),)
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    kind = Column(String(50), nullable=False, index=True)
+    severity = Column(String(10), nullable=False, default='warning')  # info, warning, critical
+    message = Column(String(500), nullable=False)
+    dedupe_key = Column(String(160), nullable=False)
+    acknowledged_by = Column(String, ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+    acknowledged_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), index=True)
+
+
+class FeatureInterest(Base):
+    """'Notify me' for Coming-soon features, with the consent the user gave (never used for sales calls)."""
+    __tablename__ = 'feature_interest'
+    __table_args__ = (UniqueConstraint('user_id', 'feature_key', name='uq_feature_interest'),)
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id = Column(String, ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    feature_key = Column(String(50), nullable=False, index=True)
+    consent_text = Column(String(300), nullable=False)
+    consent_version = Column(String(20), nullable=False)
+    consented_at = Column(DateTime(timezone=True), nullable=False)
+    withdrawn_at = Column(DateTime(timezone=True), nullable=True)
 
 
 class AdminMfaFactor(Base):

@@ -867,7 +867,7 @@
           <li><a href="/login?as=driver" id="lxLogin">Partner Login</a></li>
         </ul>
       </div>
-      <button class="lang-btn" onclick="go('diagnose')" style="background:var(--sand);border-color:var(--sand-dark);font-weight:600;" title="Free diagnosis allowance">Free · 10/day</button>
+      <button class="lang-btn" onclick="go('diagnose')" style="background:var(--sand);border-color:var(--sand-dark);font-weight:600;" title="Free diagnosis allowance">Free · 3/day</button>
       <button class="lang-btn" onclick="openLangModal()">🌐 <span id="topLangLabel">EN</span></button>
       <button class="lang-btn" onclick="go('account')" style="padding:7px 10px;" id="topAcctBtn" title="Account">👤</button>
     </div>
@@ -1171,9 +1171,9 @@
       <div class="card" id="diagQuotaCard" style="margin:0 0 12px;padding:12px 16px;border-left:4px solid var(--forest);background:#F9FBF9;display:flex;justify-content:space-between;align-items:center;">
         <div>
           <div style="font-weight:700;font-size:13px;color:var(--forest-dark);" id="diagQuotaTitle">Free Plan · Daily Allowance</div>
-          <div class="muted" style="font-size:12px;" id="diagQuotaText">10 diagnoses per calendar day · Resets at midnight IST</div>
+          <div class="muted" style="font-size:12px;" id="diagQuotaText">3 diagnoses per calendar day · Resets at midnight IST</div>
         </div>
-        <span class="pill pill-forest" id="diagQuotaBadge" style="font-size:12px;">10 / day</span>
+        <span class="pill pill-forest" id="diagQuotaBadge" style="font-size:12px;">3 / day</span>
       </div>
       <div class="upload-zone" id="uploadZone" onclick="triggerUpload()">
         <div id="uploadInner">
@@ -1793,7 +1793,7 @@
     <section class="view" data-view="drone" style="display:none;">
       <button class="backlink" onclick="go('home')" id="droneBackBtn">← Back</button>
       <h2 class="display" style="font-size:22px;margin:0 0 4px;" id="droneTitle">Drone Services</h2>
-      <p class="muted" style="margin:0 0 16px;" id="droneSub">Book DGCA-approved drone pilots for spraying and surveying.</p>
+      <p class="muted" style="margin:0 0 16px;" id="droneSub">Request drone spraying and surveying from checked service providers.</p>
 
       <div class="card" style="margin-bottom:14px;">
         <span class="field-label" id="droneAreaLabel">Farm size (acres)</span>
@@ -2832,7 +2832,7 @@ const I18N = {
       "Uttar Pradesh": "Uttar Pradesh", "Andhra Pradesh": "Andhra Pradesh", "Tamil Nadu": "Tamil Nadu"
     },
     drone_title: "Drone Services",
-    drone_sub: "Book DGCA-approved drone pilots for spraying and surveying.",
+    drone_sub: "Request drone spraying and surveying from checked service providers.",
     drone_area_label: "Farm size (acres)",
     drone_opt_spray: "Pesticide / Nutrient Spray",
     drone_opt_scout: "Crop Health Scouting",
@@ -3097,7 +3097,7 @@ const I18N = {
       "Uttar Pradesh": "ಉತ್ತರ ಪ್ರದೇಶ", "Andhra Pradesh": "ಆಂಧ್ರಪ್ರದೇಶ", "Tamil Nadu": "ತಮಿಳುನಾಡು"
     },
     drone_title: "ಡ್ರೋನ್ ಸೇವೆಗಳು",
-    drone_sub: "ಕೀಟನಾಶಕ ಸಿಂಪಡಣೆ ಮತ್ತು ಸಮೀಕ್ಷೆಗೆ DGCA-ಅನುಮೋದಿತ ಡ್ರೋನ್ ಪೈಲಟ್‌ಗಳು.",
+    drone_sub: "ಕೀಟನಾಶಕ ಸಿಂಪಡಣೆ ಮತ್ತು ಸಮೀಕ್ಷೆಗೆ ಪರಿಶೀಲಿಸಿದ ಡ್ರೋನ್ ಸೇವಾದಾರರು.",
     drone_area_label: "ಜಮೀನಿನ ವಿಸ್ತೀರ್ಣ (ಎಕರೆ)",
     drone_opt_spray: "ಕೀಟನಾಶಕ / ಪೋಷಕಾಂಶ ಸಿಂಪಡಣೆ",
     drone_opt_scout: "ಬೆಳೆ ಆರೋಗ್ಯ ಸಮೀಕ್ಷೆ",
@@ -3272,7 +3272,7 @@ const I18N = {
       "acct_sign_out_btn": "साइन आउट करें",
       "acct_fine_print": "आपका कृषि डेटा पूरी तरह सुरक्षित और एन्क्रिप्टेड है। यह किसी तीसरे पक्ष को कभी नहीं बेचा जाता।",
       "drone_title": "ड्रोन सेवाएं",
-      "drone_sub": "कीटनाशक छिड़काव और खेत सर्वेक्षण के लिए DGCA-प्रमाणित पायलट बुक करें।",
+      "drone_sub": "कीटनाशक छिड़काव और खेत सर्वेक्षण के लिए जाँचे गए ड्रोन सेवा प्रदाताओं से अनुरोध करें।",
       "drone_area_label": "खेत का आकार (एकड़)",
       "drone_opt_spray": "कीटनाशक / पोषक तत्व छिड़काव",
       "drone_opt_scout": "फसल स्वास्थ्य सर्वेक्षण",
@@ -6017,8 +6017,8 @@ async function refreshDiagnosisQuotaUI() {
     const res = await fetch('/api/diagnosis/quota', { headers, cache: 'no-store' });
     if (res.ok) {
       const q = await res.json();
-      const remaining = q.remaining_diagnoses !== undefined ? q.remaining_diagnoses : Math.max(0, (q.daily_limit || 10) - (q.successful_diagnoses_used || 0));
-      const limit = q.daily_limit || 10;
+      const remaining = q.remaining_diagnoses !== undefined ? q.remaining_diagnoses : Math.max(0, (q.daily_limit || 3) - (q.successful_diagnoses_used || 0));
+      const limit = q.daily_limit || 3;
       textEl.textContent = `${remaining} remaining out of ${limit} · Resets at midnight IST`;
       if (badgeEl) badgeEl.textContent = `${remaining} left today`;
       if (remaining <= 0 && analyzeBtn) {
@@ -6026,10 +6026,10 @@ async function refreshDiagnosisQuotaUI() {
         analyzeBtn.title = "Daily diagnosis limit of 10 reached. Resets at midnight IST.";
       }
     } else {
-      textEl.textContent = '10 diagnoses per calendar day · Resets at midnight IST';
+      textEl.textContent = '3 diagnoses per calendar day · Resets at midnight IST';
     }
   } catch (err) {
-    textEl.textContent = '10 diagnoses per calendar day · Resets at midnight IST';
+    textEl.textContent = '3 diagnoses per calendar day · Resets at midnight IST';
   }
 }
 
@@ -8235,7 +8235,7 @@ async function loadDroneOperators(){
       area.innerHTML = `
         <div class="card">
           <div style="font-weight:700;margin-bottom:6px;">${isKn ? 'ನಿಮ್ಮ ಪ್ರದೇಶದಲ್ಲಿ ನೇರ ಡ್ರೋನ್ ಸೇವೆ ಸದ್ಯಕ್ಕೆ ಲಭ್ಯವಿಲ್ಲ' : (isHi ? 'आपके क्षेत्र में कोई ड्रोन ऑपरेटर उपलब्ध नहीं है' : 'No drone operators available in your area')}</div>
-          <p class="muted" style="font-size:13px;margin-bottom:12px;">${isKn ? 'ನಿಮ್ಮ ಗ್ರಾಮಕ್ಕೆ ಪರಿಶೀಲಿಸಿದ DGCA ಡ್ರೋನ್ ಪೈಲಟ್‌ಗಳನ್ನು ನಿಯೋಜಿಸಲು ವಿನಂತಿ ಸಲ್ಲಿಸಿ.' : (isHi ? 'अपने खेत के लिए डीजीसीए-सत्यापित ड्रोन छिड़काव का अनुरोध करें।' : 'Request DGCA-verified drone spraying for your farm to be scheduled.')}</p>
+          <p class="muted" style="font-size:13px;margin-bottom:12px;">${isKn ? 'ನಿಮ್ಮ ಗ್ರಾಮಕ್ಕೆ ಡ್ರೋನ್ ಸಿಂಪಡಣೆ ವಿನಂತಿ ಸಲ್ಲಿಸಿ.' : (isHi ? 'अपने खेत के लिए ड्रोन छिड़काव का अनुरोध करें।' : 'Request drone spraying for your farm to be scheduled.')}</p>
           <button class="btn btn-primary btn-block" onclick="showToast('${isKn ? 'ಡ್ರೋನ್ ವಿನಂತಿಯನ್ನು ಸ್ವೀಕರಿಸಲಾಗಿದೆ! ನಮ್ಮ ತಂಡ ಸಂಪರ್ಕಿಸುತ್ತದೆ.' : (isHi ? 'ड्रोन अनुरोध सबमिट हो गया! हमारी टीम संपर्क करेगी।' : 'Drone request submitted! Our team will contact you.')}')">${isKn ? 'ಡ್ರೋನ್ ಸೇವೆ ವಿನಂತಿಸಿ' : (isHi ? 'ड्रोन सेवा अनुरोध करें' : 'Request Drone Booking')}</button>
         </div>`;
       return;
@@ -8250,7 +8250,7 @@ async function loadDroneOperators(){
           <span class="pill pill-forest">⭐ ${op.rating || 4.8}</span>
         </div>
         <div style="font-size:13px;margin:8px 0;">
-          <div>🛸 <strong>${isKn ? 'ಡ್ರೋನ್ ಮಾದರಿ' : (isHi ? 'ड्रोन मॉडल' : 'Drone model')}:</strong> ${escHtml(op.drone_model || 'DGCA Sprayer')}</div>
+          <div>🛸 <strong>${isKn ? 'ಡ್ರೋನ್ ಮಾದರಿ' : (isHi ? 'ड्रोन मॉडल' : 'Drone model')}:</strong> ${escHtml(op.drone_model || '—')}</div>
           <div>💰 <strong>${isKn ? 'ಎಕರೆ ದರ' : (isHi ? 'दर/एकड़' : 'Rate/acre')}:</strong> ₹${op.rate_per_acre}</div>
           <div>📍 <strong>${isKn ? 'ದೂರ' : (isHi ? 'दूरी' : 'Distance')}:</strong> ${op.distance_km || '—'} km</div>
         </div>
@@ -8751,6 +8751,7 @@ function openMoreItem(id){
   if(id === 'inputs'){ go('inputs'); return; }
   if(id === 'logistics'){ go('logistics'); return; }
   if(id === 'pest'){ go('pest'); return; }
+  if(id === 'satellite' && window.AgroFeatureAccess && AgroFeatureAccess.needsApp('satellite')){ go('satellite'); return; }
   const item = MORE_ITEMS.find(m=>m.id===id);
   if(!item) return;
   const isKn = currentLang === 'kn';

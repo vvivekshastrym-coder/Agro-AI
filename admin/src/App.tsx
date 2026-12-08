@@ -20,6 +20,7 @@ import { DatasetIntelligenceCenter } from './pages/DatasetIntelligenceCenter';
 import { DroneOperations } from './pages/DroneOperations';
 import { ContactSubmissionsCenter } from './pages/ContactSubmissionsCenter';
 import { DiagnosisUsage } from './pages/DiagnosisUsage';
+import { Governance } from './pages/Governance';
 import { InputsCatalog } from './pages/InputsCatalog';
 import { DriverApplications } from './pages/DriverApplications';
 import { LogisticsDriverManagement } from './pages/LogisticsDriverManagement';
@@ -55,6 +56,8 @@ const AdminAppShell: React.FC = () => {
         return <AgroGPTControlCentre />;
       case 'diagnosis_usage':
         return <DiagnosisUsage />;
+      case 'governance':
+        return <Governance />;
       case 'inputs_catalog':
         return <InputsCatalog />;
       case 'knowledge':

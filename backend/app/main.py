@@ -104,6 +104,12 @@ else:
             apply_farmer_app_migration(engine)
     except Exception as _fa_err:
         logger.warning("Farmer app PostgreSQL migration notice: %s", _fa_err)
+    try:
+        if "governance_v1" not in _applied_migrations:
+            from .database.governance_migration import apply_governance_migration
+            apply_governance_migration(engine)
+    except Exception as _gv_err:
+        logger.warning("Governance PostgreSQL migration notice: %s", _gv_err)
 
 # ─── Rate Limiter ─────────────────────────────────────────────
 limiter = Limiter(key_func=get_remote_address)
@@ -386,6 +392,9 @@ app.include_router(mart_v1_phase3_router.router, prefix='/api/mart/v1', tags=['A
 app.include_router(admin_mart_v1_orders_router.router, prefix='/api/admin/mart/v1', tags=['Agro AI Mart Admin (Phase 2)'])
 app.include_router(admin_mart_v1_orders_router.internal_router, prefix='/api/internal/mart', tags=['Agro AI Mart Jobs'])
 app.include_router(mart_v1_orders_router.router, prefix='/api/mart/v1', tags=['Agro AI Mart (Phase 2)'])
+from .routers import admin_governance as admin_governance_router, coming_soon as coming_soon_router
+app.include_router(admin_governance_router.router, prefix='/api/admin/governance', tags=['Admin Governance'])  # before admin.router
+app.include_router(coming_soon_router.router, prefix='/api/coming-soon', tags=['Coming Soon'])
 app.include_router(admin.router,       prefix='/api/admin',       tags=['Admin Console'])
 app.include_router(plans.router,       prefix='/api/plans',       tags=['Subscription Plans'])
 app.include_router(payments.router,    prefix='/api/payments',    tags=['Payments'])

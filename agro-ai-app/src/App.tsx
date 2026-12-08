@@ -16,6 +16,7 @@ const Weather = lazy(() => import("./pages/Weather"));
 const Market = lazy(() => import("./pages/Market"));
 const PestRadar = lazy(() => import("./pages/PestRadar"));
 const More = lazy(() => import("./pages/More"));
+const ComingSoon = lazy(() => import("./pages/ComingSoon"));
 const DroneServices = lazy(() => import("./pages/DroneServices"));
 const InputsCompare = lazy(() => import("./pages/InputsCompare"));
 const Mart = lazy(() => import("./pages/Mart"));
@@ -123,6 +124,7 @@ function MainLayout() {
               <Route path="/mart/help" element={<MartHelp />} />
               <Route path="/pest-radar" element={<PestRadar />} />
               <Route path="/more" element={<More />} />
+              <Route path="/coming-soon/:key" element={<ComingSoon />} />
               <Route path="/drone-services" element={<DroneServices />} />
               <Route path="/profile" element={<FarmerProfile />} />
               <Route path="/login" element={<Navigate to="/" replace />} />

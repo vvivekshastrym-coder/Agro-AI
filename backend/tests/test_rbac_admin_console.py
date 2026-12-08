@@ -72,7 +72,7 @@ def test_super_admin_head_identity_matrix_and_overview():
     me_data = me.json()
     assert me_data["hierarchy_level"] == "SUPER_ADMIN_HEAD"
     assert me_data["is_super_admin"] is True
-    assert len(me_data["authorized_modules"]) == 9
+    assert len(me_data["authorized_modules"]) == 11  # 9 original modules + ai_limits + governance (Phase 0)
 
     matrix = client.get("/api/admin/roles/matrix", headers=sa_headers)
     assert matrix.status_code == 200
@@ -165,8 +165,13 @@ def test_three_tier_hierarchy_and_delegation_boundaries():
         "is_active": True,
         "permissions": {"posts_offers": ["read", "create", "submit"], "data_requests": ["read", "edit"]}
     })
-    assert admin_valid_delegate.status_code == 200
-    assert admin_valid_delegate.json()["hierarchy_level"] == "STAFF"
+    # Maker-checker: a Level 2 Admin's role change waits for the Super Admin, then applies on approval.
+    assert admin_valid_delegate.status_code == 202, admin_valid_delegate.text
+    assert admin_valid_delegate.json()["status"] == "pending_approval"
+    change_id = admin_valid_delegate.json()["change_id"]
+    approved = client.post(f"/api/admin/governance/changes/{change_id}/approve", headers=sa_headers, json={"reason": "ok"})
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["status"] == "applied"
 
 
 def test_posts_offers_self_approval_prevention_and_draft_isolation():
