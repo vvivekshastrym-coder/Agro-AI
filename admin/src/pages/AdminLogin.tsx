@@ -50,6 +50,11 @@ export const AdminLogin: React.FC = () => {
       return;
     }
 
+    if (/^\d{6}$/.test(password.trim())) {
+      setLocalError('That looks like a 6-digit authenticator code. Enter your account password here first; the app code is asked on the next screen.');
+      return;
+    }
+
     try {
       await login(email, password || undefined);
     } catch (err: any) {
@@ -192,10 +197,14 @@ export const AdminLogin: React.FC = () => {
                       type="password"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      placeholder="••••••••••••"
+                      placeholder="Your account password"
+                      autoComplete="current-password"
                       className="w-full px-4 py-2.5 rounded-xl border border-[#D1D5DB] text-sm focus:outline-none focus:ring-2 focus:ring-[#2D6A4F] focus:border-transparent transition bg-[#FBFBFB]"
                       required
                     />
+                    <p className="text-[11px] text-[#6B7280] mt-1.5">
+                      Not your authenticator code. You will be asked for the 6-digit code on the next step.
+                    </p>
                   </div>
 
                   <div className="pt-2">
