@@ -9,6 +9,7 @@ import logging
 import os
 import statistics
 import time
+import weakref
 import uuid
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
@@ -101,12 +102,19 @@ CANONICAL_COMMODITIES: List[Tuple[str, str, List[str]]] = [
 ]
 
 _SCHEMA_INITIALIZED = False
+# Engines already prepared in this process. The check below used to run on EVERY mandi request:
+# ~13 table checks, column reflection and one query per commodity/alias, i.e. hundreds of round trips to
+# Postgres, which made /api/markets/* take 40-50 s in production. Once per process is enough.
+_PREPARED_ENGINES: "weakref.WeakSet" = weakref.WeakSet()
 
 
 def ensure_mandi_manual_schema(db: Session) -> None:
     """Safely creates new Mandi tables and adds any missing columns on existing tables (zero seed prices)."""
     global _SCHEMA_INITIALIZED
     bind = db.get_bind()
+    engine = getattr(bind, "engine", bind)
+    if engine in _PREPARED_ENGINES:
+        return
 
     # Create new tables if absent
     for tbl in (
@@ -185,19 +193,20 @@ def ensure_mandi_manual_schema(db: Session) -> None:
                 else:
                     db.execute(text(f"ALTER TABLE mandi_prices ADD COLUMN {col_name} {col_def}"))
 
-    # Seed canonical commodity names & aliases (NO prices!)
+    # Seed canonical commodity names & aliases (NO prices!). Two queries total instead of one per item.
+    existing_comms = {c.canonical_name: c for c in db.query(MandiCommodity).all()}
+    existing_aliases = {(a or "").lower() for (a,) in db.query(MandiCommodityAlias.alias_name).all()}
     for canonical, category, aliases in CANONICAL_COMMODITIES:
-        comm = db.query(MandiCommodity).filter(MandiCommodity.canonical_name == canonical).first()
+        comm = existing_comms.get(canonical)
         if not comm:
             comm = MandiCommodity(id=str(uuid.uuid4()), canonical_name=canonical, category=category)
             db.add(comm)
             db.flush()
+            existing_comms[canonical] = comm
         for alias in aliases:
-            exists_alias = db.query(MandiCommodityAlias).filter(
-                func.lower(MandiCommodityAlias.alias_name) == alias.lower()
-            ).first()
-            if not exists_alias:
+            if alias.lower() not in existing_aliases:
                 db.add(MandiCommodityAlias(id=str(uuid.uuid4()), commodity_id=comm.id, alias_name=alias))
+                existing_aliases.add(alias.lower())
 
     # Ensure default global freshness rule
     if not db.query(MandiFreshnessRule).filter(MandiFreshnessRule.scope == "global").first():
@@ -215,6 +224,7 @@ def ensure_mandi_manual_schema(db: Session) -> None:
 
     db.commit()
     _SCHEMA_INITIALIZED = True
+    _PREPARED_ENGINES.add(engine)
 
 
 def resolve_canonical_commodity(db: Session, name: str) -> Optional[MandiCommodity]:

@@ -148,3 +148,26 @@ def test_karnataka_priority_markets_and_compare_and_csv():
     nodata_lines = [line.strip() for line in csv_nodata.text.strip().splitlines() if line.strip()]
     assert len(nodata_lines) == 1  # Only the CSV header row
     assert "Commodity,Variety,Mandi,District" in nodata_lines[0]
+
+
+def test_mandi_schema_setup_runs_once_per_process():
+    """Regression: the schema/seed check ran on every /api/markets request (hundreds of DB round trips,
+    40-50 s in production). After the first call it must issue no queries at all."""
+    from sqlalchemy import event
+    from app.database.connection import SessionLocal, engine
+    from app.services.markets.manual_mandi_service import ensure_mandi_manual_schema
+
+    db = SessionLocal()
+    try:
+        ensure_mandi_manual_schema(db)  # first call (may already be done by earlier tests)
+        statements = []
+        listener = lambda *a, **k: statements.append(a[2])
+        event.listen(engine, "before_cursor_execute", listener)
+        try:
+            ensure_mandi_manual_schema(db)
+            ensure_mandi_manual_schema(db)
+        finally:
+            event.remove(engine, "before_cursor_execute", listener)
+        assert statements == []
+    finally:
+        db.close()

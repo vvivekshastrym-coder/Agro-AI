@@ -483,7 +483,7 @@ def patch_outbound_requests():
 
 # ─── Public Farmer Broadcasts & Promotional Offers ─────────────
 @app.get('/api/broadcasts', tags=['Announcements & Offers'])
-async def get_public_broadcasts():
+def get_public_broadcasts():
     """Returns all Super Admin-approved announcements, advisory tips, and promotional offers live for farmers."""
     from .database.connection import SessionLocal
     from .database.models import BroadcastItem, BroadcastStatus
@@ -519,9 +519,9 @@ async def get_public_broadcasts():
 
 
 @app.get('/api/offers', tags=['Announcements & Offers'])
-async def get_public_offers():
+def get_public_offers():
     """Returns active promotional discount offers approved by Super Admin."""
-    all_broadcasts = await get_public_broadcasts()
+    all_broadcasts = get_public_broadcasts()
     return [b for b in all_broadcasts if b["item_type"] == "offer"]
 
 # ─── WebSocket — Real-time Driver GPS ─────────────────────────

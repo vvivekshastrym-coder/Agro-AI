@@ -16,7 +16,7 @@ router = APIRouter()
 
 
 @router.get("/prices")
-async def get_market_prices(
+def get_market_prices(
     commodity: Optional[str] = Query(None, description="Commodity or crop name (e.g. Tomato, Paddy)"),
     state: Optional[str] = Query(None, description="State (e.g. Karnataka)"),
     district: Optional[str] = Query(None, description="District (e.g. Mandya, Mysuru)"),
@@ -49,7 +49,7 @@ async def get_market_prices(
 
 
 @router.get("/filters")
-async def get_market_filters(
+def get_market_filters(
     state: Optional[str] = Query(None),
     db: Session = Depends(get_db),
 ):
@@ -62,7 +62,7 @@ async def get_market_filters(
 
 
 @router.get("/prices/{commodity}")
-async def get_commodity_prices(
+def get_commodity_prices(
     commodity: str,
     state: Optional[str] = Query(None),
     district: Optional[str] = Query(None),
@@ -83,7 +83,7 @@ async def get_commodity_prices(
 
 
 @router.get("/districts")
-async def list_market_districts(
+def list_market_districts(
     state: Optional[str] = Query(None, description="Filter districts by state"),
     db: Session = Depends(get_db),
 ):
@@ -100,7 +100,7 @@ async def list_market_districts(
 
 
 @router.get("/locations")
-async def list_market_locations(
+def list_market_locations(
     state: Optional[str] = Query(None),
     district: Optional[str] = Query(None),
     db: Session = Depends(get_db),
@@ -119,7 +119,7 @@ async def list_market_locations(
 
 
 @router.get("/sources")
-async def get_market_sources_info(
+def get_market_sources_info(
     db: Session = Depends(get_db),
 ):
     """
