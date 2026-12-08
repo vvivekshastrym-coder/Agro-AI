@@ -4,6 +4,7 @@
   "buildCommand": "node scripts/prepare-mobile-dist.mjs",
   "cleanUrls": true,
   "trailingSlash": false,
+  "regions": ["sin1"],
   "headers": [
     {
       "source": "/(.*)",
