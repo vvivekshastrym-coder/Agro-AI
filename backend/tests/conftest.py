@@ -7,6 +7,9 @@ os.environ["SUPABASE_JWKS_URL"] = "https://example.invalid/jwks"
 os.environ.pop("SUPABASE_JWT_SECRET", None)
 os.environ["ENVIRONMENT"] = "test"
 os.environ["ALLOW_DEMO_SEED"] = "1"
+# Tests use the documented non-production head-admin password. Pin it so a developer's local
+# backend/.env (load_dotenv never overrides variables that are already set) cannot change results.
+os.environ["SUPER_ADMIN_PASSWORD"] = "Vivek@123"
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 # Pre-initialize schema in isolated temporary test database so tests never touch production kisanai.db
