@@ -26,7 +26,7 @@ def apply_farmer_app_migration(engine: Engine) -> bool:
             for sql in (
                 f'ALTER TABLE public."{table}" ENABLE ROW LEVEL SECURITY',
                 "DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='anon') THEN "
-                f"EXECUTE 'REVOKE ALL ON public.\\"{table}\\" FROM anon, authenticated'; END IF; END $$",
+                f"EXECUTE 'REVOKE ALL ON public.{table} FROM anon, authenticated'; END IF; END $$",
             ):
                 try:
                     with conn.begin_nested():

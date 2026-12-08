@@ -88,3 +88,13 @@ def test_pest_report_round_trip_hides_reporter_and_rate_limits():
         client.post("/api/pest-reports", headers=h, json={"crop": "Tomato", "symptom": "Fruit borer holes", "village": village})
     r = client.post("/api/pest-reports", headers=h, json={"crop": "Tomato", "symptom": "Fruit borer holes", "village": village})
     assert r.status_code == 429
+
+
+def test_postgres_migration_module_compiles_and_targets_both_tables():
+    # Production runs this only on PostgreSQL, so make sure it at least imports (a syntax error here
+    # silently left the tables missing in production).
+    import importlib
+
+    mod = importlib.import_module("app.database.farmer_app_migration")
+    assert mod.TABLES == ("farmer_app_profiles", "community_pest_reports")
+    assert mod.apply_farmer_app_migration.__name__ == "apply_farmer_app_migration"
