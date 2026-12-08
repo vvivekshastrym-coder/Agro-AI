@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import type { Session, User } from "@supabase/supabase-js";
 import { supabase, isSupabaseConfigured } from "./supabaseClient";
 import { apiUrl } from "./api";
+import { getFarmerProfile } from "./farmerProfile";
 
 export type AuthStatus = "loading" | "signedOut" | "signedIn";
 
@@ -596,15 +597,12 @@ export async function checkUserOnboardingStatus(
   userId: string,
 ): Promise<"complete" | "draft" | "none"> {
   if (!isSupabaseConfigured) return "complete";
+  if (!userId || userId.startsWith("guest")) return "none";
   try {
-    const { data, error } = await supabase
-      .from("farmer_profiles")
-      .select("onboarding_status")
-      .eq("user_id", userId)
-      .maybeSingle();
-
-    if (error || !data) return "none";
-    return data.onboarding_status === "complete" ? "complete" : "draft";
+    // getFarmerProfile reads Supabase for Google sessions and the backend for phone/email OTP sessions.
+    const profile = await getFarmerProfile(userId);
+    if (!profile) return "none";
+    return profile.onboarding_status === "complete" ? "complete" : "draft";
   } catch {
     return "none";
   }

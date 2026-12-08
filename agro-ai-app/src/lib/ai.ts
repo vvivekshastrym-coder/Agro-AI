@@ -1,4 +1,4 @@
-import { supabase } from "./supabaseClient";
+import { getAccessToken } from "./api";
 
 /**
  * AI calls go through the Agro AI backend (same service the website uses), so provider keys
@@ -14,14 +14,14 @@ export async function agroChat(
   farmSummary?: string
 ) {
   void farmSummary; // the backend loads the farmer's own profile/farm context server-side
-  const { data: { session } } = await supabase.auth.getSession();
-  if (!session?.access_token) throw new Error("Sign in to chat with Agro GPT.");
+  const accessToken = await getAccessToken();
+  if (!accessToken) throw new Error("Sign in to chat with Agro GPT.");
   const lang = (language || "").toLowerCase();
   const languageCode = lang.startsWith("kn") || lang.startsWith("kannada") ? "kn" : lang.startsWith("hi") ? "hi" : "en";
   const apiBase = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || "https://www.agroai.live").replace(/\/+$/, "");
   const response = await fetch(`${apiBase}/api/agro-gpt/chat`, {
     method: "POST",
-    headers: { Authorization: `Bearer ${session.access_token}`, "Content-Type": "application/json" },
+    headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
     body: JSON.stringify({
       message,
       language: languageCode,
@@ -69,11 +69,11 @@ export type DiagnosisQuota = {
 };
 
 export async function getDiagnosisQuota(): Promise<DiagnosisQuota> {
-  const { data: { session } } = await supabase.auth.getSession();
-  if (!session?.access_token) throw new Error("Sign in to view diagnosis usage.");
+  const accessToken = await getAccessToken();
+  if (!accessToken) throw new Error("Sign in to view diagnosis usage.");
   const apiBase = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || "https://www.agroai.live").replace(/\/+$/, "");
   const response = await fetch(`${apiBase}/api/diagnosis/quota`, {
-    headers: { Authorization: `Bearer ${session.access_token}` }, cache: "no-store",
+    headers: { Authorization: `Bearer ${accessToken}` }, cache: "no-store",
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data?.detail?.error?.message || "Could not load diagnosis usage.");
@@ -81,12 +81,12 @@ export async function getDiagnosisQuota(): Promise<DiagnosisQuota> {
 }
 
 export async function getDiagnosisStatus(requestId: string): Promise<any> {
-  const { data: { session } } = await supabase.auth.getSession();
-  if (!session?.access_token) throw new Error("Sign in to check diagnosis status.");
+  const accessToken = await getAccessToken();
+  if (!accessToken) throw new Error("Sign in to check diagnosis status.");
 
   const apiBase = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || "https://www.agroai.live").replace(/\/+$/, "");
   const response = await fetch(`${apiBase}/api/diagnosis/${encodeURIComponent(requestId)}/status`, {
-    headers: { Authorization: `Bearer ${session.access_token}` },
+    headers: { Authorization: `Bearer ${accessToken}` },
     cache: "no-store",
   });
   const data = await response.json().catch(() => ({}));
@@ -97,8 +97,8 @@ export async function getDiagnosisStatus(requestId: string): Promise<any> {
 }
 
 export async function diagnoseLeaf(imageBase64: string, mediaType: string, cropHint: string, language: string, requestId: string): Promise<LeafDiagnosisResult> {
-  const { data: { session } } = await supabase.auth.getSession();
-  if (!session?.access_token) throw new Error("Sign in to analyze a plant photo.");
+  const accessToken = await getAccessToken();
+  if (!accessToken) throw new Error("Sign in to analyze a plant photo.");
 
   const bytes = Uint8Array.from(atob(imageBase64), (char) => char.charCodeAt(0));
   const form = new FormData();
@@ -110,7 +110,7 @@ export async function diagnoseLeaf(imageBase64: string, mediaType: string, cropH
   const apiBase = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || "https://www.agroai.live").replace(/\/+$/, "");
   const response = await fetch(`${apiBase}/api/diagnosis/analyze`, {
     method: "POST",
-    headers: { Authorization: `Bearer ${session.access_token}`, "Idempotency-Key": requestId },
+    headers: { Authorization: `Bearer ${accessToken}`, "Idempotency-Key": requestId },
     body: form,
     cache: "no-store",
   });

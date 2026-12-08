@@ -223,7 +223,7 @@ async def require_member(user: User = Depends(get_current_user)) -> User:
     is_guest = (user.id or "").startswith("guest_") or user.id == "farmer_guest" or (
         not user.email and not user.phone and not user.is_verified)
     if is_guest:
-        raise _err(401, "SIGN_IN_REQUIRED", "Please sign in with your phone number or Google to sell on Agro AI Mart.")
+        raise _err(401, "SIGN_IN_REQUIRED", "Please sign in with your phone number or Google to use Agro AI Mart (cart, orders, selling and help).")
     return user
 
 

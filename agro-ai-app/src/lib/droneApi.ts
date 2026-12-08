@@ -1,6 +1,6 @@
+import { getAccessToken } from "./api";
 import { Capacitor } from "@capacitor/core";
 import { FirebaseAppCheck } from "@capacitor-firebase/app-check";
-import { supabase } from "./supabaseClient";
 
 const API_BASE_URL = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || "https://www.agroai.live").replace(/\/+$/, "");
 let appCheckInitialization: Promise<void> | null = null;
@@ -19,12 +19,12 @@ async function getAttestationToken(): Promise<string> {
 }
 
 async function droneFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const [{ data: { session } }, appCheckToken] = await Promise.all([
-    supabase.auth.getSession(), getAttestationToken(),
+  const [accessToken, appCheckToken] = await Promise.all([
+    getAccessToken(), getAttestationToken(),
   ]);
-  if (!session?.access_token) throw new Error("Sign in to use Drone Services.");
+  if (!accessToken) throw new Error("Sign in to use Drone Services.");
   const headers = new Headers(init.headers);
-  headers.set("Authorization", `Bearer ${session.access_token}`);
+  headers.set("Authorization", `Bearer ${accessToken}`);
   headers.set("X-Agro-Client", "android");
   headers.set("X-Firebase-AppCheck", appCheckToken);
   if (init.body && !(init.body instanceof FormData)) headers.set("Content-Type", "application/json");

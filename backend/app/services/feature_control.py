@@ -143,9 +143,14 @@ _CACHE: Dict[str, Any] = {"ts": 0.0, "states": {}}
 _CACHE_TTL_SECONDS = 5.0
 
 
+_MAINT_CACHE: Dict[str, Any] = {"ts": 0.0, "value": None}
+
+
 def invalidate_feature_cache() -> None:
     _CACHE["ts"] = 0.0
     _CACHE["states"] = {}
+    _MAINT_CACHE["ts"] = 0.0
+    _MAINT_CACHE["value"] = None
 
 
 def get_dependents(feature_key: str) -> List[str]:
@@ -272,7 +277,17 @@ def get_all_feature_states(db: Session, use_cache: bool = True) -> Dict[str, Dic
 PLATFORM_MAINTENANCE_KEY = "platform_global_maintenance"
 
 
-def get_platform_maintenance(db: Session) -> Dict[str, Any]:
+def get_platform_maintenance(db: Session, use_cache: bool = False) -> Dict[str, Any]:
+    """use_cache=True (the per-request gate) reuses the answer for a few seconds so ordinary API calls do not
+    each pay a database round trip; admin screens read it fresh."""
+    if use_cache:
+        now_mono = time.monotonic()
+        if _MAINT_CACHE["value"] is not None and (now_mono - _MAINT_CACHE["ts"]) < _CACHE_TTL_SECONDS:
+            return _MAINT_CACHE["value"]
+        value = get_platform_maintenance(db, use_cache=False)
+        _MAINT_CACHE["value"] = value
+        _MAINT_CACHE["ts"] = time.monotonic()
+        return value
     row = db.query(PlatformFeature).filter(PlatformFeature.key == PLATFORM_MAINTENANCE_KEY).first()
     if not row or (row.state or "").upper() != "ENABLED":
         return {"enabled": False, "message": None, "estimated_restore_at": None, "reason": None}
@@ -309,7 +324,7 @@ def check_path_allowed(path: str, db: Session) -> Tuple[bool, Optional[Dict[str,
     try:
         # 1. Platform-wide maintenance mode (blocks all farmer-facing APIs while keeping admin/auth recovery open)
         if not p.startswith("/api/auth"):
-            pm = get_platform_maintenance(db)
+            pm = get_platform_maintenance(db, use_cache=True)
             if pm.get("enabled"):
                 return False, {
                     "error": {

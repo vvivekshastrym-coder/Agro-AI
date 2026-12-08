@@ -1,6 +1,20 @@
 import { useEffect, useState } from "react";
-import { supabase } from "../lib/supabaseClient";
+import { apiUrl, getAccessToken } from "../lib/api";
 import { useApp } from "../lib/AppContext";
+
+async function pestRequest(path: string, init?: RequestInit) {
+  const token = await getAccessToken();
+  const res = await fetch(apiUrl(path), {
+    ...init,
+    headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) }
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const msg = body?.detail?.error?.message;
+    throw new Error(typeof msg === "string" ? msg : "");
+  }
+  return body;
+}
 
 interface Report {
   id: string;
@@ -36,16 +50,12 @@ export default function PestRadar() {
     setLoading(true);
     setError(null);
     try {
-      const since = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString();
-      const { data, error: err } = await supabase
-        .from("pest_reports")
-        .select("id, crop, symptom, village, created_at")
-        .ilike("village", `%${v}%`)
-        .gte("created_at", since)
-        .order("created_at", { ascending: false })
-        .limit(20);
-      if (err) throw err;
-      setReports(data || []);
+      if (v.trim().length < 2) {
+        setReports([]);
+        return;
+      }
+      const data = await pestRequest(`/api/pest-reports?village=${encodeURIComponent(v.trim())}`);
+      setReports(data.reports || []);
     } catch {
       setError("Could not load reports. Please try again.");
     } finally {
@@ -63,19 +73,16 @@ export default function PestRadar() {
     if (!crop.trim() || !symptom.trim() || !village.trim()) return;
     setSubmitting(true);
     try {
-      const { data: userData } = await supabase.auth.getUser();
-      await supabase.from("pest_reports").insert({
-        user_id: userData?.user?.id ?? null,
-        crop,
-        symptom,
-        village
+      await pestRequest("/api/pest-reports", {
+        method: "POST",
+        body: JSON.stringify({ crop: crop.trim(), symptom: symptom.trim(), village: village.trim() })
       });
       setCrop("");
       setSymptom("");
       setFormOpen(false);
       await scan(village);
-    } catch {
-      setError("Could not submit report. Please try again.");
+    } catch (err) {
+      setError((err as Error).message || "Could not submit report. Please try again.");
     } finally {
       setSubmitting(false);
     }

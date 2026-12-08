@@ -1,3 +1,4 @@
+import { getAccessToken } from "./api";
 const API_BASE_URL = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || "https://www.agroai.live").replace(/\/+$/, "");
 
 export type InputProduct = {
@@ -60,7 +61,7 @@ export async function fetchInputProducts(query: InputsQuery, signal?: AbortSigna
 }
 
 export async function sendInputInquiry(productId: string, message: string): Promise<void> {
-  const token = localStorage.getItem("agroToken");
+  const token = await getAccessToken();
   if (!token) throw new Error("Sign in to send a product inquiry.");
   const response = await fetch(`${API_BASE_URL}/api/market/inputs/${encodeURIComponent(productId)}/inquiries`, {
     method: "POST",

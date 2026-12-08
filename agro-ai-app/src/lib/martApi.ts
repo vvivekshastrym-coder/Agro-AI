@@ -1,4 +1,4 @@
-import { supabase } from "./supabaseClient";
+import { getAccessToken } from "./api";
 
 // Agro AI Mart — typed client for the shared catalogue API (/api/mart/v1).
 // The website (mart.html) calls exactly the same endpoints; the server decides visibility, prices and flags.
@@ -100,10 +100,10 @@ export type Ticket = { id: string; ticket_number: string; topic: string; subject
   messages?: { author: "customer" | "admin"; body: string; at: string }[] };
 
 async function authed<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const { data: { session } } = await supabase.auth.getSession();
-  if (!session?.access_token) throw new MartError("Sign in to order from Agro AI Mart.", 401, "SIGN_IN_REQUIRED");
+  const accessToken = await getAccessToken();
+  if (!accessToken) throw new MartError("Sign in to order from Agro AI Mart.", 401, "SIGN_IN_REQUIRED");
   const headers = new Headers(init.headers);
-  headers.set("Authorization", `Bearer ${session.access_token}`);
+  headers.set("Authorization", `Bearer ${accessToken}`);
   headers.set("X-Agro-Client", "android");
   if (init.body) headers.set("Content-Type", "application/json");
   const response = await fetch(`${API_BASE_URL}/api/mart/v1${path}`, { ...init, headers, cache: "no-store" });
@@ -120,14 +120,14 @@ export async function sellerRequest<T>(path: string, init: RequestInit = {}): Pr
 }
 
 export async function uploadSellerFile<T>(path: string, field: string, file: File, extra: Record<string, string> = {}): Promise<T> {
-  const { data: { session } } = await supabase.auth.getSession();
-  if (!session?.access_token) throw new MartError("Sign in to manage your seller account.", 401, "SIGN_IN_REQUIRED");
+  const accessToken = await getAccessToken();
+  if (!accessToken) throw new MartError("Sign in to manage your seller account.", 401, "SIGN_IN_REQUIRED");
   const body = new FormData();
   body.set(field, file);
   Object.entries(extra).forEach(([key, value]) => body.set(key, value));
   const response = await fetch(`${API_BASE_URL}/api/mart/v1${path}`, {
     method: "POST", body, cache: "no-store",
-    headers: { Authorization: `Bearer ${session.access_token}`, "X-Agro-Client": "android" },
+    headers: { Authorization: `Bearer ${accessToken}`, "X-Agro-Client": "android" },
   });
   const result = await response.json().catch(() => ({}));
   if (!response.ok) {

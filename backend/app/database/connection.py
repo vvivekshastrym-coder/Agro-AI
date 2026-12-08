@@ -86,10 +86,18 @@ else:
             _vercel_args['timeout'] = 5
         else:
             _vercel_args['connect_timeout'] = 5
+        # Fluid Compute reuses warm instances, so keep one connection open per instance instead of paying a
+        # fresh TCP+TLS+auth handshake to Supabase (~2.5 s) on every query. Extra connections (overflow) are
+        # closed after use, so many instances cannot exhaust the pooler. DB_POOL_ON_VERCEL=0 restores NullPool.
+        if os.getenv("DB_POOL_ON_VERCEL", "1").strip().lower() in ("0", "false", "no"):
+            _pool_kwargs = {"poolclass": NullPool}
+        else:
+            _pool_kwargs = {"pool_size": 1, "max_overflow": 4, "pool_pre_ping": True,
+                            "pool_recycle": 300, "pool_timeout": 8}
         _pg_engine = create_engine(
             DATABASE_URL,
             connect_args=_vercel_args,
-            poolclass=NullPool,
+            **_pool_kwargs,
         )
         try:
             from sqlalchemy import text as _sa_text

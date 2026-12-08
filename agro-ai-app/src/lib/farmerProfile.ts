@@ -1,4 +1,5 @@
 import { supabase } from "./supabaseClient";
+import { apiUrl, getAccessToken } from "./api";
 
 export interface NotificationPreferences {
   sms: boolean;
@@ -186,9 +187,66 @@ export function calculateProfileCompletion(profile?: Partial<FarmerProfile> | nu
 }
 
 /**
+ * Supabase profile rows are keyed by the Supabase auth UUID. Guest sessions ("guest_...") and other
+ * backend-issued ids are not UUIDs: querying with them makes Postgres reject the request (22P02),
+ * which used to log a 400 error on every screen for guest users.
+ */
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export function isSupabaseUserId(userId: string | null | undefined): userId is string {
+  return typeof userId === "string" && UUID_RE.test(userId);
+}
+
+
+/**
+ * Phone/email OTP farmers have a backend session only, and Supabase RLS on farmer_profiles rejects them.
+ * For them (anyone without a Supabase session) the profile lives behind /api/farmer-profile instead.
+ */
+async function usesBackendProfile(userId: string): Promise<boolean> {
+  if (!isSupabaseUserId(userId)) return true;
+  try {
+    const { data } = await supabase.auth.getSession();
+    return !data.session;
+  } catch {
+    return true;
+  }
+}
+
+type BackendFarm = Farm & { crops?: FarmCrop[] };
+let backendCropsCache: FarmCrop[] = [];
+
+async function backendRequest<T>(path: string, init?: RequestInit): Promise<T> {
+  const token = await getAccessToken();
+  const res = await fetch(apiUrl(path), {
+    ...init,
+    headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) }
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const message = body?.detail?.error?.message || (typeof body?.detail === "string" ? body.detail : "") ||
+      "Could not reach Agro AI. Please check your connection and try again.";
+    throw new Error(message);
+  }
+  return body as T;
+}
+
+async function loadBackendProfile(): Promise<{ profile: FarmerProfile | null; farms: BackendFarm[] }> {
+  const data = await backendRequest<{ profile: FarmerProfile | null; farms: BackendFarm[] }>("/api/farmer-profile");
+  backendCropsCache = (data.farms || []).flatMap((f) => f.crops || []);
+  return { profile: data.profile, farms: data.farms || [] };
+}
+
+/**
  * Fetch a farmer's profile from Supabase by user_id
  */
 export async function getFarmerProfile(userId: string): Promise<FarmerProfile | null> {
+  if (await usesBackendProfile(userId)) {
+    try {
+      return (await loadBackendProfile()).profile;
+    } catch (err) {
+      console.error("Error fetching farmer profile:", err);
+      return null;
+    }
+  }
   const { data, error } = await supabase
     .from("farmer_profiles")
     .select("*")
@@ -206,6 +264,14 @@ export async function getFarmerProfile(userId: string): Promise<FarmerProfile | 
  * Fetch all farms for a farmer
  */
 export async function getFarmerFarms(userId: string): Promise<Farm[]> {
+  if (await usesBackendProfile(userId)) {
+    try {
+      return (await loadBackendProfile()).farms;
+    } catch (err) {
+      console.error("Error fetching farms:", err);
+      return [];
+    }
+  }
   const { data, error } = await supabase
     .from("farmer_farms")
     .select("*")
@@ -224,6 +290,8 @@ export async function getFarmerFarms(userId: string): Promise<Farm[]> {
  */
 export async function getFarmCrops(farmIds: string[]): Promise<FarmCrop[]> {
   if (!farmIds || farmIds.length === 0) return [];
+  const cached = backendCropsCache.filter((c) => c.farm_id && farmIds.includes(c.farm_id));
+  if (cached.length > 0) return cached;
   const { data, error } = await supabase
     .from("farmer_farm_crops")
     .select("*")
@@ -241,6 +309,22 @@ export async function getFarmCrops(farmIds: string[]): Promise<FarmCrop[]> {
  * Save or update a farmer profile (Upserts on user_id)
  */
 export async function saveFarmerProfile(profile: Partial<FarmerProfile> & { user_id: string }): Promise<FarmerProfile> {
+  if (await usesBackendProfile(profile.user_id)) {
+    const { profile: saved } = await backendRequest<{ profile: FarmerProfile }>("/api/farmer-profile", {
+      method: "PUT",
+      body: JSON.stringify({
+        full_name: profile.full_name ?? "",
+        language: profile.language || "kn",
+        state: profile.state ?? "",
+        district: profile.district ?? "",
+        taluk: profile.taluk ?? "",
+        village: profile.village ?? "",
+        notification_preferences: profile.notification_preferences ?? null,
+        onboarding_status: profile.onboarding_status === "complete" ? "complete" : "draft"
+      })
+    });
+    return saved;
+  }
   const payload = {
     ...profile,
     updated_at: new Date().toISOString()
@@ -264,6 +348,34 @@ export async function saveFarmsAndCrops(
   farms: Farm[],
   cropsByFarmIndex: Record<number, FarmCrop[]>
 ): Promise<Farm[]> {
+  if (await usesBackendProfile(userId)) {
+    const num = (v: unknown) => (typeof v === "number" && !Number.isNaN(v) ? v : null);
+    const payload = farms.map((f, i) => ({
+      ...(f.id ? { id: f.id } : {}),
+      name: f.name || `Farm ${i + 1}`,
+      farming_types: f.farming_types || [],
+      area_value: num(f.area_value),
+      area_unit: f.area_unit || "acres",
+      ...(f.measurement_method ? { measurement_method: f.measurement_method } : {}),
+      ownership: f.ownership || "own",
+      irrigation: f.irrigation || [],
+      crops: (cropsByFarmIndex[i] || [])
+        .filter((c) => c.crop_name?.trim())
+        .map((c) => ({
+          ...(c.id ? { id: c.id } : {}),
+          crop_name: c.crop_name.trim(),
+          area_value: num(c.area_value),
+          sown_on: c.sown_on || null
+        }))
+    }));
+    const { farms: saved } = await backendRequest<{ farms: BackendFarm[] }>("/api/farmer-profile/farms", {
+      method: "PUT",
+      body: JSON.stringify({ farms: payload })
+    });
+    backendCropsCache = saved.flatMap((f) => f.crops || []);
+    return saved;
+  }
+
   const savedFarms: Farm[] = [];
 
   for (let i = 0; i < farms.length; i++) {

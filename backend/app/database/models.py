@@ -1204,6 +1204,39 @@ class AdminUser(Base):
     user = relationship('User')
 
 
+class FarmerAppProfile(Base):
+    """Farmer onboarding profile + farms for users who sign in through the backend (phone/email OTP).
+    Google sign-ins keep using Supabase `farmer_profiles`; those tables only accept Supabase sessions, so
+    OTP farmers previously could not save onboarding at all. Farms (with nested crops) are stored as JSON
+    because the app always reads and writes the whole list."""
+    __tablename__ = 'farmer_app_profiles'
+
+    user_id = Column(String, ForeignKey('users.id', ondelete='CASCADE'), primary_key=True)
+    full_name = Column(String(120), nullable=False, default="")
+    language = Column(String(10), nullable=False, default="kn")
+    state = Column(String(80), nullable=False, default="")
+    district = Column(String(80), nullable=False, default="")
+    taluk = Column(String(80), nullable=False, default="")
+    village = Column(String(120), nullable=False, default="", index=True)
+    notification_preferences = Column(JSON, nullable=True)
+    onboarding_status = Column(String(10), nullable=False, default="draft")
+    farms = Column(JSON, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class CommunityPestReport(Base):
+    """Village-level pest sightings shown in Pest Radar. Reporter identity is never returned publicly."""
+    __tablename__ = 'community_pest_reports'
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id = Column(String, ForeignKey('users.id', ondelete='SET NULL'), nullable=True, index=True)
+    crop = Column(String(60), nullable=False)
+    symptom = Column(String(500), nullable=False)
+    village = Column(String(120), nullable=False, index=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), index=True)
+
+
 class AdminMfaFactor(Base):
     """TOTP second factor for an administrator. Stored in its own table (not on admin_users) so the
     secret is isolated, RLS-locked and can be rolled out without altering an existing table.

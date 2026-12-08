@@ -98,6 +98,12 @@ else:
             apply_admin_security_migration_v2(engine)
     except Exception as _as_err:
         logger.warning("Admin security PostgreSQL migration notice: %s", _as_err)
+    try:
+        if "farmer_app_profiles_v1" not in _applied_migrations:
+            from .database.farmer_app_migration import apply_farmer_app_migration
+            apply_farmer_app_migration(engine)
+    except Exception as _fa_err:
+        logger.warning("Farmer app PostgreSQL migration notice: %s", _fa_err)
 
 # ─── Rate Limiter ─────────────────────────────────────────────
 limiter = Limiter(key_func=get_remote_address)
@@ -353,6 +359,9 @@ app.include_router(admin_company_partners_router.router, prefix='/api/admin/logi
 app.include_router(logistics.router,   prefix='/api/logistics',   tags=['Logistics'])
 app.include_router(marketplace.router, prefix='/api/market',      tags=['Input Marketplace'])
 app.include_router(drone.router,       prefix='/api/drone',       tags=['Drone Scout'])
+from .routers import farmer_app as farmer_app_router
+app.include_router(farmer_app_router.profile_router, prefix='/api/farmer-profile', tags=['Farmer Profile'])
+app.include_router(farmer_app_router.pest_router, prefix='/api/pest-reports', tags=['Pest Radar'])
 app.include_router(drone.admin_router, prefix='/api/admin/drone', tags=['Drone Operations Admin'])
 app.include_router(market.router,      prefix='/api/market',      tags=['Mandi Prices'])
 app.include_router(markets_router,     prefix='/api/markets',     tags=['Real-Time Mandi Markets'])
