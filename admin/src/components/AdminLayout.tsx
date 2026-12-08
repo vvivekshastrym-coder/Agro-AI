@@ -45,6 +45,7 @@ interface AdminLayoutProps {
 const NAV_ITEMS: NavItem[] = [
   { id: 'overview', moduleKey: 'overview', label: 'Overview', icon: <LayoutDashboard size={18} />, roles: ['super_admin', 'admin', 'staff', 'plan_manager', 'payment_manager', 'payment_staff', 'support_agent', 'content_manager', 'listing_reviewer', 'seller_reviewer', 'analyst'] },
   { id: 'governance', moduleKey: 'overview', label: 'Approvals & Governance', icon: <ShieldCheck size={18} />, roles: ['super_admin', 'admin', 'supervisor', 'plan_manager', 'payment_manager'] },
+  { id: 'logistics_ops', moduleKey: 'logistics', label: 'Logistics Operations', icon: <Truck size={18} />, roles: ['super_admin', 'admin', 'supervisor', 'staff', 'support_agent', 'analyst'] },
   { id: 'plans', moduleKey: 'subscription_plans', label: 'Subscription Plans', icon: <Tags size={18} />, roles: ['super_admin', 'admin', 'plan_manager'] },
   { id: 'feature_control', moduleKey: 'overview', label: 'Feature Controls', icon: <Sliders size={18} />, roles: ['super_admin', 'admin', 'analyst'] },
   { id: 'departments', moduleKey: 'overview', label: 'Departments & Teams', icon: <Building2 size={18} />, roles: ['super_admin', 'admin', 'supervisor', 'staff'] },

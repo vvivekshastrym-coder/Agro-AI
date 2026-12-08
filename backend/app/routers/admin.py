@@ -60,6 +60,7 @@ ADMIN_MODULES = [
     "audit_logs",
     "ai_limits",
     "governance",
+    "logistics",
 ]
 
 ADMIN_ACTIONS = [
@@ -202,6 +203,18 @@ DEFAULT_ROLE_PERMISSIONS: Dict[str, Dict[str, List[str]]] = {
         "audit_logs": [],
     },
 }
+
+# Logistics operations (build plan Phase 1). Staff run day-to-day bookings; resolving disputes and blocking drivers
+# need "approve"/"suspend" (mid admins); fare, fee and settings changes go through maker-checker ("edit" proposes).
+for _role, _acts in {
+    AdminUserRole.admin.value: ["read", "create", "edit", "approve", "suspend", "export"],
+    "supervisor": ["read", "create", "edit", "approve"],
+    AdminUserRole.staff.value: ["read", "create", "edit"],
+    "support_agent": ["read", "create"],
+    "analyst": ["read", "export"],
+}.items():
+    if _role in DEFAULT_ROLE_PERMISSIONS:
+        DEFAULT_ROLE_PERMISSIONS[_role]["logistics"] = _acts
 
 
 def get_hierarchy_level(admin: AdminUser) -> str:

@@ -7,7 +7,7 @@ const ITEMS = [
   { icon: "🐛", label: "Pest Radar", tier: "Must-have · live", to: "/pest-radar" },
   { icon: "🛒", label: "Inputs Compare", tier: "Verified listings", to: "/inputs" },
   { icon: "🛍️", label: "Agro AI Mart", tier: "Verified sellers · browse", to: "/mart" },
-  { icon: "🚚", label: "Logistics", tier: "Growth", soon: "logistics" },
+  { icon: "🚚", label: "Logistics", tier: "Growth", soon: "logistics", to: "/transport" },
   { icon: "💳", label: "Credit Score", tier: "Growth", soon: "credit" },
   { icon: "🚁", label: "Drone Services", tier: "Mobile app · approved providers", to: "/drone-services" },
   { icon: "🛰️", label: "Satellite Twin", tier: "Growth", soon: "satellite" },
@@ -64,7 +64,7 @@ export default function More() {
             onClick={() => navigate(it.to ?? `/coming-soon/${it.soon}`)}
             className="relative bg-white rounded-3xl p-3.5 shadow-soft border border-line cursor-pointer hover:border-forest/30 transition-all"
           >
-            {!it.to && (
+            {(!it.to || it.soon) && (
               <span className="absolute top-2.5 right-2.5 bg-saffron-pale text-[#8A4E0F] text-[9.5px] font-bold px-1.5 py-0.5 rounded-full">
                 Soon
               </span>

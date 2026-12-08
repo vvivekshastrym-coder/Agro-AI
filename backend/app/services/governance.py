@@ -584,3 +584,143 @@ def verify_stepup(db: Session, admin: AdminUser, code: Optional[str]) -> None:
     if step is None:
         raise _err(401, "STEPUP_REQUIRED", "Enter the current 6-digit code from your authenticator app to confirm.")
     factor.last_used_step = step
+
+
+# logistics: settings, fare table, village pre-booking fees (Phase 1) -----------------------------
+
+def _lgs_validate(db: Session, p: Dict[str, Any]) -> Tuple[str, str]:
+    from .logistics_core import validate_settings
+    validate_settings(p)
+    return "setting:logistics", "Logistics settings (" + ", ".join(sorted(p)) + ")"
+
+
+def _lgs_snapshot(db: Session, p: Dict[str, Any]) -> Any:
+    from .logistics_core import settings
+    return settings(db)
+
+
+def _lgs_apply(db: Session, p: Dict[str, Any], actor: str) -> None:
+    from .logistics_core import store_settings
+    store_settings(db, p, actor)
+
+
+register("lg_settings", Handler(
+    label="Logistics settings",
+    propose_permission=("logistics", "edit"),
+    validate=_lgs_validate, snapshot=_lgs_snapshot, apply=_lgs_apply,
+    revert=lambda db, p, before, actor: _lgs_apply(db, before or {}, actor),
+))
+
+
+def _fare_validate(db: Session, p: Dict[str, Any]) -> Tuple[str, str]:
+    from .logistics_core import validate_fare_rule
+    validate_fare_rule(p)
+    return f"fare:{p['vehicle_type']}", f"Fare rule for {p['vehicle_type']}"
+
+
+def _fare_snapshot(db: Session, p: Dict[str, Any]) -> Any:
+    from ..database.models import LgVehicleFare
+    from .logistics_core import FARE_FIELDS
+    row = db.query(LgVehicleFare).filter_by(vehicle_type=p["vehicle_type"]).first()
+    return {"exists": False} if row is None else {"exists": True, **{f: getattr(row, f) for f in FARE_FIELDS}}
+
+
+def _fare_write(db: Session, vehicle_type: str, values: Dict[str, Any], actor: str, delete: bool = False) -> None:
+    from ..database.models import LgVehicleFare
+    from .logistics_core import FARE_FIELDS
+    row = db.query(LgVehicleFare).filter_by(vehicle_type=vehicle_type).first()
+    if delete:
+        if row is not None:
+            db.delete(row)
+        return
+    if row is None:
+        row = LgVehicleFare(vehicle_type=vehicle_type)
+        db.add(row)
+    for f in FARE_FIELDS:
+        if f in values:
+            setattr(row, f, values[f])
+    row.updated_by = actor
+
+
+register("lg_fare", Handler(
+    label="Logistics fare rule",
+    propose_permission=("logistics", "edit"),
+    validate=_fare_validate, snapshot=_fare_snapshot,
+    apply=lambda db, p, actor: _fare_write(db, p["vehicle_type"], p, actor),
+    revert=lambda db, p, before, actor: _fare_write(db, p["vehicle_type"], before or {}, actor,
+                                                    delete=not (before or {}).get("exists")),
+))
+
+
+def _fee_validate(db: Session, p: Dict[str, Any]) -> Tuple[str, str]:
+    rows = p.get("rows")
+    if not isinstance(rows, list) or not 1 <= len(rows) <= 500:
+        raise _err(422, "INVALID_FEES", "Send 1 to 500 village fee rows.")
+    seen = set()
+    for r in rows:
+        if not isinstance(r, dict):
+            raise _err(422, "INVALID_FEES", "Each row needs state, district, village and fee_paise.")
+        key = tuple(" ".join(str(r.get(k) or "").strip().lower().split()) for k in ("state", "district", "village"))
+        if not all(key) or any(len(x) > 120 for x in key):
+            raise _err(422, "INVALID_FEES", "State, district and village are required ('*' for a default).")
+        if key in seen:
+            raise _err(422, "INVALID_FEES", f"Duplicate row: {'/'.join(key)}")
+        seen.add(key)
+        fee = r.get("fee_paise")
+        remove = r.get("remove") is True
+        if not remove and (isinstance(fee, bool) or not isinstance(fee, int) or not 0 <= fee <= 10_000_000):
+            raise _err(422, "INVALID_FEES", "fee_paise must be a whole number (paise).")
+    return "fees:villages", f"Village pre-booking fees ({len(rows)} row(s))"
+
+
+def _fee_key(r: Dict[str, Any]):
+    return tuple(" ".join(str(r.get(k) or "").strip().lower().split()) for k in ("state", "district", "village"))
+
+
+def _fee_snapshot(db: Session, p: Dict[str, Any]) -> Any:
+    from ..database.models import LgVillageFee
+    wanted = {_fee_key(r) for r in p["rows"]}
+    out = []
+    for row in db.query(LgVillageFee).all():
+        k = _fee_key({"state": row.state, "district": row.district, "village": row.village})
+        if k in wanted:
+            out.append({"state": row.state, "district": row.district, "village": row.village, "fee_paise": row.fee_paise})
+    return {"rows": out, "keys": [list(k) for k in wanted]}
+
+
+def _fee_apply(db: Session, p: Dict[str, Any], actor: str) -> None:
+    from ..database.models import LgVillageFee
+    existing = {_fee_key({"state": r.state, "district": r.district, "village": r.village}): r for r in db.query(LgVillageFee).all()}
+    for r in p["rows"]:
+        k = _fee_key(r)
+        row = existing.get(k)
+        if r.get("remove") is True:
+            if row is not None:
+                db.delete(row)
+            continue
+        if row is None:
+            db.add(LgVillageFee(state=r["state"].strip(), district=r["district"].strip(), village=r["village"].strip(),
+                                fee_paise=r["fee_paise"], updated_by=actor))
+        else:
+            row.fee_paise = r["fee_paise"]
+            row.updated_by = actor
+
+
+def _fee_revert(db: Session, p: Dict[str, Any], before: Any, actor: str) -> None:
+    from ..database.models import LgVillageFee
+    before = before or {"rows": [], "keys": []}
+    old = {_fee_key(r): r for r in before.get("rows", [])}
+    for row in db.query(LgVillageFee).all():
+        k = _fee_key({"state": row.state, "district": row.district, "village": row.village})
+        if list(k) in before.get("keys", []) and k not in old:
+            db.delete(row)
+    db.flush()
+    if old:
+        _fee_apply(db, {"rows": list(old.values())}, actor)
+
+
+register("lg_village_fees", Handler(
+    label="Village pre-booking fees",
+    propose_permission=("logistics", "edit"),
+    validate=_fee_validate, snapshot=_fee_snapshot, apply=_fee_apply, revert=_fee_revert,
+))

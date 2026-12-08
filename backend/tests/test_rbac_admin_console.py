@@ -72,7 +72,7 @@ def test_super_admin_head_identity_matrix_and_overview():
     me_data = me.json()
     assert me_data["hierarchy_level"] == "SUPER_ADMIN_HEAD"
     assert me_data["is_super_admin"] is True
-    assert len(me_data["authorized_modules"]) == 11  # 9 original modules + ai_limits + governance (Phase 0)
+    assert len(me_data["authorized_modules"]) == 12  # 9 original + ai_limits + governance (Phase 0) + logistics (Phase 1)
 
     matrix = client.get("/api/admin/roles/matrix", headers=sa_headers)
     assert matrix.status_code == 200

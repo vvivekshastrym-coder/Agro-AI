@@ -39,7 +39,7 @@ class _Strict(BaseModel):
 
 
 class ProposeBody(_Strict):
-    change_type: Literal["role_permissions", "ai_limits", "plan_publish"]
+    change_type: Literal["role_permissions", "ai_limits", "plan_publish", "lg_settings", "lg_fare", "lg_village_fees"]
     payload: Dict[str, Any]
     reason: str = Field(..., min_length=5, max_length=500)
     effective_at: Optional[datetime.datetime] = None

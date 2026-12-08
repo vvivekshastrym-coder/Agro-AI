@@ -3345,3 +3345,305 @@ class AppLaunchWaitlist(Base):
     phone = Column(String(30), nullable=True)
     feature_key = Column(String(60), nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+# ── LOGISTICS CORE (build plan Phase 1) ─────────────────────────────────────────
+# Built on approved Driver Network drivers (driver_profiles). Money is stored in paise (integers).
+# Fare and fee tables start EMPTY: the owner fills them in the admin panel under maker-checker.
+
+def _uuid() -> str:
+    return str(uuid.uuid4())
+
+
+class LgVehicleFare(Base):
+    """Fare rules per vehicle type (admin-managed under maker-checker). Never shown as a rupee quote to farmers
+    until road distance is available, unless the Super Admin turns on the labelled approximate test mode."""
+    __tablename__ = 'lg_vehicle_fares'
+
+    vehicle_type = Column(String(40), primary_key=True)
+    base_fare_paise = Column(Integer, nullable=False, default=0)
+    per_km_paise = Column(Integer, nullable=False, default=0)
+    km_slabs = Column(JSON, default=list)              # [{"up_to_km": 10, "per_km_paise": 3000}, ...]
+    per_quintal_paise = Column(Integer, nullable=False, default=0)
+    free_wait_minutes = Column(Integer, nullable=False, default=0)
+    wait_per_minute_paise = Column(Integer, nullable=False, default=0)
+    loading_paise = Column(Integer, nullable=False, default=0)
+    unloading_paise = Column(Integer, nullable=False, default=0)
+    night_percent = Column(Integer, nullable=False, default=0)
+    rough_road_paise = Column(Integer, nullable=False, default=0)
+    minimum_fare_paise = Column(Integer, nullable=False, default=0)
+    rounding_paise = Column(Integer, nullable=False, default=100)
+    platform_fee_paise = Column(Integer, nullable=False, default=0)   # internal; never shown to farmers
+    is_active = Column(Boolean, nullable=False, default=True)
+    updated_by = Column(String, nullable=True)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class LgVillageFee(Base):
+    """Village pre-booking fee table. One row per village/area; a row with village='*' is the district default
+    and state='*' district='*' village='*' is the global default for unlisted villages."""
+    __tablename__ = 'lg_village_fees'
+    __table_args__ = (UniqueConstraint('state', 'district', 'village', name='uq_lg_village_fee'),)
+
+    id = Column(String, primary_key=True, default=_uuid)
+    state = Column(String(80), nullable=False)
+    district = Column(String(80), nullable=False)
+    village = Column(String(120), nullable=False)
+    fee_paise = Column(Integer, nullable=False)
+    updated_by = Column(String, nullable=True)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class LgCustomerContact(Base):
+    """A farmer booked by staff over the phone (may have no smartphone). Consent method is recorded."""
+    __tablename__ = 'lg_customer_contacts'
+
+    id = Column(String, primary_key=True, default=_uuid)
+    phone = Column(String(15), nullable=False, index=True)
+    name = Column(String(120), nullable=False)
+    village = Column(String(120), nullable=True)
+    district = Column(String(80), nullable=True)
+    state = Column(String(80), nullable=True)
+    user_id = Column(String, ForeignKey('users.id', ondelete='SET NULL'), nullable=True, index=True)
+    consent_method = Column(String(30), nullable=False)       # phone_call_verbal | written | in_app
+    consent_text = Column(String(400), nullable=False)
+    consent_recorded_by = Column(String, nullable=False)
+    consent_at = Column(DateTime(timezone=True), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class LgBooking(Base):
+    __tablename__ = 'lg_bookings'
+
+    id = Column(String, primary_key=True, default=_uuid)
+    ref = Column(String(20), nullable=False, unique=True, index=True)
+    channel = Column(String(10), nullable=False)              # app | staff
+    farmer_user_id = Column(String, ForeignKey('users.id', ondelete='SET NULL'), nullable=True, index=True)
+    contact_id = Column(String, ForeignKey('lg_customer_contacts.id', ondelete='SET NULL'), nullable=True, index=True)
+    created_by = Column(String, nullable=False)
+    status = Column(String(20), nullable=False, default='awaiting_fee', index=True)
+    # pickup: village-first (farms rarely have street addresses)
+    pickup_village = Column(String(120), nullable=False)
+    pickup_taluk = Column(String(80), nullable=True)
+    pickup_district = Column(String(80), nullable=False, index=True)
+    pickup_state = Column(String(80), nullable=False)
+    pickup_pincode = Column(String(6), nullable=True)
+    pickup_landmark = Column(String(200), nullable=True)
+    pickup_lat = Column(Float, nullable=True)
+    pickup_lng = Column(Float, nullable=True)
+    drop_name = Column(String(160), nullable=False)
+    drop_address = Column(String(300), nullable=True)
+    drop_district = Column(String(80), nullable=True)
+    drop_lat = Column(Float, nullable=True)
+    drop_lng = Column(Float, nullable=True)
+    goods = Column(String(120), nullable=False)
+    weight_kg = Column(Integer, nullable=False)
+    vehicle_type = Column(String(40), nullable=False, index=True)
+    pickup_window_start = Column(DateTime(timezone=True), nullable=True)
+    pickup_window_end = Column(DateTime(timezone=True), nullable=True)
+    perishable = Column(Boolean, nullable=False, default=False)
+    notes = Column(String(500), nullable=True)
+    # pre-booking fee (separate line, added once)
+    prebooking_fee_paise = Column(Integer, nullable=False, default=0)
+    fee_status = Column(String(24), nullable=False, default='pending')   # pending|paid_online|received_offline|collect_by_driver|collected_by_driver|refunded|kept|waived
+    fee_receipt_ref = Column(String(80), nullable=True)
+    fee_recorded_by = Column(String, nullable=True)
+    fee_recorded_at = Column(DateTime(timezone=True), nullable=True)
+    # quote and rate lock
+    distance_km = Column(Float, nullable=True)                 # entered by hand (no maps in this build)
+    quote = Column(JSON, nullable=True)                        # approximate fare snapshot incl. rules used
+    agreed_rate_paise = Column(Integer, nullable=True)
+    rate_proposed_by = Column(String, nullable=True)
+    rate_locked_at = Column(DateTime(timezone=True), nullable=True)
+    rate_locked_by = Column(String, nullable=True)
+    rate_locked_via = Column(String(20), nullable=True)        # farmer_app | staff_phone
+    rate_flagged = Column(Boolean, nullable=False, default=False)
+    # dispatch
+    driver_profile_id = Column(String, ForeignKey('driver_profiles.id', ondelete='SET NULL'), nullable=True, index=True)
+    driver_vehicle_id = Column(String, ForeignKey('driver_vehicles.id', ondelete='SET NULL'), nullable=True)
+    dispatch_wave = Column(Integer, nullable=False, default=0)
+    wave_expires_at = Column(DateTime(timezone=True), nullable=True)
+    assigned_at = Column(DateTime(timezone=True), nullable=True)
+    assigned_by = Column(String, nullable=True)               # 'dispatch' or a staff user id
+    # PINs: hashed for checking, encrypted so the farmer/staff can see them; never sent to the driver
+    pickup_pin_hash = Column(String(64), nullable=True)
+    pickup_pin_enc = Column(Text, nullable=True)
+    pickup_pin_used_at = Column(DateTime(timezone=True), nullable=True)
+    pickup_pin_attempts = Column(Integer, nullable=False, default=0)
+    drop_pin_hash = Column(String(64), nullable=True)
+    drop_pin_enc = Column(Text, nullable=True)
+    drop_pin_used_at = Column(DateTime(timezone=True), nullable=True)
+    drop_pin_attempts = Column(Integer, nullable=False, default=0)
+    # trip milestones
+    arrived_at = Column(DateTime(timezone=True), nullable=True)
+    started_at = Column(DateTime(timezone=True), nullable=True)
+    delivered_at = Column(DateTime(timezone=True), nullable=True)
+    completed_at = Column(DateTime(timezone=True), nullable=True)
+    # fare paid farmer -> driver directly (cash/UPI)
+    fare_received_paise = Column(Integer, nullable=True)
+    fare_method = Column(String(10), nullable=True)            # cash | upi
+    fare_received_at = Column(DateTime(timezone=True), nullable=True)
+    fare_confirmed_by_farmer_at = Column(DateTime(timezone=True), nullable=True)
+    # cancellation
+    cancelled_at = Column(DateTime(timezone=True), nullable=True)
+    cancelled_by_role = Column(String(20), nullable=True)      # farmer | driver | staff | system
+    cancel_kind = Column(String(30), nullable=True)            # farmer_cancel | driver_cancel | farmer_no_show | driver_no_show | admin_cancel
+    cancel_reason = Column(String(500), nullable=True)
+    # safety
+    share_token = Column(String(48), nullable=True, unique=True)
+    share_expires_at = Column(DateTime(timezone=True), nullable=True)
+    sos_at = Column(DateTime(timezone=True), nullable=True)
+    needs_review = Column(Boolean, nullable=False, default=False, index=True)
+    version = Column(Integer, nullable=False, default=1)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), index=True)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class LgDispatchOffer(Base):
+    __tablename__ = 'lg_dispatch_offers'
+    __table_args__ = (UniqueConstraint('booking_id', 'driver_profile_id', name='uq_lg_offer_driver'),)
+
+    id = Column(String, primary_key=True, default=_uuid)
+    booking_id = Column(String, ForeignKey('lg_bookings.id', ondelete='CASCADE'), nullable=False, index=True)
+    driver_profile_id = Column(String, ForeignKey('driver_profiles.id', ondelete='CASCADE'), nullable=False, index=True)
+    driver_vehicle_id = Column(String, nullable=True)
+    wave = Column(Integer, nullable=False)
+    distance_km = Column(Float, nullable=True)                 # straight-line, approximate
+    status = Column(String(12), nullable=False, default='offered', index=True)  # offered|accepted|declined|expired|lost|withdrawn
+    offered_at = Column(DateTime(timezone=True), server_default=func.now())
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    responded_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class LgTripEvent(Base):
+    """Append-only trip history. client_event_id makes offline sync idempotent."""
+    __tablename__ = 'lg_trip_events'
+
+    id = Column(String, primary_key=True, default=_uuid)
+    booking_id = Column(String, ForeignKey('lg_bookings.id', ondelete='CASCADE'), nullable=False, index=True)
+    kind = Column(String(40), nullable=False)
+    from_status = Column(String(20), nullable=True)
+    to_status = Column(String(20), nullable=True)
+    actor_id = Column(String, nullable=True)
+    actor_role = Column(String(20), nullable=False)
+    data = Column(JSON, default=dict)
+    client_event_id = Column(String(64), nullable=True, unique=True)
+    happened_at = Column(DateTime(timezone=True), nullable=True)   # device time for offline events
+    offline = Column(Boolean, nullable=False, default=False)
+    flagged = Column(Boolean, nullable=False, default=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), index=True)
+
+
+class LgTripPhoto(Base):
+    __tablename__ = 'lg_trip_photos'
+
+    id = Column(String, primary_key=True, default=_uuid)
+    booking_id = Column(String, ForeignKey('lg_bookings.id', ondelete='CASCADE'), nullable=False, index=True)
+    kind = Column(String(20), nullable=False)                  # load | delivery | weighbridge | gate | damage
+    storage_key = Column(String(300), nullable=False)
+    sha256 = Column(String(64), nullable=False)
+    size_bytes = Column(Integer, nullable=False)
+    uploaded_by = Column(String, nullable=False)
+    taken_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class LgLedgerEntry(Base):
+    """Driver balance with Agro AI. Positive = driver owes Agro AI (e.g. a pre-booking fee the driver collected)."""
+    __tablename__ = 'lg_ledger'
+
+    id = Column(String, primary_key=True, default=_uuid)
+    driver_profile_id = Column(String, ForeignKey('driver_profiles.id', ondelete='CASCADE'), nullable=False, index=True)
+    booking_id = Column(String, ForeignKey('lg_bookings.id', ondelete='SET NULL'), nullable=True, index=True)
+    kind = Column(String(30), nullable=False)                  # fee_collected | settlement | adjustment
+    amount_paise = Column(Integer, nullable=False)
+    reference = Column(String(80), nullable=True)
+    note = Column(String(300), nullable=True)
+    recorded_by = Column(String, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), index=True)
+
+
+class LgDriverStanding(Base):
+    """Reliability score, block state and appeals for a driver."""
+    __tablename__ = 'lg_driver_standing'
+
+    driver_profile_id = Column(String, ForeignKey('driver_profiles.id', ondelete='CASCADE'), primary_key=True)
+    reliability_points = Column(Integer, nullable=False, default=0)   # penalties (cancellations, no-shows)
+    completed_trips = Column(Integer, nullable=False, default=0)
+    cancelled_trips = Column(Integer, nullable=False, default=0)
+    rating_sum = Column(Integer, nullable=False, default=0)
+    rating_count = Column(Integer, nullable=False, default=0)
+    blocked = Column(Boolean, nullable=False, default=False)
+    block_reason = Column(String(300), nullable=True)
+    blocked_by = Column(String, nullable=True)
+    blocked_at = Column(DateTime(timezone=True), nullable=True)
+    appeal_text = Column(String(1000), nullable=True)
+    appeal_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class LgRating(Base):
+    __tablename__ = 'lg_ratings'
+    __table_args__ = (UniqueConstraint('booking_id', 'rater_role', name='uq_lg_rating_once'),)
+
+    id = Column(String, primary_key=True, default=_uuid)
+    booking_id = Column(String, ForeignKey('lg_bookings.id', ondelete='CASCADE'), nullable=False, index=True)
+    rater_role = Column(String(10), nullable=False)            # farmer | driver
+    rater_id = Column(String, nullable=False)
+    stars = Column(Integer, nullable=False)
+    comment = Column(String(500), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class LgDispute(Base):
+    __tablename__ = 'lg_disputes'
+
+    id = Column(String, primary_key=True, default=_uuid)
+    booking_id = Column(String, ForeignKey('lg_bookings.id', ondelete='CASCADE'), nullable=False, index=True)
+    raised_by = Column(String, nullable=False)
+    raised_role = Column(String(10), nullable=False)           # farmer | driver | staff
+    category = Column(String(20), nullable=False)              # damaged | missing | overcharging | no_show | other
+    description = Column(String(2000), nullable=False)
+    status = Column(String(12), nullable=False, default='open', index=True)  # open | in_review | resolved
+    assigned_to = Column(String, nullable=True)
+    outcome = Column(String(30), nullable=True)                # favour_farmer | favour_driver | split | no_fault
+    resolution = Column(String(2000), nullable=True)
+    resolved_by = Column(String, nullable=True)
+    resolved_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), index=True)
+
+
+class LgNotification(Base):
+    """In-app inbox. dedupe_key prevents duplicate sends for the same event."""
+    __tablename__ = 'lg_notifications'
+
+    id = Column(String, primary_key=True, default=_uuid)
+    user_id = Column(String, ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    booking_id = Column(String, ForeignKey('lg_bookings.id', ondelete='CASCADE'), nullable=True, index=True)
+    template = Column(String(40), nullable=False)
+    language = Column(String(5), nullable=False, default='en')
+    title = Column(String(150), nullable=False)
+    body = Column(String(600), nullable=False)
+    dedupe_key = Column(String(160), nullable=False, unique=True)
+    read_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), index=True)
+
+
+class LgStaffTask(Base):
+    """Work for staff: 'notify manually' messages (until WhatsApp/SMS are connected), no driver found,
+    unconfirmed offline handoffs, SOS, large rate differences, overdue balances, disputes and appeals."""
+    __tablename__ = 'lg_staff_tasks'
+
+    id = Column(String, primary_key=True, default=_uuid)
+    kind = Column(String(30), nullable=False, index=True)
+    booking_id = Column(String, ForeignKey('lg_bookings.id', ondelete='CASCADE'), nullable=True, index=True)
+    district = Column(String(80), nullable=True, index=True)
+    priority = Column(String(8), nullable=False, default='normal')   # urgent | normal
+    title = Column(String(200), nullable=False)
+    prefilled_text = Column(String(1000), nullable=True)
+    phone_hint = Column(String(20), nullable=True)               # masked, e.g. +91******1234
+    dedupe_key = Column(String(160), nullable=False, unique=True)
+    status = Column(String(10), nullable=False, default='open', index=True)  # open | done
+    done_by = Column(String, nullable=True)
+    done_at = Column(DateTime(timezone=True), nullable=True)
+    done_note = Column(String(300), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), index=True)

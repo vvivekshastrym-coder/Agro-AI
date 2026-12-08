@@ -110,6 +110,12 @@ else:
             apply_governance_migration(engine)
     except Exception as _gv_err:
         logger.warning("Governance PostgreSQL migration notice: %s", _gv_err)
+    try:
+        if "logistics_core_v1" not in _applied_migrations:
+            from .database.logistics_core_migration import apply_logistics_core_migration
+            apply_logistics_core_migration(engine)
+    except Exception as _lc_err:
+        logger.warning("Logistics core PostgreSQL migration notice: %s", _lc_err)
 
 # ─── Rate Limiter ─────────────────────────────────────────────
 limiter = Limiter(key_func=get_remote_address)
@@ -362,6 +368,9 @@ app.include_router(datasets_internal.router, prefix='/api/internal/datasets', ta
 from .routers import company_partners as company_partners_router, admin_company_partners as admin_company_partners_router
 app.include_router(company_partners_router.router, prefix='/api/logistics/company-application', tags=['Transport Company Partners'])  # before logistics.router
 app.include_router(admin_company_partners_router.router, prefix='/api/admin/logistics/companies', tags=['Transport Company Partners Admin'])  # before admin.router
+from .routers import logistics_v2 as logistics_v2_router
+app.include_router(logistics_v2_router.router, prefix='/api/logistics/v2', tags=['Logistics Core (Phase 1)'])  # before logistics.router
+app.include_router(logistics_v2_router.share_router, prefix='/api/trip-share', tags=['Trip Share'])
 app.include_router(logistics.router,   prefix='/api/logistics',   tags=['Logistics'])
 app.include_router(marketplace.router, prefix='/api/market',      tags=['Input Marketplace'])
 app.include_router(drone.router,       prefix='/api/drone',       tags=['Drone Scout'])
@@ -394,6 +403,9 @@ app.include_router(admin_mart_v1_orders_router.internal_router, prefix='/api/int
 app.include_router(mart_v1_orders_router.router, prefix='/api/mart/v1', tags=['Agro AI Mart (Phase 2)'])
 from .routers import admin_governance as admin_governance_router, coming_soon as coming_soon_router
 app.include_router(admin_governance_router.router, prefix='/api/admin/governance', tags=['Admin Governance'])  # before admin.router
+from .routers import admin_logistics_v2 as admin_logistics_v2_router
+app.include_router(admin_logistics_v2_router.router, prefix='/api/admin/logistics/v2', tags=['Logistics Core Admin'])  # before admin.router
+app.include_router(admin_logistics_v2_router.internal_router, prefix='/api/internal/logistics', tags=['Logistics Core Jobs'])
 app.include_router(coming_soon_router.router, prefix='/api/coming-soon', tags=['Coming Soon'])
 app.include_router(admin.router,       prefix='/api/admin',       tags=['Admin Console'])
 app.include_router(plans.router,       prefix='/api/plans',       tags=['Subscription Plans'])
