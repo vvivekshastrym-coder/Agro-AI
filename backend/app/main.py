@@ -93,6 +93,9 @@ else:
         if "admin_security_v1" not in _applied_migrations:
             from .database.admin_security_migration import apply_admin_security_migration
             apply_admin_security_migration(engine)
+        if "admin_security_v2" not in _applied_migrations:
+            from .database.admin_security_migration import apply_admin_security_migration_v2
+            apply_admin_security_migration_v2(engine)
     except Exception as _as_err:
         logger.warning("Admin security PostgreSQL migration notice: %s", _as_err)
 

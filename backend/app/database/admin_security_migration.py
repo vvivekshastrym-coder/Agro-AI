@@ -145,3 +145,32 @@ def apply_admin_security_migration(engine: Engine) -> bool:
         )
     logger.info("Applied PostgreSQL migration: %s", MIGRATION_NAME)
     return True
+
+
+MIGRATION_V2 = "admin_security_v2"
+# Tables the public API may READ (through RLS policies) but must never write. RLS already blocks the
+# writes; revoking the grants as well means a future policy mistake cannot silently re-open them.
+PUBLIC_READ_ONLY_TABLES = ("mandi_prices",)
+
+
+def apply_admin_security_migration_v2(engine: Engine) -> bool:
+    if not engine.dialect.name.startswith("postgres"):
+        return False
+    with engine.begin() as conn:
+        if conn.execute(text("SELECT 1 FROM drone_schema_migrations WHERE name = :n"), {"n": MIGRATION_V2}).first():
+            return False
+        for table in PUBLIC_READ_ONLY_TABLES:
+            if not _table_exists(conn, table):
+                continue
+            _exec(
+                conn,
+                "DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='anon') THEN "
+                f"EXECUTE 'REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.\"{table}\" FROM anon, authenticated'; END IF; END $$",
+                f"revoke writes {table}",
+            )
+        conn.execute(
+            text("INSERT INTO drone_schema_migrations (name) VALUES (:n) ON CONFLICT (name) DO NOTHING"),
+            {"n": MIGRATION_V2},
+        )
+    logger.info("Applied PostgreSQL migration: %s", MIGRATION_V2)
+    return True
