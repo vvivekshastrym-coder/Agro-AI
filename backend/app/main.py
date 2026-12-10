@@ -686,6 +686,16 @@ async def serve_login():
     raise HTTPException(status_code=404, detail="Page not found")
 
 
+@app.get("/auth/callback", include_in_schema=False)
+async def serve_auth_callback():
+    """OAuth return URL. index.html finishes the Supabase code exchange client-side.
+    Mirrors the /auth/callback -> /index.html rewrite in vercel.json for local runs."""
+    f = os.path.join(project_root, "index.html")
+    if os.path.isfile(f):
+        return FileResponse(f, headers={"Cache-Control": "no-store"})
+    raise HTTPException(status_code=404, detail="Page not found")
+
+
 @app.get("/cookies", include_in_schema=False)
 async def serve_cookie_policy():
     cookies_file = os.path.join(project_root, "cookies.html")
