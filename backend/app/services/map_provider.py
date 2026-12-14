@@ -116,12 +116,12 @@ class GoogleProvider:
         self.api_key = api_key
         self.db = db
 
-    def _check_budget(self, sku: str) -> Optional[str]:
+    def _check_budget(self, sku: str, units: int = 1) -> Optional[str]:
         if not self.db:
             return None
         from .security_rate_limiter import check_and_increment_map_budget
 
-        allowed, reason = check_and_increment_map_budget(self.db, sku, SKU_COST_INR.get(sku, 0.5))
+        allowed, reason = check_and_increment_map_budget(self.db, sku, SKU_COST_INR.get(sku, 0.5) * units)
         return None if allowed else reason
 
     def _record_status(self, request_id: str, error: Optional[str] = None) -> None:
@@ -210,6 +210,10 @@ class GoogleProvider:
                     json={"input": query, "includedRegionCodes": ["in"]},
                 )
             data = r.json()
+            if r.status_code != 200 or "error" in data:
+                msg = f"Autocomplete unavailable (HTTP {r.status_code})."
+                self._record_status(req_id, msg)
+                return MapResult(available=False, reason=msg, provider="google", request_id=req_id)
             suggestions = [
                 {
                     "place_id": s.get("placePrediction", {}).get("placeId"),
@@ -289,7 +293,7 @@ class GoogleProvider:
     ) -> MapResult:
         for pt in origins + destinations:
             validate_india_coords(pt["lat"], pt["lng"])
-        err = self._check_budget("route_matrix")
+        err = self._check_budget("route_matrix", units=len(origins) * len(destinations))
         if err:
             return MapResult(available=False, reason=err, provider="google")
         req_id = f"gmaps-mtx-{uuid.uuid4().hex[:10]}"
