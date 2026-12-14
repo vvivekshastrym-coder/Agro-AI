@@ -1,4 +1,5 @@
 import { useNavigate } from "react-router-dom";
+import OpenedNotice from "../components/OpenedNotice";
 import { useApp } from "../lib/AppContext";
 import { calculateProfileCompletion } from "../lib/farmerProfile";
 
@@ -19,6 +20,8 @@ export default function Home() {
 
   return (
     <div className="flex flex-col gap-4 p-4 lg:grid lg:grid-cols-4 lg:gap-6 lg:p-8">
+      <OpenedNotice />
+
       {/* Onboarding Incomplete Alert Banner */}
       {isProfileIncomplete && (
         <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-between shadow-sm animate-fade-in lg:col-span-4">

@@ -663,3 +663,27 @@ def test_logistics_api_is_app_only():
     farmer_h, _ = _user()
     r = client.get(f"{API}/bookings", headers=dict(farmer_h, **{"X-Agro-Client": "web"}))
     assert r.status_code in (403, 404)
+
+
+def test_waiting_list_is_told_only_once_booking_is_really_open():
+    waiting, _ = _user()
+    other, _ = _user()
+    assert client.post("/api/coming-soon/logistics/notify", headers=waiting).status_code == 200
+    mine = lambda h: client.get("/api/coming-soon/mine", headers=h).json()
+
+    assert mine(waiting)["opened"] == [{"key": "logistics", "title": "Transport booking",
+                                        "districts": [DISTRICT], "path": "/transport"}]
+    assert mine(other)["opened"] == []  # did not ask
+
+    with SessionLocal() as db:
+        L.store_settings(db, {"booking_enabled": False}, None)
+        db.commit()
+    try:
+        assert mine(waiting)["opened"] == []  # still closed: say nothing
+    finally:
+        with SessionLocal() as db:
+            L.store_settings(db, {"booking_enabled": True}, None)
+            db.commit()
+
+    client.delete("/api/coming-soon/logistics/notify", headers=waiting)
+    assert mine(waiting)["opened"] == []  # turned the alert off
