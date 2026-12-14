@@ -7,7 +7,7 @@ text, its version and the time it was given, and can be withdrawn at any time. G
 from __future__ import annotations
 
 import datetime
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from ..auth.deps import get_current_user
 from ..database.connection import get_db
 from ..database.models import FeatureInterest, User
+from ..services import logistics_core as logistics
 
 router = APIRouter()
 
@@ -53,10 +54,23 @@ def list_coming_soon() -> Dict[str, object]:
     }
 
 
+def _opened(db: Session, key: str) -> Optional[Dict[str, object]]:
+    """Details when a waiting-list feature has really opened. Only logistics can open today."""
+    if key != "logistics":
+        return None
+    cfg = logistics.settings(db)
+    districts = [d.get("district") for d in cfg.get("pilot_districts") or [] if d.get("district")]
+    if not cfg.get("booking_enabled") or not districts:
+        return None
+    return {"key": key, "title": "Transport booking", "districts": districts, "path": "/transport"}
+
+
 @router.get("/mine")
-def my_interest(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> Dict[str, List[str]]:
+def my_interest(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> Dict[str, object]:
     rows = db.query(FeatureInterest).filter(FeatureInterest.user_id == user.id, FeatureInterest.withdrawn_at.is_(None)).all()
-    return {"subscribed": sorted(r.feature_key for r in rows)}
+    subscribed = sorted(r.feature_key for r in rows)
+    # "opened" is the in-app message promised to people who asked to be told.
+    return {"subscribed": subscribed, "opened": [o for o in (_opened(db, k) for k in subscribed) if o]}
 
 
 @router.post("/{feature_key}/notify")

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import OpenedNotice from "../components/OpenedNotice";
 import { useApp } from "../lib/AppContext";
 import { AgroLogo } from "../components/AgroLogo";
 import { Icon, type IconName } from "../components/Icon";
@@ -55,6 +56,8 @@ export default function Home() {
       </div>
 
       <div className="flex flex-col gap-3.5 px-4">
+        <OpenedNotice />
+
         {isProfileIncomplete && (
           <button onClick={() => navigate("/onboarding")} className="card flex items-center justify-between gap-3 !bg-saffron-pale text-left">
             <span>
