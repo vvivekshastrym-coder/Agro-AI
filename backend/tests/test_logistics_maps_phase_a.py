@@ -14,8 +14,10 @@ from app.database.models import (
     AdminUserRole,
     AppFeatureConfig,
     Driver,
+    DriverLocation,
     LogisticsTrip,
     MapBudgetConfig,
+    TripLocationConsent,
     TripStatus,
     User,
     UserRole,
@@ -110,7 +112,7 @@ def test_globally_disabled_feature_and_wrong_role_rejected(ctx):
 
 
 def test_invalid_coords_and_farm_gate_pins(ctx):
-    _, _, _, _, _ = ctx
+    db, current, farmer, driver_user, _ = ctx
     client = TestClient(app)
 
     # Outside India bounds -> 400
@@ -121,13 +123,21 @@ def test_invalid_coords_and_farm_gate_pins(ctx):
     ok = client.post("/api/maps/farm-pins", json={"label": "Mandya Gate", "lat": 12.52, "lng": 76.89})
     assert ok.status_code == 200
     pin_id = ok.json()["id"]
+
+    # Neither the owner nor a driver without a job for this farmer can mark it verified
+    assert client.post(f"/api/maps/farm-pins/{pin_id}/verify").status_code == 404
+    current["user"] = driver_user
+    assert client.post(f"/api/maps/farm-pins/{pin_id}/verify").status_code == 404
+
+    _add_trip(db)
     ver = client.post(f"/api/maps/farm-pins/{pin_id}/verify")
     assert ver.status_code == 200
     assert ver.json()["verified_by_driver"] is True
 
 
 def test_rate_limit_429_and_budget_cap_and_provider_failure(ctx, monkeypatch):
-    db, _, _, _, _ = ctx
+    db, current, _, _, super_admin_u = ctx
+    current["user"] = super_admin_u
     client = TestClient(app)
 
     # Route Matrix limit is 3/min/user -> 4th call returns 429
@@ -161,22 +171,7 @@ def test_location_consent_and_delivery_status_audit(ctx):
     db, current, farmer, driver_user, _ = ctx
     client = TestClient(app)
 
-    trip = LogisticsTrip(
-        id="trip-1",
-        farmer_id="farmer-1",
-        driver_id="driver-1",
-        pickup_address="Mandya",
-        pickup_lat=12.52,
-        pickup_lon=76.89,
-        dest_address="Bengaluru",
-        dest_lat=12.97,
-        dest_lon=77.59,
-        crop_type="Tomato",
-        quantity_tons=1.0,
-        status=TripStatus.DRIVER_ASSIGNED,
-    )
-    db.add(trip)
-    db.commit()
+    _add_trip(db)
 
     # Without driver consent, farmer sees available=False
     current["user"] = farmer
@@ -195,3 +190,87 @@ def test_location_consent_and_delivery_status_audit(ctx):
     assert s_res.status_code == 200
     assert s_res.json()["audit_logged"] is True
     assert db.query(AdminAuditLog).filter(AdminAuditLog.action == "trip_status_delivered").count() == 1
+
+
+def _add_trip(db, status=TripStatus.DRIVER_ASSIGNED):
+    db.add(LogisticsTrip(
+        id="trip-1", farmer_id="farmer-1", driver_id="driver-1", pickup_address="Mandya",
+        pickup_lat=12.52, pickup_lon=76.89, dest_address="Bengaluru", dest_lat=12.97, dest_lon=77.59,
+        crop_type="Tomato", quantity_tons=1.0, status=status,
+    ))
+    db.commit()
+
+
+def _other_driver(db):
+    user = User(id="driver-u2", role=UserRole.driver, full_name="Driver Two", phone="+919999900003", is_verified=True)
+    db.add_all([user, Driver(id="driver-2", user_id="driver-u2", verification_status=VerificationStatus.verified)])
+    db.commit()
+    return user
+
+
+def test_only_the_assigned_driver_controls_a_trip(ctx):
+    db, current, farmer, driver_user, _ = ctx
+    client = TestClient(app)
+    _add_trip(db)
+    stranger = _other_driver(db)
+
+    for who in (farmer, stranger):
+        current["user"] = who
+        assert client.post("/api/maps/trips/trip-1/location-consent", json={"consent_granted": True}).status_code == 404
+        assert client.post("/api/maps/trips/trip-1/status", json={"status": "delivered"}).status_code == 404
+    assert db.query(TripLocationConsent).count() == 0
+    assert db.query(AdminAuditLog).filter(AdminAuditLog.target_id == "trip-1").count() == 0
+
+
+def test_consent_and_position_belong_to_one_driver_and_trip(ctx):
+    db, current, farmer, driver_user, _ = ctx
+    client = TestClient(app)
+    _add_trip(db)
+    current["user"] = driver_user
+    assert client.post("/api/maps/trips/trip-1/location-consent", json={"consent_granted": True}).status_code == 200
+
+    # A ping that is not tagged with this trip is never shown to the farmer
+    db.add(DriverLocation(id="loc-other", driver_id="driver-1", trip_id=None, lat=13.0, lon=77.0))
+    db.commit()
+    current["user"] = farmer
+    assert client.get("/api/maps/trips/trip-1/driver-location").json()["available"] is False
+
+    db.add(DriverLocation(id="loc-trip", driver_id="driver-1", trip_id="trip-1", lat=12.6, lon=77.0))
+    db.commit()
+    seen = client.get("/api/maps/trips/trip-1/driver-location").json()
+    assert (seen["available"], seen["lat"], seen["lng"]) == (True, 12.6, 77.0)
+
+    # Reassigned trip: the old driver's consent does not carry over
+    _other_driver(db)
+    db.query(LogisticsTrip).filter(LogisticsTrip.id == "trip-1").update({"driver_id": "driver-2"})
+    db.commit()
+    assert client.get("/api/maps/trips/trip-1/driver-location").json()["available"] is False
+
+
+def test_paid_routes_are_admin_only_and_matrix_is_capped(ctx, monkeypatch):
+    db, current, farmer, _, super_admin_u = ctx
+    client = TestClient(app)
+    point = {"lat": 12.52, "lng": 76.89}
+    route = {"origin_lat": 12.52, "origin_lng": 76.89, "dest_lat": 12.97, "dest_lng": 77.59}
+
+    current["user"] = farmer
+    assert client.post("/api/maps/route", json=route).status_code in (403, 404)
+    assert client.post("/api/maps/route-matrix", json={"origins": [point], "destinations": [point]}).status_code in (403, 404)
+
+    current["user"] = super_admin_u
+    too_big = {"origins": [point] * 11, "destinations": [point]}
+    assert client.post("/api/maps/route-matrix", json=too_big).status_code == 400
+    assert client.post("/api/maps/route-matrix", json={"origins": [], "destinations": [point]}).status_code == 400
+
+
+def test_rejected_key_is_reported_as_unavailable(ctx, monkeypatch):
+    class Rejected:
+        status_code = 403
+
+        def json(self):
+            return {"error": {"status": "PERMISSION_DENIED"}}
+
+    monkeypatch.setattr("httpx.Client.post", lambda self, url, **kw: Rejected())
+    res = GoogleProvider(api_key="bad-key").autocomplete("Mandya")
+    assert res.available is False
+    assert "403" in res.reason
