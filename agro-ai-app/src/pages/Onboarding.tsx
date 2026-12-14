@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../lib/useAuth";
+import { maps } from "../lib/mapsApi";
 import { useApp } from "../lib/AppContext";
 import { getDictionary } from "../lib/i18n";
 import { AgroLogo } from "../components/AgroLogo";
@@ -143,31 +144,22 @@ export default function Onboarding() {
       async (position) => {
         try {
           const { latitude, longitude } = position.coords;
-          // Approximate district/state lookup via Nominatim
-          const res = await fetch(
-            `https://nominatim.openstreetmap.org/reverse?lat=${latitude}&lon=${longitude}&format=json`,
-            { headers: { "User-Agent": "AgroAI/1.0" } }
-          );
-          if (res.ok) {
-            const data = await res.json();
-            const addr = data.address || {};
-            const detectedState = addr.state || "Karnataka";
-            const detectedDistrict = addr.state_district || addr.county || addr.city || "";
-            const detectedVillage = addr.village || addr.suburb || addr.town || "";
+          // Looked up by our server (Google Maps); the phone never sends coordinates to a third party itself.
+          const res = await maps.reverse(latitude, longitude);
+          if (!res.available) throw new Error("unavailable");
+          const detectedDistrict = res.district || "";
+          const detectedVillage = res.village || "";
 
-            setStateName(detectedState);
-            // Match with Karnataka districts if available
-            const matchedDist = Object.keys(KARNATAKA_LOCATION_DATA).find(
-              (d) => d.toLowerCase() === detectedDistrict.toLowerCase()
-            );
-            if (matchedDist) setDistrict(matchedDist);
-            if (detectedVillage) setVillage(detectedVillage);
-            setGpsNote(`✓ Location matched: ${detectedVillage ? detectedVillage + ", " : ""}${detectedDistrict || detectedState}`);
-          } else {
-            setGpsNote(`✓ Coordinates detected (${latitude.toFixed(2)}, ${longitude.toFixed(2)})`);
-          }
+          if (res.state) setStateName(res.state);
+          // Match with Karnataka districts if available
+          const matchedDist = Object.keys(KARNATAKA_LOCATION_DATA).find(
+            (d) => d.toLowerCase() === detectedDistrict.toLowerCase()
+          );
+          if (matchedDist) setDistrict(matchedDist);
+          if (detectedVillage) setVillage(detectedVillage);
+          setGpsNote(`✓ Google Maps: ${[detectedVillage, detectedDistrict || res.state].filter(Boolean).join(", ")}. Please check it.`);
         } catch {
-          setGpsNote("Location retrieved via GPS. Please confirm district & village.");
+          setGpsNote("Address lookup is unavailable. Please choose your district and type your village.");
         } finally {
           setGpsDetecting(false);
         }

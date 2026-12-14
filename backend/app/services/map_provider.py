@@ -53,12 +53,43 @@ class MapResult:
     suggestions: List[Dict[str, Any]] = field(default_factory=list)
     matrix: List[Dict[str, Any]] = field(default_factory=list)
     vehicle_restriction_warning: Optional[str] = None
+    village: Optional[str] = None
+    district: Optional[str] = None
+    state: Optional[str] = None
+    pincode: Optional[str] = None
+
+
+def _address_parts(results: List[Dict[str, Any]]) -> Dict[str, Optional[str]]:
+    """Village, district, state and PIN from Geocoding address components (first match wins)."""
+    found: Dict[str, str] = {}
+    for result in results:
+        for comp in result.get("address_components", []):
+            for kind in comp.get("types", []):
+                found.setdefault(kind, comp.get("long_name"))
+
+    def pick(*kinds: str) -> Optional[str]:
+        return next((found[k] for k in kinds if found.get(k)), None)
+
+    district = pick("administrative_area_level_3", "administrative_area_level_2")
+    return {
+        "village": pick("locality", "sublocality_level_1", "administrative_area_level_4"),
+        "district": district.removesuffix(" District").strip() if district else None,
+        "state": pick("administrative_area_level_1"),
+        "pincode": pick("postal_code"),
+    }
 
 
 class MapProvider(Protocol):
+    """Addresses. Map display is not part of this interface yet."""
+
     def geocode(self, address: str, pincode: Optional[str] = None) -> MapResult: ...
     def reverse_geocode(self, lat: float, lng: float) -> MapResult: ...
     def autocomplete(self, query: str) -> MapResult: ...
+
+
+class RoutingProvider(Protocol):
+    """Road distance and travel time."""
+
     def route(
         self,
         origin_lat: float,
@@ -165,7 +196,7 @@ class GoogleProvider:
                 formatted_address=data["results"][0].get("formatted_address"),
             )
         except Exception as exc:
-            self._record_status(req_id, str(exc))
+            self._record_status(req_id, type(exc).__name__)
             return MapResult(available=False, reason="Geocoding service unavailable.", provider="google", request_id=req_id)
 
     def reverse_geocode(self, lat: float, lng: float) -> MapResult:
@@ -192,9 +223,10 @@ class GoogleProvider:
                 lat=lat,
                 lng=lng,
                 formatted_address=data["results"][0].get("formatted_address"),
+                **_address_parts(data["results"]),
             )
         except Exception as exc:
-            self._record_status(req_id, str(exc))
+            self._record_status(req_id, type(exc).__name__)
             return MapResult(available=False, reason="Reverse geocoding unavailable.", provider="google", request_id=req_id)
 
     def autocomplete(self, query: str) -> MapResult:
@@ -207,7 +239,8 @@ class GoogleProvider:
                 r = client.post(
                     "https://places.googleapis.com/v1/places:autocomplete",
                     headers={"X-Goog-Api-Key": self.api_key, "Content-Type": "application/json"},
-                    json={"input": query, "includedRegionCodes": ["in"]},
+                    # "(regions)" keeps villages, towns and PIN areas and drops shops and businesses.
+                    json={"input": query, "includedRegionCodes": ["in"], "includedPrimaryTypes": ["(regions)"]},
                 )
             data = r.json()
             if r.status_code != 200 or "error" in data:
@@ -218,6 +251,8 @@ class GoogleProvider:
                 {
                     "place_id": s.get("placePrediction", {}).get("placeId"),
                     "text": s.get("placePrediction", {}).get("text", {}).get("text"),
+                    "main_text": s.get("placePrediction", {})
+                    .get("structuredFormat", {}).get("mainText", {}).get("text"),
                 }
                 for s in data.get("suggestions", [])
                 if s.get("placePrediction")
@@ -225,7 +260,7 @@ class GoogleProvider:
             self._record_status(req_id, None)
             return MapResult(available=True, provider="google", request_id=req_id, suggestions=suggestions)
         except Exception as exc:
-            self._record_status(req_id, str(exc))
+            self._record_status(req_id, type(exc).__name__)
             return MapResult(available=False, reason="Autocomplete unavailable.", provider="google", request_id=req_id)
 
     def route(
@@ -285,7 +320,7 @@ class GoogleProvider:
                 vehicle_restriction_warning=warning,
             )
         except Exception as exc:
-            self._record_status(req_id, str(exc))
+            self._record_status(req_id, type(exc).__name__)
             return MapResult(available=False, reason="Routing service unavailable.", provider="google", request_id=req_id)
 
     def route_matrix(
@@ -326,16 +361,28 @@ class GoogleProvider:
             self._record_status(req_id, None)
             return MapResult(available=True, provider="google", request_id=req_id, matrix=rows)
         except Exception as exc:
-            self._record_status(req_id, str(exc))
+            self._record_status(req_id, type(exc).__name__)
             return MapResult(available=False, reason="Route matrix unavailable.", provider="google", request_id=req_id)
 
     def eta(self, origin_lat: float, origin_lng: float, dest_lat: float, dest_lng: float) -> MapResult:
         return self.route(origin_lat, origin_lng, dest_lat, dest_lng)
 
 
+def configured_key() -> str:
+    """Empty when no key is set or MAPS_PROVIDER names something other than Google."""
+    if os.getenv("MAPS_PROVIDER", "google").strip().lower() != "google":
+        return ""
+    return os.getenv("GOOGLE_MAPS_SERVER_KEY", "").strip() or os.getenv("GOOGLE_MAPS_API_KEY", "").strip()
+
+
+def get_routing_provider(db=None) -> RoutingProvider:
+    key = configured_key()
+    return GoogleProvider(api_key=key, db=db) if key else NoopMapProvider()
+
+
 def get_map_provider(db=None) -> MapProvider:
-    """Returns GoogleProvider when GOOGLE_MAPS_SERVER_KEY is set, else honest NoopMapProvider."""
-    key = os.getenv("GOOGLE_MAPS_SERVER_KEY", "").strip() or os.getenv("GOOGLE_MAPS_API_KEY", "").strip()
+    """Returns GoogleProvider when a key is set, else honest NoopMapProvider."""
+    key = configured_key()
     if key:
         return GoogleProvider(api_key=key, db=db)
     return NoopMapProvider()

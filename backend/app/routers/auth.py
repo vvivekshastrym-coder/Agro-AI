@@ -1588,6 +1588,12 @@ async def delete_my_account(
     """
     uid = user.id
 
+    # Saved pickup points hold exact farm coordinates.
+    from ..database.models import FarmGatePin
+    from ..services.security_rate_limiter import ensure_phase_a_schema
+    ensure_phase_a_schema(db, seed_defaults=False)
+    db.query(FarmGatePin).filter(FarmGatePin.user_id == uid).delete(synchronize_session=False)
+
     # 1. Delete user-owned farms, fields, diagnosis reports, chat history, and saved items
     db.query(DiagnosisReport).filter(DiagnosisReport.farmer_id == uid).delete(synchronize_session=False)
     user_farms = db.query(Farm).filter(Farm.user_id == uid).all()

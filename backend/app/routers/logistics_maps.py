@@ -15,16 +15,23 @@ from ..database.models import (
     AdminAuditLog,
     AdminUser,
     AdminUserRole,
+    AppFeatureConfig,
     Driver,
     DriverLocation,
     FarmGatePin,
     LogisticsTrip,
+    MapBudgetConfig,
     TripEvent,
     TripLocationConsent,
     User,
     VerificationStatus,
 )
-from ..services.map_provider import get_map_provider, validate_india_coords
+from ..services.map_provider import (
+    configured_key,
+    get_map_provider,
+    get_routing_provider,
+    validate_india_coords,
+)
 from ..services.security_rate_limiter import check_rate_limit, ensure_phase_a_schema
 from .admin import require_admin
 
@@ -64,6 +71,92 @@ def _assigned_driver_trip(db: Session, trip_id: str, user: User) -> LogisticsTri
     if not trip:
         raise HTTPException(status_code=404, detail="Trip not found.")
     return trip
+
+
+ADDRESS_SEARCH_FLAG = "maps_address_search"
+
+
+def _address_search_on(db: Session) -> bool:
+    flag = db.query(AppFeatureConfig).filter(AppFeatureConfig.feature_key == ADDRESS_SEARCH_FLAG).first()
+    budget = db.query(MapBudgetConfig).filter(MapBudgetConfig.id == "default").first()
+    return bool(
+        flag and flag.enabled_globally and flag.app_mode == "full"
+        and configured_key() and not (budget and budget.hard_stop_active)
+    )
+
+
+def _require_address_search(db: Session) -> None:
+    if not _address_search_on(db):
+        raise HTTPException(status_code=503, detail="Address lookup is unavailable.")
+
+
+def _limit_lookups(db: Session, request: Request, user: User, kind: str, per_minute: int, per_day: int) -> None:
+    for suffix, limit, window in (("", per_minute, 60), ("_day", per_day, 86400)):
+        check_rate_limit(
+            db,
+            bucket_key=f"maps_{kind}{suffix}:{user.id}",
+            limit=limit,
+            window_seconds=window,
+            user_id=user.id,
+            ip_address=_client_ip(request),
+            endpoint=f"/api/maps/{kind}",
+        )
+
+
+class AutocompleteBody(BaseModel):
+    query: str = Field(..., min_length=3, max_length=120)
+
+
+class ReverseBody(BaseModel):
+    lat: float
+    lng: float
+
+
+@router.get("/status")
+async def maps_status(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    ensure_phase_a_schema(db)
+    return {"address_search": _address_search_on(db)}
+
+
+@router.post("/autocomplete")
+async def autocomplete_address(
+    body: AutocompleteBody,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    ensure_phase_a_schema(db)
+    _require_address_search(db)
+    _limit_lookups(db, request, user, "autocomplete", per_minute=30, per_day=200)
+    return get_map_provider(db).autocomplete(body.query.strip()).__dict__
+
+
+@router.post("/reverse")
+async def reverse_geocode_point(
+    body: ReverseBody,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    ensure_phase_a_schema(db)
+    _require_address_search(db)
+    _limit_lookups(db, request, user, "reverse", per_minute=10, per_day=50)
+    try:
+        validate_india_coords(body.lat, body.lng)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Location is outside India.")
+    return get_map_provider(db).reverse_geocode(body.lat, body.lng).__dict__
+
+
+@router.delete("/farm-pins/{pin_id}")
+async def delete_farm_pin(pin_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    ensure_phase_a_schema(db)
+    pin = db.query(FarmGatePin).filter(FarmGatePin.id == pin_id, FarmGatePin.user_id == user.id).first()
+    if not pin:
+        raise HTTPException(status_code=404, detail="Farm pin not found.")
+    db.delete(pin)
+    db.commit()
+    return {"deleted": pin_id}
 
 
 class FarmPinBody(BaseModel):
@@ -208,23 +301,8 @@ async def geocode_address(
     user: User = Depends(get_current_user),
 ):
     ensure_phase_a_schema(db)
-    check_rate_limit(
-        db,
-        bucket_key=f"maps_geocode:{user.id}",
-        limit=10,
-        user_id=user.id,
-        ip_address=_client_ip(request),
-        endpoint="/api/maps/geocode",
-    )
-    check_rate_limit(
-        db,
-        bucket_key=f"maps_geocode_day:{user.id}",
-        limit=50,
-        window_seconds=86400,
-        user_id=user.id,
-        ip_address=_client_ip(request),
-        endpoint="/api/maps/geocode",
-    )
+    _require_address_search(db)
+    _limit_lookups(db, request, user, "geocode", per_minute=10, per_day=50)
     provider = get_map_provider(db)
     res = provider.geocode(body.address, body.pincode)
     return res.__dict__
@@ -254,7 +332,7 @@ async def compute_route(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
-    provider = get_map_provider(db)
+    provider = get_routing_provider(db)
     res = provider.route(body.origin_lat, body.origin_lng, body.dest_lat, body.dest_lng, body.vehicle_type)
     return res.__dict__
 
@@ -287,7 +365,7 @@ async def compute_route_matrix(
     except (ValueError, KeyError) as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
-    provider = get_map_provider(db)
+    provider = get_routing_provider(db)
     res = provider.route_matrix(body.origins, body.destinations)
     return res.__dict__
 

@@ -3,6 +3,7 @@ import { Icon } from "../components/Icon";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { LgConfig, LogisticsError, STATUS_LABEL, lg } from "../lib/logisticsApi";
+import { Pin, Suggestion, maps } from "../lib/mapsApi";
 
 type Row = { id: string; ref: string; status: string; drop: string; village: string; created_at: string };
 
@@ -28,6 +29,50 @@ export default function Transport() {
     pickup_window_start: "", notes: "",
   });
   const [usePhoneLocation, setUsePhoneLocation] = useState(false);
+  const [searchOn, setSearchOn] = useState(false);
+  const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
+  const [searchFailed, setSearchFailed] = useState(false);
+  const [typedVillage, setTypedVillage] = useState("");
+  const [pins, setPins] = useState<Pin[]>([]);
+  const [pinId, setPinId] = useState("");
+  const [savePin, setSavePin] = useState(false);
+
+  useEffect(() => {
+    maps.addressSearchOn().then(setSearchOn);
+    maps.pins().then(setPins).catch(() => setPins([]));
+  }, []);
+
+  // Look up only what the farmer types, after a pause, to keep the number of paid calls low.
+  useEffect(() => {
+    if (!searchOn || typedVillage.trim().length < 3) {
+      setSuggestions([]);
+      return;
+    }
+    let stale = false;
+    const timer = setTimeout(async () => {
+      const res = await maps.autocomplete(typedVillage.trim()).catch(() => null);
+      if (stale) return;
+      setSearchFailed(!res?.available);
+      setSuggestions(res?.available ? res.suggestions : []);
+    }, 600);
+    return () => { stale = true; clearTimeout(timer); };
+  }, [typedVillage, searchOn]);
+
+  function pickSuggestion(s: Suggestion) {
+    setForm((f) => ({ ...f, pickup_village: (s.main_text || s.text.split(",")[0]).trim() }));
+    setTypedVillage("");
+    setSuggestions([]);
+  }
+
+  async function removePin() {
+    try {
+      await maps.deletePin(pinId);
+      setPins((list) => list.filter((p) => p.id !== pinId));
+      setPinId("");
+    } catch {
+      setError("Could not remove the saved point. Try again.");
+    }
+  }
 
   useEffect(() => {
     (async () => {
@@ -67,10 +112,19 @@ export default function Transport() {
         if (form[k].trim()) body[k] = form[k].trim();
       if (form.distance_km) body.distance_km = Number(form.distance_km);
       if (form.pickup_window_start) body.pickup_window_start = new Date(form.pickup_window_start).toISOString();
-      if (usePhoneLocation && navigator.geolocation) {
+      const saved = pins.find((p) => p.id === pinId);
+      if (saved) {
+        body.pickup_lat = saved.lat;
+        body.pickup_lng = saved.lng;
+      } else if (usePhoneLocation && navigator.geolocation) {
         const pos = await new Promise<GeolocationPosition | null>((resolve) =>
           navigator.geolocation.getCurrentPosition(resolve, () => resolve(null), { timeout: 8000, maximumAge: 120000 }));
-        if (pos) { body.pickup_lat = pos.coords.latitude; body.pickup_lng = pos.coords.longitude; }
+        if (pos) {
+          body.pickup_lat = pos.coords.latitude;
+          body.pickup_lng = pos.coords.longitude;
+          // Saving the point is optional: a failure here must not stop the booking.
+          if (savePin) await maps.savePin(form.pickup_village, pos.coords.latitude, pos.coords.longitude).catch(() => undefined);
+        }
       }
       const b = await lg.post<{ id: string }>("/bookings", body);
       navigate(`/transport/${b.id}`);
@@ -132,7 +186,20 @@ export default function Transport() {
                 <option value="|">Choose</option>
                 {cfg.open_districts.map((d) => <option key={d.state + d.district} value={`${d.state}|${d.district}`}>{d.district}, {d.state}</option>)}
               </select>
-              <input className={field} placeholder="Village" value={form.pickup_village} onChange={set("pickup_village")} />
+              <input className={field} placeholder="Village" value={form.pickup_village}
+                onChange={(e) => { set("pickup_village")(e); setTypedVillage(e.target.value); }} />
+              {suggestions.length > 0 && (
+                <div className="-mt-1 overflow-hidden rounded-[14px] border border-line bg-white">
+                  {suggestions.map((s) => (
+                    <button key={s.place_id} type="button" onClick={() => pickSuggestion(s)}
+                      className="block min-h-11 w-full border-b border-line px-3.5 py-2 text-left text-sm">
+                      {s.text}
+                    </button>
+                  ))}
+                  <p translate="no" className="px-3.5 py-1.5 text-right text-xs text-[#5E5E5E]">Google Maps</p>
+                </div>
+              )}
+              {searchFailed && <p className="-mt-1 text-xs text-ink-soft">Suggestions are unavailable. Type the village name.</p>}
               <input className={field} placeholder="Taluk (optional)" value={form.pickup_taluk} onChange={set("pickup_taluk")} />
               <input className={field} placeholder="Landmark, e.g. near the temple" value={form.pickup_landmark} onChange={set("pickup_landmark")} />
               <input className={field} placeholder="PIN code (optional)" inputMode="numeric" maxLength={6} value={form.pickup_pincode} onChange={set("pickup_pincode")} />
@@ -140,6 +207,21 @@ export default function Transport() {
                 <input type="checkbox" checked={usePhoneLocation} onChange={(e) => setUsePhoneLocation(e.target.checked)} />
                 I am at the pickup point: use my phone's location to find nearby drivers
               </label>
+              {usePhoneLocation && !pinId && (
+                <label className="ml-6 flex items-center gap-2 text-sm">
+                  <input type="checkbox" checked={savePin} onChange={(e) => setSavePin(e.target.checked)} />
+                  Save this pickup point for next time
+                </label>
+              )}
+              {pins.length > 0 && (
+                <div className="flex items-center gap-2">
+                  <select aria-label="Saved pickup point" className={`${field} min-w-0 flex-1`} value={pinId} onChange={(e) => setPinId(e.target.value)}>
+                    <option value="">Or use a saved pickup point</option>
+                    {pins.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+                  </select>
+                  {pinId && <button type="button" onClick={removePin} className="pill">Remove</button>}
+                </div>
+              )}
               <label className="mt-2 text-sm font-semibold">Drop</label>
               <input className={field} placeholder="Market or buyer name" value={form.drop_name} onChange={set("drop_name")} />
               <input className={field} placeholder="Drop address (optional)" value={form.drop_address} onChange={set("drop_address")} />

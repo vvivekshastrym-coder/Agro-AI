@@ -15,6 +15,7 @@ from app.database.models import (
     AppFeatureConfig,
     Driver,
     DriverLocation,
+    FarmGatePin,
     LogisticsTrip,
     MapBudgetConfig,
     TripLocationConsent,
@@ -274,3 +275,106 @@ def test_rejected_key_is_reported_as_unavailable(ctx, monkeypatch):
     res = GoogleProvider(api_key="bad-key").autocomplete("Mandya")
     assert res.available is False
     assert "403" in res.reason
+
+
+def _switch_on(db, monkeypatch):
+    monkeypatch.setenv("GOOGLE_MAPS_SERVER_KEY", "test-key-not-real")
+    cfg = db.query(AppFeatureConfig).filter(AppFeatureConfig.feature_key == "maps_address_search").first()
+    cfg.enabled_globally = True
+    db.commit()
+
+
+def _fake_google(monkeypatch, handler):
+    """Replace only the provider's HTTP client; the TestClient keeps the real one."""
+
+    class Fake:
+        def __init__(self, *a, **kw):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def get(self, url, **kw):
+            return handler(url)
+
+        post = get
+
+    monkeypatch.setattr("app.services.map_provider.httpx.Client", Fake)
+
+
+class _Reply:
+    def __init__(self, status_code, body):
+        self.status_code, self._body = status_code, body
+
+    def json(self):
+        return self._body
+
+
+def test_address_search_is_off_until_switched_on(ctx, monkeypatch):
+    db, _, _, _, _ = ctx
+    client = TestClient(app)
+    monkeypatch.setenv("GOOGLE_MAPS_SERVER_KEY", "test-key-not-real")
+
+    def no_network(url):
+        raise AssertionError("Google must not be called while the switch is off")
+
+    _fake_google(monkeypatch, no_network)
+    assert client.get("/api/maps/status").json() == {"address_search": False}
+    assert client.post("/api/maps/autocomplete", json={"query": "Maddur"}).status_code == 503
+    assert client.post("/api/maps/reverse", json={"lat": 12.52, "lng": 76.89}).status_code == 503
+    assert client.post("/api/maps/geocode", json={"address": "Mandya"}).status_code == 503
+
+
+def test_quota_and_outage_are_reported_as_unavailable(ctx, monkeypatch):
+    db, _, _, _, _ = ctx
+    client = TestClient(app)
+    _switch_on(db, monkeypatch)
+    assert client.get("/api/maps/status").json() == {"address_search": True}
+
+    _fake_google(monkeypatch, lambda url: _Reply(429, {"error": {"status": "RESOURCE_EXHAUSTED"}}))
+    res = client.post("/api/maps/autocomplete", json={"query": "Maddur"}).json()
+    assert res["available"] is False and res["suggestions"] == []
+
+    def down(url):
+        raise RuntimeError("https://maps.googleapis.com/x?key=test-key-not-real")
+
+    _fake_google(monkeypatch, down)
+    res = GoogleProvider(api_key="test-key-not-real", db=db).reverse_geocode(12.52, 76.89)
+    assert res.available is False
+    # The stored error never carries the request URL or key
+    assert db.query(MapBudgetConfig).first().last_provider_error == "RuntimeError"
+
+
+def test_reverse_lookup_returns_district_and_village(ctx, monkeypatch):
+    body = {"status": "OK", "results": [{"formatted_address": "Dudda, Karnataka", "address_components": [
+        {"long_name": "Dudda", "types": ["locality"]},
+        {"long_name": "Mandya District", "types": ["administrative_area_level_3"]},
+        {"long_name": "Mysore Division", "types": ["administrative_area_level_2"]},
+        {"long_name": "Karnataka", "types": ["administrative_area_level_1"]},
+    ]}]}
+    _fake_google(monkeypatch, lambda url: _Reply(200, body))
+    res = GoogleProvider(api_key="test-key-not-real").reverse_geocode(12.52, 76.89)
+    assert (res.village, res.district, res.state) == ("Dudda", "Mandya", "Karnataka")
+
+
+def test_only_the_owner_can_delete_a_pickup_point(ctx):
+    db, current, farmer, driver_user, _ = ctx
+    client = TestClient(app)
+    pin_id = client.post("/api/maps/farm-pins", json={"label": "Gate", "lat": 12.52, "lng": 76.89}).json()["id"]
+    current["user"] = driver_user
+    assert client.delete(f"/api/maps/farm-pins/{pin_id}").status_code == 404
+    current["user"] = farmer
+    assert client.delete(f"/api/maps/farm-pins/{pin_id}").status_code == 200
+    assert client.get("/api/maps/farm-pins").json()["pins"] == []
+
+
+def test_account_deletion_removes_saved_pickup_points(ctx):
+    db, _, _, _, _ = ctx
+    client = TestClient(app)
+    client.post("/api/maps/farm-pins", json={"label": "Gate", "lat": 12.52, "lng": 76.89})
+    assert db.query(FarmGatePin).count() == 1
+    assert client.delete("/api/auth/me").status_code == 200
+    assert db.query(FarmGatePin).count() == 0

@@ -28,6 +28,8 @@ DEFAULT_FEATURE_CONFIGS = [
     ("agro_mart_ordering", True, "full", "full"),
     ("agro_gpt", True, "full", "full"),
     ("membership_plans", True, "full", "full"),
+    # Google address lookup. Off until the Super Admin switches it on.
+    ("maps_address_search", False, "full", "full"),
 ]
 
 
