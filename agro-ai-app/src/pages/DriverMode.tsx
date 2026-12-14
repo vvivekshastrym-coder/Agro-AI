@@ -5,11 +5,12 @@ import { useNavigate } from "react-router-dom";
 import {
   LogisticsError, STATUS_LABEL, compressPhoto, enqueue, flushQueue, lg, queuePhoto, readQueue, rupees, uploadPhoto,
 } from "../lib/logisticsApi";
+import { directionsUrl } from "../lib/directions";
 
 type Trip = {
   id: string; ref: string; status: string;
-  pickup: { village: string; district: string; landmark: string | null; lat: number | null; lng: number | null };
-  drop: { name: string; address: string | null }; goods: string; weight_kg: number; perishable: boolean;
+  pickup: { village: string; taluk: string | null; district: string; pincode: string | null; landmark: string | null; lat: number | null; lng: number | null };
+  drop: { name: string; address: string | null; district: string | null }; goods: string; weight_kg: number; perishable: boolean;
   farmer_name: string | null; farmer_phone: string | null; quote_total_paise: number | null;
   agreed_rate_paise: number | null; rate_locked: boolean; fee_to_collect_paise: number;
   next_step: string | null;
@@ -261,6 +262,18 @@ export default function DriverMode() {
           {trip.farmer_phone && <a href={`tel:${trip.farmer_phone}`} className={`${btn} mt-3 block border border-line text-center text-forest`}>Call {trip.farmer_name || "farmer"}</a>}
           {trip.fee_to_collect_paise > 0 && <p className="mt-2 text-sm">Collect the booking fee {rupees(trip.fee_to_collect_paise)} for Agro AI.</p>}
           {trip.agreed_rate_paise !== null && <p className="mt-2 text-sm">Rate {rupees(trip.agreed_rate_paise)} {trip.rate_locked ? "(locked)" : "(waiting for confirmation)"}</p>}
+
+          {trip.status === "assigned" && (
+            <>
+              <a href={directionsUrl(trip.pickup, [trip.pickup.village, trip.pickup.taluk, trip.pickup.district, trip.pickup.pincode])}
+                className={`${btn} mt-3 block border border-line text-center text-forest`}>Directions to pickup</a>
+              {trip.pickup.lat === null && <p className="mt-1 text-xs text-ink-soft">No farm pin: Google Maps searches the village name. Call the farmer to confirm the spot.</p>}
+            </>
+          )}
+          {(trip.status === "in_transit" || next === "start" || next === "drop_pin") && (
+            <a href={directionsUrl(null, [trip.drop.name, trip.drop.address, trip.drop.district])}
+              className={`${btn} mt-3 block border border-line text-center text-forest`}>Directions to drop</a>
+          )}
 
           {next && <p className="mt-4 text-base font-semibold text-forest">{STEP_TITLE[next] || next}</p>}
           <div className="mt-2 flex flex-col gap-2">
