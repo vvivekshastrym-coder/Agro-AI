@@ -3259,6 +3259,21 @@ class UserRoleGrant(Base):
 
 # ── LOGISTICS MAPS, APP-ONLY ACCESS & API SECURITY (PHASE A) ──────
 
+class FarmBoundary(Base):
+    """A farm outline drawn by its owner. Not a land record."""
+    __tablename__ = 'farm_boundaries'
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id = Column(String, nullable=False, index=True)
+    farm_ref = Column(String(64), nullable=True)  # the farm's id in whichever store holds the profile
+    name = Column(String(80), nullable=False)
+    points = Column(JSON, nullable=False)  # [[lat, lng], ...]
+    area_m2 = Column(Float, nullable=False)
+    consent_version = Column(String(40), nullable=False)
+    consented_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
 class FarmGatePin(Base):
     """User-owned farm-gate GPS pins (India bounding box validated)."""
     __tablename__ = 'farm_gate_pins'

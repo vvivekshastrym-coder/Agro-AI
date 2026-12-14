@@ -122,6 +122,12 @@ else:
             apply_phase2_migration(engine)
     except Exception as _p2_err:
         logger.warning("Phase 2 PostgreSQL migration notice: %s", _p2_err)
+    try:
+        if "farm_boundaries_v1" not in _applied_migrations:
+            from .database.farm_boundary_migration import apply_farm_boundary_migration
+            apply_farm_boundary_migration(engine)
+    except Exception as _fb_err:
+        logger.warning("Farm boundary PostgreSQL migration notice: %s", _fb_err)
 
 # ─── Rate Limiter ─────────────────────────────────────────────
 limiter = Limiter(key_func=get_remote_address)
@@ -393,6 +399,8 @@ from .routers import drivers as drivers_router, admin_drivers as admin_drivers_r
 app.include_router(admin_mandi_router.router, prefix='/api/admin/mandi', tags=['Mandi Management Admin'])  # before admin.router
 app.include_router(admin_logistics_maps_router.router, prefix='/api/admin/logistics-maps', tags=['Logistics Maps Super Admin'])  # before admin.router
 app.include_router(logistics_maps_router.router, prefix='/api/maps', tags=['Logistics Maps'])
+from .routers import farm_boundaries as farm_boundaries_router
+app.include_router(farm_boundaries_router.router, prefix='/api/farm-boundaries', tags=['Farm Boundaries'])
 app.include_router(app_access_router.router, prefix='/api/access', tags=['App Access & Waitlist'])
 app.include_router(admin_drivers_router.router, prefix='/api/admin/drivers', tags=['Driver Network Admin'])  # before admin.router
 app.include_router(admin_drivers_router.internal_router, prefix='/api/internal/drivers', tags=['Driver Network Jobs'])
