@@ -1,3 +1,5 @@
+import { PageHeader } from "../components/PageHeader";
+import { Icon } from "../components/Icon";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { LgConfig, LogisticsError, STATUS_LABEL, lg } from "../lib/logisticsApi";
@@ -9,7 +11,7 @@ const CANCEL_LABEL: Record<string, string> = {
   driver_no_show: "Driver does not come", admin_cancel: "Agro AI cancels",
 };
 
-const field = "w-full rounded-xl border border-line bg-white px-3 py-3 text-base";
+const field = "field py-3";
 
 /** Transport booking for farmers (app only). Opens the Coming-soon screen until the owner switches booking on. */
 export default function Transport() {
@@ -84,10 +86,10 @@ export default function Transport() {
 
   return (
     <div className="mx-auto flex max-w-[560px] flex-col gap-4 p-4 lg:py-8">
-      <div className="flex items-center justify-between">
-        <h2 className="text-xl font-semibold text-forest">Transport</h2>
+      <div className="flex items-center justify-between gap-2">
+        <PageHeader title="Transport" />
         {isDriver && (
-          <button onClick={() => navigate("/driver")} className="rounded-full border border-line px-3 py-1 text-sm text-forest">
+          <button onClick={() => navigate("/driver")} className="pill !border-forest !text-forest">
             Driver mode
           </button>
         )}
@@ -95,10 +97,14 @@ export default function Transport() {
       {error && <p className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}
       {cfg && (
         <>
-          <div className="flex gap-2">
+          <div className="rounded-[18px] bg-forest p-4 text-cream">
+            <p className="font-display text-[22px] font-bold leading-tight">Where is your load going?</p>
+            <p className="mt-1.5 text-xs opacity-90">{cfg.fare_note}</p>
+          </div>
+          <div className="flex gap-1.5 rounded-full border border-line bg-white p-1">
             {(["book", "mine"] as const).map((t) => (
               <button key={t} onClick={() => setTab(t)}
-                className={`flex-1 rounded-xl py-2 text-sm font-semibold ${tab === t ? "bg-forest text-white" : "bg-white border border-line text-ink-soft"}`}>
+                className={`min-h-10 flex-1 rounded-full text-sm font-semibold ${tab === t ? "bg-forest text-white" : "text-ink"}`}>
                 {t === "book" ? "Book a vehicle" : "My bookings"}
               </button>
             ))}
@@ -109,7 +115,7 @@ export default function Transport() {
               {!rows.length && <p className="text-sm text-ink-soft">You have no bookings yet.</p>}
               {rows.map((r) => (
                 <button key={r.id} onClick={() => navigate(`/transport/${r.id}`)}
-                  className="rounded-2xl border border-line bg-white p-4 text-left shadow-soft">
+                  className="card text-left">
                   <div className="flex justify-between text-sm"><b>{r.ref}</b><span className="text-ink-soft">{new Date(r.created_at).toLocaleDateString()}</span></div>
                   <div className="mt-1 text-sm">{r.village} → {r.drop}</div>
                   <div className="mt-1 text-xs font-semibold text-forest">{STATUS_LABEL[r.status] || r.status}</div>
@@ -119,7 +125,7 @@ export default function Transport() {
           )}
 
           {tab === "book" && (
-            <div className="flex flex-col gap-3 rounded-3xl border border-line bg-white p-5 shadow-soft">
+            <div className="card flex flex-col gap-3">
               <label className="text-sm font-semibold">Pickup district</label>
               <select className={field} value={`${form.pickup_state}|${form.pickup_district}`}
                 onChange={(e) => { const [s, d] = e.target.value.split("|"); setForm((f) => ({ ...f, pickup_state: s, pickup_district: d })); }}>
@@ -140,10 +146,20 @@ export default function Transport() {
               <label className="mt-2 text-sm font-semibold">Goods</label>
               <input className={field} placeholder="What are you sending? e.g. Tomato" value={form.goods} onChange={set("goods")} />
               <input className={field} placeholder="Weight in kg" inputMode="numeric" value={form.weight_kg} onChange={set("weight_kg")} />
-              <select className={field} value={form.vehicle_type} onChange={set("vehicle_type")}>
-                <option value="">Vehicle type</option>
-                {cfg.vehicle_types.map((v) => <option key={v.key} value={v.key}>{v.label}</option>)}
-              </select>
+              <p className="mt-2 text-sm font-semibold">Choose a vehicle</p>
+              <div role="radiogroup" aria-label="Vehicle type" className="flex flex-col gap-2">
+                {cfg.vehicle_types.map((v) => {
+                  const on = form.vehicle_type === v.key;
+                  return (
+                    <button key={v.key} type="button" role="radio" aria-checked={on} onClick={() => setForm((f) => ({ ...f, vehicle_type: v.key }))}
+                      className={`flex min-h-[60px] items-center gap-3 rounded-[14px] border px-3.5 text-left ${on ? "border-[1.5px] border-forest bg-leaf-pale/50" : "border-line bg-white"}`}>
+                      <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-saffron-pale text-forest"><Icon name="truck" size={22} /></span>
+                      <span className="flex-1 text-sm font-semibold">{v.label}</span>
+                      {on && <Icon name="check" className="text-forest" />}
+                    </button>
+                  );
+                })}
+              </div>
               <input className={field} placeholder="Distance in km, if you know it (optional)" inputMode="decimal" value={form.distance_km} onChange={set("distance_km")} />
               <label className="text-sm text-ink-soft">Pickup time (optional)</label>
               <input className={field} type="datetime-local" value={form.pickup_window_start} onChange={set("pickup_window_start")} />
@@ -152,7 +168,7 @@ export default function Transport() {
               </label>
               <textarea className={field} placeholder="Notes for the driver (optional)" maxLength={500} value={form.notes} onChange={set("notes")} />
 
-              <div className="rounded-2xl bg-cream p-3 text-sm text-ink-soft">
+              <div className="rounded-xl bg-saffron-pale p-3 text-sm text-ink-soft">
                 <p className="font-semibold text-forest">Before you book</p>
                 <p className="mt-1">The pre-booking fee for your village is shown on the next screen, before you pay.</p>
                 <p className="mt-1">{cfg.fee_payment}</p>
@@ -165,7 +181,7 @@ export default function Transport() {
                 </ul>
               </div>
               <button disabled={!ready || busy} onClick={submit}
-                className="rounded-2xl bg-forest py-3 text-base font-semibold text-white disabled:opacity-50">
+                className="btn-primary">
                 {busy ? "Booking…" : "Book"}
               </button>
             </div>

@@ -5,8 +5,8 @@
 html, body, #root { height: 100%; }
 body {
   background: #FFF8EC;
-  color: #1A1A1A;
-  font-family: 'Inter', sans-serif;
+  color: #1B2A1E;
+  font-family: 'Inter', 'Noto Sans Kannada', 'Noto Sans Devanagari', sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 h1, h2, h3 { font-family: 'Fraunces', serif; }
@@ -14,3 +14,14 @@ h1, h2, h3 { font-family: 'Fraunces', serif; }
 ::-webkit-scrollbar { width: 5px; }
 ::-webkit-scrollbar-thumb { background: #EDE2CE; border-radius: 4px; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { scrollbar-width: none; }
+
+@layer components {
+  .card { @apply rounded-2xl border border-line bg-white p-4; }
+  .btn-primary { @apply flex min-h-[52px] w-full items-center justify-center gap-2 rounded-[14px] bg-forest px-5 font-semibold text-white disabled:opacity-50; }
+  .btn-outline { @apply flex min-h-[52px] w-full items-center justify-center gap-2 rounded-[14px] border border-forest bg-white px-5 font-semibold text-forest disabled:opacity-50; }
+  .pill { @apply inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-full border border-line bg-white px-4 text-[13px] font-semibold text-ink disabled:opacity-50; }
+  .field { @apply min-h-12 w-full rounded-xl border border-line bg-white px-3.5 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-forest; }
+  .page-title { @apply font-display text-[26px] font-bold leading-tight text-ink; }
+  .section-title { @apply font-display text-lg font-bold text-ink; }
+}

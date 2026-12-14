@@ -1,5 +1,7 @@
+import { PageHeader } from "../components/PageHeader";
+import { Icon } from "../components/Icon";
 import { useCallback, useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import { apiUrl } from "../lib/api";
 import { LogisticsError, STATUS_LABEL, lg, rupees } from "../lib/logisticsApi";
 
@@ -24,12 +26,11 @@ const FEE_LABEL: Record<string, string> = {
   collected_by_driver: "Paid to the driver", waived: "No fee for your village", refunded: "Will be refunded", kept: "Not refunded",
 };
 
-const card = "rounded-3xl border border-line bg-white p-5 shadow-soft";
-const btn = "rounded-2xl py-3 text-base font-semibold";
+const card = "card";
+const btn = "min-h-[50px] rounded-[14px] px-4 text-base font-semibold";
 
 export default function TransportBooking() {
   const { id = "" } = useParams();
-  const navigate = useNavigate();
   const [v, setV] = useState<View | null>(null);
   const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
@@ -82,17 +83,21 @@ export default function TransportBooking() {
 
   return (
     <div className="mx-auto flex max-w-[560px] flex-col gap-4 p-4 lg:py-8">
-      <button onClick={() => navigate("/transport")} className="w-fit text-sm text-ink-soft">← My bookings</button>
+      <PageHeader title={`Booking ${v.ref}`} />
+
+      <div className="rounded-[18px] bg-forest p-4 text-cream">
+        <p className="text-xs opacity-85">Trip status</p>
+        <p className="font-display text-xl font-bold">{STATUS_LABEL[v.status] || v.status}</p>
+      </div>
 
       <div className={card}>
-        <div className="flex justify-between text-sm"><b>{v.ref}</b><span className="font-semibold text-forest">{STATUS_LABEL[v.status] || v.status}</span></div>
-        <p className="mt-2 text-sm">{v.pickup.village}{v.pickup.landmark ? ` (${v.pickup.landmark})` : ""} → {v.drop.name}</p>
+        <p className="text-sm font-semibold">{v.pickup.village}{v.pickup.landmark ? ` (${v.pickup.landmark})` : ""} → {v.drop.name}</p>
         <p className="text-sm text-ink-soft">{v.goods}, {v.weight_kg} kg</p>
         {v.cancel_reason && <p className="mt-2 text-sm text-red-700">Reason: {v.cancel_reason}</p>}
       </div>
 
       <div className={card}>
-        <p className="text-sm font-semibold text-forest">Money</p>
+        <p className="section-title">Money</p>
         <div className="mt-2 flex justify-between text-sm"><span>Pre-booking fee</span><b>{rupees(v.prebooking_fee_paise)}</b></div>
         <p className="text-xs text-ink-soft">{FEE_LABEL[v.fee_status] || v.fee_status}</p>
         {v.status === "awaiting_fee" && (
@@ -132,18 +137,22 @@ export default function TransportBooking() {
 
       {(v.pickup_pin || v.drop_pin) && (
         <div className={card}>
-          <p className="text-sm font-semibold text-forest">Your PINs</p>
-          <div className="mt-2 grid grid-cols-2 gap-3 text-center">
-            {v.pickup_pin && <div className="rounded-2xl bg-cream p-3"><p className="text-xs">Pickup PIN</p><p className="text-2xl font-bold tracking-widest">{v.pickup_pin}</p></div>}
-            {v.drop_pin && <div className="rounded-2xl bg-cream p-3"><p className="text-xs">Drop PIN</p><p className="text-2xl font-bold tracking-widest">{v.drop_pin}</p></div>}
-          </div>
+          <p className="section-title">Your PINs</p>
+          {([["Pickup PIN", v.pickup_pin], ["Drop PIN", v.drop_pin]] as const).map(([label, pin]) => pin && (
+            <div key={label} className="mt-3">
+              <p className="mb-1.5 text-sm font-semibold">{label}</p>
+              <div className="flex gap-1.5" aria-label={`${label} ${pin}`}>
+                {pin.split("").map((d, i) => <span key={i} aria-hidden="true" className="flex h-12 w-10 items-center justify-center rounded-[10px] border border-forest font-display text-xl font-bold">{d}</span>)}
+              </div>
+            </div>
+          ))}
           <p className="mt-2 text-xs text-ink-soft">{v.pin_note}</p>
         </div>
       )}
 
       {v.driver && (
         <div className={card}>
-          <p className="text-sm font-semibold text-forest">Driver</p>
+          <p className="section-title">Driver</p>
           <p className="mt-1 text-sm">{v.driver.name} {v.driver.verified && <span className="ml-1 rounded-full bg-cream px-2 text-xs text-forest">Verified</span>}</p>
           <p className="text-sm text-ink-soft">{v.driver.vehicle_type} {v.driver.registration}</p>
           {v.driver.rating !== null && <p className="text-xs text-ink-soft">Rating {v.driver.rating} from {v.driver.completed_trips} trips</p>}
@@ -153,7 +162,7 @@ export default function TransportBooking() {
 
       {active && (
         <div className={card}>
-          <p className="text-sm font-semibold text-forest">Safety</p>
+          <p className="section-title">Safety</p>
           {shareUrl && (
             <button onClick={() => navigator.share ? navigator.share({ title: v.ref, url: shareUrl }).catch(() => {}) : navigator.clipboard?.writeText(shareUrl).then(() => setMsg("Trip link copied."))}
               className={`${btn} mt-2 w-full border border-line text-forest`}>Share trip link</button>
@@ -165,8 +174,8 @@ export default function TransportBooking() {
 
       {canCancel && (
         <div className={card}>
-          <p className="text-sm font-semibold text-forest">Cancel booking</p>
-          <input className="mt-2 w-full rounded-xl border border-line px-3 py-3" placeholder="Reason" value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} />
+          <p className="section-title">Cancel booking</p>
+          <input className="field mt-2" placeholder="Reason" value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} />
           <button disabled={busy || cancelReason.trim().length < 3}
             onClick={() => act("/cancel", { reason: cancelReason.trim() }, "Booking cancelled.")}
             className={`${btn} mt-2 w-full border border-red-300 text-red-700 disabled:opacity-50`}>Cancel booking</button>
@@ -180,10 +189,10 @@ export default function TransportBooking() {
 
       {v.status === "completed" && (
         <div className={card}>
-          <p className="text-sm font-semibold text-forest">Rate your driver</p>
+          <p className="section-title">Rate your driver</p>
           <div className="mt-2 flex gap-2">
             {[1, 2, 3, 4, 5].map((n) => (
-              <button key={n} onClick={() => setStars(n)} className={`h-12 w-12 rounded-xl border text-xl ${stars >= n ? "bg-saffron-pale" : "bg-white"}`}>★</button>
+              <button key={n} onClick={() => setStars(n)} className={`h-11 w-11 text-3xl ${stars >= n ? "text-saffron" : "text-line"}`}>★</button>
             ))}
           </div>
           <button disabled={!stars || busy} onClick={() => act("/rate", { stars }, "Thank you for rating.")} className={`${btn} mt-3 w-full bg-forest text-white disabled:opacity-50`}>Send rating</button>
@@ -196,14 +205,14 @@ export default function TransportBooking() {
             <button onClick={() => setDispute((d) => ({ ...d, open: true }))} className="text-sm text-ink-soft underline">Report a problem</button>
           ) : (
             <>
-              <select className="w-full rounded-xl border border-line px-3 py-3" value={dispute.category} onChange={(e) => setDispute((d) => ({ ...d, category: e.target.value }))}>
+              <select className="field" value={dispute.category} onChange={(e) => setDispute((d) => ({ ...d, category: e.target.value }))}>
                 <option value="damaged">Goods damaged</option>
                 <option value="missing">Goods missing</option>
                 <option value="overcharging">Charged more than agreed</option>
                 <option value="no_show">Driver did not come</option>
                 <option value="other">Other</option>
               </select>
-              <textarea className="mt-2 w-full rounded-xl border border-line px-3 py-3" placeholder="What happened?" maxLength={2000}
+              <textarea className="field mt-2 py-3" placeholder="What happened?" maxLength={2000}
                 value={dispute.description} onChange={(e) => setDispute((d) => ({ ...d, description: e.target.value }))} />
               <button disabled={busy || dispute.description.trim().length < 10}
                 onClick={() => act("/disputes", { category: dispute.category, description: dispute.description.trim() }, "Reported. Agro AI staff will contact you.").then(() => setDispute({ open: false, category: "damaged", description: "" }))}
@@ -216,9 +225,17 @@ export default function TransportBooking() {
       {msg && <p className="rounded-xl bg-cream p-3 text-sm">{msg}</p>}
 
       <div className={card}>
-        <p className="text-sm font-semibold text-forest">History</p>
-        <ul className="mt-2 flex flex-col gap-1 text-xs text-ink-soft">
-          {v.timeline.map((t, i) => <li key={i}>{new Date(t.at).toLocaleString()}: {t.kind.replace(/_/g, " ")}</li>)}
+        <p className="section-title">History</p>
+        <ul className="mt-3 flex flex-col gap-2.5">
+          {v.timeline.map((t, i) => (
+            <li key={i} className="flex items-start gap-3">
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-forest text-white"><Icon name="check" size={14} /></span>
+              <span>
+                <span className="block text-sm font-semibold capitalize">{t.kind.replace(/_/g, " ")}</span>
+                <span className="text-xs text-ink-soft">{new Date(t.at).toLocaleString()}</span>
+              </span>
+            </li>
+          ))}
         </ul>
       </div>
     </div>

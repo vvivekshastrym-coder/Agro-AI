@@ -1,3 +1,4 @@
+import { PageHeader } from "../components/PageHeader";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Capacitor } from "@capacitor/core";
 import { useApp } from "../lib/AppContext";
@@ -189,35 +190,36 @@ export default function DroneServices() {
   };
 
   if (!isAndroid) {
-    return <div className="p-5"><div className="rounded-3xl border border-line bg-white p-6 text-center shadow-soft"><div className="text-4xl">🚁</div><h2 className="mt-3 font-display text-xl font-bold text-forest">Drone Services are Android app only</h2><p className="mt-2 text-sm text-ink-soft">Open Agro AI on your Android phone to find approved providers or apply as a drone pilot.</p></div></div>;
+    return <div className="flex flex-col gap-3.5 p-4 lg:p-8"><PageHeader title="Drone Marketplace" /><div className="card text-center"><h2 className="section-title">Drone Services are Android app only</h2><p className="mt-2 text-sm text-ink-soft">Open Agro AI on your Android phone to find approved providers or apply as a drone pilot.</p></div></div>;
   }
 
-  return <div className="flex flex-col gap-4 p-4 pb-28 lg:p-8">
-    <div><div className="text-xs font-semibold text-forest">Approved network</div><h2 className="mt-1 font-display text-2xl font-bold text-forest">🚁 Drone Services</h2><p className="mt-1 text-sm text-ink-soft">Search real, verified providers by service and farm location.</p></div>
+  return <div className="flex flex-col gap-3.5 p-4 pb-28 lg:p-8">
+    <PageHeader title="Drone Marketplace" />
+    <p className="rounded-xl bg-saffron-pale p-3 text-sm">Search real, verified providers by service and farm location.</p>
     {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</div>}
     {notice && <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">{notice}</div>}
     {quote && <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">Saved quote: {currency(quote.total)} for {quote.area_acres} acres.</div>}
 
-    <div className="grid grid-cols-3 gap-2 rounded-2xl bg-leaf-pale p-1">
-      {([['find', 'Find'], ['bookings', 'Bookings'], ['apply', 'Apply']] as Array<[AppTab, string]>).map(([id, label]) => <button key={id} onClick={() => { setTab(id); setError(""); setNotice(""); if (id === 'bookings') void loadBookings(); if (id === 'apply') void loadApplications(); }} className={`min-h-10 rounded-xl text-sm font-bold ${tab === id ? 'bg-white text-forest shadow-sm' : 'text-forest/70'}`}>{label}</button>)}
+    <div className="grid grid-cols-3 gap-1.5 rounded-full border border-line bg-white p-1">
+      {([['find', 'Find'], ['bookings', 'Bookings'], ['apply', 'Apply']] as Array<[AppTab, string]>).map(([id, label]) => <button key={id} onClick={() => { setTab(id); setError(""); setNotice(""); if (id === 'bookings') void loadBookings(); if (id === 'apply') void loadApplications(); }} className={`min-h-10 rounded-full text-sm font-semibold ${tab === id ? 'bg-forest text-white' : 'text-ink'}`}>{label}</button>)}
     </div>
 
     {tab === "find" && <>
-      <form onSubmit={search} className="grid gap-3 rounded-3xl border border-line bg-white p-4 shadow-soft sm:grid-cols-2">
+      <form onSubmit={search} className="grid gap-3 rounded-2xl border border-line bg-white p-4 sm:grid-cols-2">
         <label className="text-xs font-semibold text-ink-soft sm:col-span-2">Service<select value={service} onChange={(e) => setService(e.target.value as DroneService)} className="mt-1 min-h-11 w-full rounded-xl border border-line bg-white px-3 text-sm text-ink">{SERVICE_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
         <label className="text-xs font-semibold text-ink-soft">State<input required value={location.state} onChange={(e) => setLocation({ ...location, state: e.target.value })} className="mt-1 min-h-11 w-full rounded-xl border border-line px-3 text-sm text-ink" /></label>
         <label className="text-xs font-semibold text-ink-soft">District<input required value={location.district} onChange={(e) => setLocation({ ...location, district: e.target.value })} className="mt-1 min-h-11 w-full rounded-xl border border-line px-3 text-sm text-ink" /></label>
         <label className="text-xs font-semibold text-ink-soft">Taluk (optional)<input value={location.taluk} onChange={(e) => setLocation({ ...location, taluk: e.target.value })} className="mt-1 min-h-11 w-full rounded-xl border border-line px-3 text-sm text-ink" /></label>
         <label className="text-xs font-semibold text-ink-soft">Village (optional)<input value={location.village} onChange={(e) => setLocation({ ...location, village: e.target.value })} className="mt-1 min-h-11 w-full rounded-xl border border-line px-3 text-sm text-ink" /></label>
         <label className="text-xs font-semibold text-ink-soft sm:col-span-2">Preferred date (optional)<input type="date" min={todayString()} value={searchDate} onChange={(e) => setSearchDate(e.target.value)} className="mt-1 min-h-11 w-full rounded-xl border border-line bg-white px-3 text-sm text-ink" /></label>
-        <button disabled={busy} className="min-h-12 rounded-full bg-forest px-5 text-sm font-bold text-white disabled:opacity-60 sm:col-span-2">{busy ? "Searching…" : "Find approved providers"}</button>
+        <button disabled={busy} className="btn-primary sm:col-span-2">{busy ? "Searching…" : "Find approved providers"}</button>
       </form>
-      {searched && !providers.length && <div className="rounded-2xl border border-dashed border-line bg-white p-6 text-center"><div className="text-3xl">🛰️</div><p className="mt-2 font-semibold text-forest">No approved provider is available here yet.</p><p className="mt-1 text-sm text-ink-soft">Try a nearby district or check again later. We will not display unapproved providers.</p></div>}
+      {searched && !providers.length && <div className="rounded-2xl border border-dashed border-line bg-white p-6 text-center"><p className="mt-2 font-semibold text-forest">No approved provider is available here yet.</p><p className="mt-1 text-sm text-ink-soft">Try a nearby district or check again later. We will not display unapproved providers.</p></div>}
       <div className="flex flex-col gap-3">
         {providers.map((provider) => <ProviderCard key={provider.pilot_id} provider={provider} onBook={() => { setSelectedProvider(provider); setBookingDate(searchDate); setArea("1"); setBookingNotes(""); }} />)}
       </div>
       {selectedProvider && <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-3 sm:items-center" onClick={() => setSelectedProvider(null)}><section role="dialog" aria-modal="true" aria-label="Request drone service booking" className="w-full max-w-md rounded-3xl bg-cream p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-start justify-between gap-3"><div><h3 className="font-display text-xl font-bold text-forest">Request service</h3><p className="text-sm text-ink-soft">{selectedProvider.name}</p></div><button onClick={() => setSelectedProvider(null)} className="min-h-10 min-w-10 rounded-full border border-line bg-white text-ink">×</button></div>
+        <div className="flex items-start justify-between gap-3"><div><h3 className="section-title">Request service</h3><p className="text-sm text-ink-soft">{selectedProvider.name}</p></div><button onClick={() => setSelectedProvider(null)} className="min-h-10 min-w-10 rounded-full border border-line bg-white text-ink">×</button></div>
         <label className="mt-4 block text-xs font-semibold text-ink-soft">Farm area (acres)<input type="number" min="0.1" step="0.1" value={area} onChange={(e) => setArea(e.target.value)} className="mt-1 min-h-11 w-full rounded-xl border border-line bg-white px-3 text-sm text-ink" /></label>
         <label className="mt-3 block text-xs font-semibold text-ink-soft">Preferred service date<input type="date" min={todayString()} value={bookingDate} onChange={(e) => setBookingDate(e.target.value)} className="mt-1 min-h-11 w-full rounded-xl border border-line bg-white px-3 text-sm text-ink" /></label>
         <label className="mt-3 block text-xs font-semibold text-ink-soft">Notes for provider (optional)<textarea value={bookingNotes} onChange={(e) => setBookingNotes(e.target.value)} maxLength={1500} className="mt-1 min-h-20 w-full rounded-xl border border-line bg-white p-3 text-sm text-ink" /></label>
@@ -237,8 +239,8 @@ export default function DroneServices() {
 
     {tab === "apply" && <div className="flex flex-col gap-4">
       <div className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-950">Agro AI's internal approval does not replace DGCA or other applicable statutory licenses and operating permissions. Submit documents for verification; do not claim a credential has been checked until it has.</div>
-      <section className="rounded-3xl border border-line bg-white p-4 shadow-soft">
-        <h3 className="font-display text-xl font-bold text-forest">Apply to join the network</h3>
+      <section className="rounded-2xl border border-line bg-white p-4">
+        <h3 className="section-title">Apply to join the network</h3>
         <label className="mt-3 block text-xs font-semibold text-ink-soft">Application type<select value={applicationType} onChange={(e) => { setApplicationType(e.target.value as any); setApplicationId(""); setDocuments([]); }} className="mt-1 min-h-11 w-full rounded-xl border border-line bg-white px-3 text-sm"><option value="individual">Individual drone pilot</option><option value="company">Drone service company</option><option value="copilot">Co-pilot / crew member</option></select></label>
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           {applicationType === "company" ? <><TextField label="Registered company name" value={form.companyName} onChange={(companyName) => setForm({ ...form, companyName })} /><TextField label="Brand name (optional)" value={form.brandName} onChange={(brandName) => setForm({ ...form, brandName })} /><TextField label="Authorized representative" value={form.representative} onChange={(representative) => setForm({ ...form, representative })} /></> : <><TextField label="Full name" value={form.fullName} onChange={(fullName) => setForm({ ...form, fullName })} /><TextField label="Qualification" value={form.qualification} onChange={(qualification) => setForm({ ...form, qualification })} /></>}
@@ -269,7 +271,7 @@ export default function DroneServices() {
         </div>
         <div className="mt-4 grid grid-cols-2 gap-2"><button disabled={busy} onClick={() => void createOrUpdateApplication()} className="min-h-11 rounded-full border border-forest text-sm font-bold text-forest disabled:opacity-50">{busy ? "Saving…" : "Save draft & upload"}</button><button disabled={busy || !applicationId} onClick={() => void submitApplication()} className="min-h-11 rounded-full bg-forest text-sm font-bold text-white disabled:opacity-50">Submit for review</button></div>
       </section>
-      <section className="rounded-3xl border border-line bg-white p-4 shadow-soft"><h3 className="font-semibold text-forest">Your applications</h3>{applications.length ? applications.map((app) => <div key={app.id} className="mt-3 flex items-center justify-between gap-3 rounded-xl bg-cream p-3"><div><b className="text-sm text-forest">{statusLabel(app.type)}</b><div className="text-xs text-ink-soft">{app.submitted_at ? new Date(app.submitted_at).toLocaleDateString() : "Draft"}{app.review_notes ? ` · ${app.review_notes}` : ""}</div></div><span className="rounded-full bg-leaf-pale px-3 py-1 text-xs font-bold text-forest">{statusLabel(app.status)}</span></div>) : <p className="mt-2 text-sm text-ink-soft">No applications submitted.</p>}</section>
+      <section className="rounded-2xl border border-line bg-white p-4"><h3 className="font-semibold text-forest">Your applications</h3>{applications.length ? applications.map((app) => <div key={app.id} className="mt-3 flex items-center justify-between gap-3 rounded-xl bg-cream p-3"><div><b className="text-sm text-forest">{statusLabel(app.type)}</b><div className="text-xs text-ink-soft">{app.submitted_at ? new Date(app.submitted_at).toLocaleDateString() : "Draft"}{app.review_notes ? ` · ${app.review_notes}` : ""}</div></div><span className="rounded-full bg-leaf-pale px-3 py-1 text-xs font-bold text-forest">{statusLabel(app.status)}</span></div>) : <p className="mt-2 text-sm text-ink-soft">No applications submitted.</p>}</section>
     </div>}
   </div>;
 }
@@ -279,12 +281,12 @@ function TextField({ label, value, onChange, type = "text" }: { label: string; v
 }
 
 function ProviderCard({ provider, onBook }: { provider: DroneProvider; onBook: () => void }) {
-  return <section className="rounded-3xl border border-line bg-white p-4 shadow-soft">
-    <div className="flex items-start gap-3"><div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-leaf-pale text-2xl">🚁</div><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><h3 className="font-display text-lg font-bold text-forest">{provider.name}</h3><span className="rounded-full bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-800">✓ Verified</span></div>{provider.company && <p className="text-xs text-ink-soft">{provider.company}</p>}<p className="mt-1 text-xs text-ink-soft">{provider.qualification || "Credentials verified"} · {provider.experience_years} years experience</p></div></div>
+  return <section className="rounded-2xl border border-line bg-white p-4">
+    <div className="flex items-start gap-3"><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><h3 className="section-title">{provider.name}</h3><span className="rounded-full bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-800">✓ Certified</span></div>{provider.company && <p className="text-xs text-ink-soft">{provider.company}</p>}<p className="mt-1 text-xs text-ink-soft">{provider.qualification || "Credentials verified"} · {provider.experience_years} years experience</p></div></div>
     <div className="mt-3 grid grid-cols-2 gap-2 text-xs"><div className="rounded-xl bg-cream p-2.5"><span className="block text-ink-soft">Configured rate</span><b className="mt-0.5 block text-forest">{currency(provider.price_per_acre)} / acre</b></div><div className="rounded-xl bg-cream p-2.5"><span className="block text-ink-soft">Completed services</span><b className="mt-0.5 block text-forest">{provider.completed_services}</b></div><div className="rounded-xl bg-cream p-2.5"><span className="block text-ink-soft">Rating</span><b className="mt-0.5 block text-forest">{provider.rating ? `★ ${provider.rating} (${provider.review_count})` : "No reviews yet"}</b></div><div className="rounded-xl bg-cream p-2.5"><span className="block text-ink-soft">Availability</span><b className="mt-0.5 block text-forest">{(provider.availability.days || []).map((day) => WEEK_DAYS[day]).join(", ") || "Not listed"}</b></div></div>
     <p className="mt-3 text-xs text-ink-soft"><b className="text-forest">Drone:</b> {provider.drones.map((drone) => [drone.manufacturer, drone.model].filter(Boolean).join(" ")).join(" · ")}</p>
     <p className="mt-1 text-xs text-ink-soft"><b className="text-forest">Areas:</b> {provider.service_areas.map((area) => [area.village, area.taluk, area.district, area.state].filter(Boolean).join(", ")).join(" · ")}</p>
     <p className="mt-1 text-xs text-ink-soft"><b className="text-forest">Languages:</b> {provider.languages.join(", ") || "Not specified"}</p>
-    <button onClick={onBook} className="mt-4 min-h-11 w-full rounded-full bg-forest text-sm font-bold text-white">Request a booking</button>
+    <button onClick={onBook} className="btn-primary mt-4">Request a booking</button>
   </section>;
 }

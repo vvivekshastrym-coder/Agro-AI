@@ -1,3 +1,5 @@
+import { PageHeader } from "../components/PageHeader";
+import { Icon } from "../components/Icon";
 import { useEffect, useState } from "react";
 import { apiUrl, getAccessToken } from "../lib/api";
 import { useApp } from "../lib/AppContext";
@@ -93,84 +95,51 @@ export default function PestRadar() {
     riskLevel === "High" ? "bg-red-100 text-red-700" : riskLevel === "Medium" ? "bg-saffron-pale text-[#8A4E0F]" : "bg-leaf-pale text-forest";
 
   return (
-    <div className="p-4 flex flex-col gap-4 lg:grid lg:grid-cols-2 lg:items-start lg:gap-6 lg:p-8">
-      <div className="lg:col-span-2">
-        <div className="text-xs text-ink-soft">/pest-radar</div>
-        <h2 className="text-xl font-semibold text-forest">Pest Radar</h2>
-        {profile?.village && (
-          <p className="text-xs text-forest mt-0.5">
-            Defaulted to your saved village: <span className="font-bold">{profile.village}</span>
-          </p>
-        )}
+    <div className="flex flex-col gap-3.5 p-4 lg:p-8">
+      <PageHeader title="Pest Radar" />
+
+      <form onSubmit={(e) => { e.preventDefault(); scan(village); }} className="flex gap-2">
+        <input value={village} onChange={(e) => setVillage(e.target.value)} aria-label="Village name" placeholder="Village name" className="field flex-1" />
+        <button type="submit" disabled={loading} className="pill !border-forest !text-forest">{loading ? "Scanning…" : "Scan"}</button>
+      </form>
+
+      {error && <p className="text-sm text-red-700">{error}</p>}
+
+      <div className="card">
+        <div className="flex items-center justify-between">
+          <span className="text-sm font-semibold">Risk today</span>
+          <span className={`rounded-full px-3 py-1 text-xs font-bold ${riskClass}`}>{riskLevel}</span>
+        </div>
+        <p className="mt-1.5 text-sm text-ink-soft">{reports.length} report{reports.length === 1 ? "" : "s"} near {village || "your village"} in the last 14 days.</p>
       </div>
 
-      <div className="bg-white rounded-3xl p-4 shadow-soft border border-line lg:grid lg:grid-cols-2 lg:gap-6 lg:p-6">
-        <div className="flex gap-2 lg:col-span-2">
-          <input
-            value={village}
-            onChange={(e) => setVillage(e.target.value)}
-            placeholder="Village name"
-            className="flex-1 border border-line rounded-full px-4 py-2.5 text-sm bg-cream focus:outline-none focus:ring-2 focus:ring-forest"
-          />
-          <button
-            onClick={() => scan(village)}
-            disabled={loading}
-            className="bg-forest text-white rounded-full px-5 py-2.5 text-sm font-semibold hover:bg-forest-light active:scale-95 transition-all"
-          >
-            {loading ? "Scanning…" : "Scan"}
-          </button>
-        </div>
-
-        {error && <div className="mt-3 text-sm text-red-700 lg:col-span-2">{error}</div>}
-
-        <div className="mt-4 flex items-center justify-between lg:col-span-2">
-          <span className={`inline-block rounded-full px-3.5 py-1.5 text-xs font-bold ${riskClass}`}>
-            {riskLevel} risk · {reports.length} report{reports.length === 1 ? "" : "s"} in 14 days
-          </span>
-          <button onClick={() => setFormOpen((v) => !v)} className="text-xs text-forest font-semibold underline">
-            {formOpen ? "Cancel" : "Report an issue"}
-          </button>
-        </div>
-
-        {formOpen && (
-          <form onSubmit={submitReport} className="mt-3 flex flex-col gap-2 bg-cream rounded-2xl p-3 border border-line">
-            <input
-              value={crop}
-              onChange={(e) => setCrop(e.target.value)}
-              placeholder="Crop (e.g. Tomato)"
-              required
-              className="border border-line rounded-full px-3.5 py-2 text-sm bg-white"
-            />
-            <input
-              value={symptom}
-              onChange={(e) => setSymptom(e.target.value)}
-              placeholder="What are you seeing? (e.g. yellow leaf spots)"
-              required
-              className="border border-line rounded-full px-3.5 py-2 text-sm bg-white"
-            />
-            <button
-              type="submit"
-              disabled={submitting}
-              className="bg-forest text-white rounded-full py-2 text-sm font-semibold hover:bg-forest-light active:scale-95"
-            >
-              {submitting ? "Submitting…" : "Submit report"}
-            </button>
-          </form>
-        )}
-
-        <div className="mt-4 flex flex-col gap-2 lg:mt-0">
-          {reports.length === 0 && !loading && (
-            <p className="text-sm text-ink-soft italic">No verified reports for this village yet — be the first to report.</p>
-          )}
+      <h2 className="section-title">Reported near you</h2>
+      {reports.length === 0 && !loading && <p className="card text-sm text-ink-soft">No verified reports for this village yet — be the first to report.</p>}
+      {reports.length > 0 && (
+        <div className="card divide-y divide-line !py-1">
           {reports.map((r) => (
-            <div key={r.id} className="border border-line rounded-2xl p-3 text-sm">
-              <div className="font-semibold">{r.crop}</div>
-              <div className="text-ink-soft">{r.symptom}</div>
-              <div className="text-[11px] text-ink-soft mt-1">{new Date(r.created_at).toLocaleDateString()}</div>
+            <div key={r.id} className="flex items-center gap-3 py-3">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-saffron-pale text-[#8A4E0F]"><Icon name="bug" size={22} /></span>
+              <span className="flex-1">
+                <span className="block text-sm font-semibold">{r.symptom}</span>
+                <span className="text-xs text-ink-soft">{r.crop} · {new Date(r.created_at).toLocaleDateString()}</span>
+              </span>
             </div>
           ))}
         </div>
-      </div>
+      )}
+
+      {formOpen && (
+        <form onSubmit={submitReport} className="card flex flex-col gap-2.5">
+          <input value={crop} onChange={(e) => setCrop(e.target.value)} placeholder="Crop (e.g. Tomato)" required className="field" />
+          <input value={symptom} onChange={(e) => setSymptom(e.target.value)} placeholder="What are you seeing? (e.g. yellow leaf spots)" required className="field" />
+          <button type="submit" disabled={submitting} className="btn-primary">{submitting ? "Submitting…" : "Submit report"}</button>
+        </form>
+      )}
+
+      <button onClick={() => setFormOpen((v) => !v)} className={formOpen ? "btn-outline" : "flex min-h-[52px] items-center justify-center gap-2 rounded-[14px] bg-saffron font-semibold text-ink"}>
+        {formOpen ? "Cancel" : <><Icon name="camera" />Report a pest I found</>}
+      </button>
     </div>
   );
 }

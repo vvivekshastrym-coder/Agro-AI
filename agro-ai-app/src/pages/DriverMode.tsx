@@ -1,3 +1,5 @@
+import { AgroLogo } from "../components/AgroLogo";
+import { Icon } from "../components/Icon";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -23,9 +25,9 @@ type Offer = {
              weight_kg: number; perishable: boolean; quote_total_paise: number | null };
 };
 
-const card = "rounded-3xl border border-line bg-white p-5 shadow-soft";
-const btn = "w-full rounded-2xl py-4 text-base font-semibold";
-const input = "w-full rounded-xl border border-line px-3 py-3 text-center text-2xl tracking-widest";
+const card = "card";
+const btn = "w-full rounded-[14px] py-3.5 text-base font-semibold";
+const input = "field text-center !text-2xl tracking-widest";
 
 // While offline, show the step that would come next so the driver can keep working; the server re-checks on sync.
 const NEXT_OFFLINE: Record<string, string> = {
@@ -179,31 +181,50 @@ export default function DriverMode() {
 
   return (
     <div className="mx-auto flex max-w-[560px] flex-col gap-4 p-4 lg:py-8">
-      <button onClick={() => navigate("/transport")} className="w-fit text-sm text-ink-soft">← Transport</button>
+      <div className="flex items-center justify-between">
+        <span className="flex items-center gap-2">
+          <AgroLogo className="h-10 w-10 rounded-full bg-white object-cover" />
+          <span className="font-display text-[19px] font-bold text-forest">Agro AI</span>
+          <span className="rounded-lg bg-saffron-pale px-2 py-0.5 text-[11px] font-bold">Driver</span>
+        </span>
+        <button onClick={() => navigate("/transport")} aria-label="Back to Transport" className="flex h-11 w-11 items-center justify-center rounded-full border border-line bg-white">
+          <Icon name="chevron" className="rotate-180" />
+        </button>
+      </div>
       <input ref={fileRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={onPhoto} />
       {error && <p className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}
       {queued > 0 && <p className="rounded-xl bg-saffron-pale p-3 text-sm">{queued} step(s) waiting for signal. <button onClick={sync} className="underline">Send now</button></p>}
       {msg && <p className="rounded-xl bg-cream p-3 text-sm">{msg}</p>}
 
       {me && (
-        <div className={card}>
-          <div className="flex items-center justify-between">
+        <div className="rounded-[18px] bg-forest p-4 text-cream">
+          <div className="flex items-center justify-between gap-3">
             <div>
-              <p className="font-semibold text-forest">{me.name || "Driver"}</p>
-              <p className="text-xs text-ink-soft">{me.completed_trips} trips{me.rating !== null ? ` · rating ${me.rating}` : ""}</p>
+              <p className="font-display text-xl font-bold">{me.online ? "You're online" : "You're offline"}</p>
+              <p className="text-xs opacity-90">{me.name || "Driver"} · {me.completed_trips} trips{me.rating !== null ? ` · rating ${me.rating}` : ""}</p>
             </div>
             {!trip && (
-              <button disabled={busy || (!me.can_work && !me.online)} onClick={() => toggleOnline(!me.online)}
-                className={`rounded-full px-5 py-3 text-sm font-semibold ${me.online ? "bg-forest text-white" : "border border-line text-forest"} disabled:opacity-50`}>
-                {me.online ? "Online" : "Go online"}
+              <button role="switch" aria-checked={me.online} aria-label={me.online ? "Go offline" : "Go online"} disabled={busy || (!me.can_work && !me.online)} onClick={() => toggleOnline(!me.online)}
+                className={`relative h-8 w-14 shrink-0 rounded-full disabled:opacity-50 ${me.online ? "bg-saffron" : "bg-white/30"}`}>
+                <span className={`absolute top-1 h-6 w-6 rounded-full bg-white transition-all ${me.online ? "left-7" : "left-1"}`} />
               </button>
             )}
           </div>
+        </div>
+      )}
+      {me && (
+        <div className="grid grid-cols-2 gap-2.5">
+          <div className="card !p-3"><p className="text-xs text-ink-soft">Trips completed</p><p className="font-display text-2xl font-bold">{me.completed_trips}</p></div>
+          <div className="card !p-3"><p className="text-xs text-ink-soft">Requests nearby</p><p className="font-display text-2xl font-bold">{offers.length}</p></div>
+        </div>
+      )}
+      {me && (me.balance_owed_paise > 0 || me.blocked_reason || (me.blocked && !me.appeal_pending)) && (
+        <div className={card}>
           {me.balance_owed_paise > 0 && <p className="mt-2 text-sm">You owe Agro AI {rupees(me.balance_owed_paise)} (booking fees you collected). Settle with staff.</p>}
           {me.blocked_reason && <p className="mt-2 text-sm text-red-700">{me.blocked_reason}</p>}
           {me.blocked && !me.appeal_pending && (
             <div className="mt-3">
-              <textarea className="w-full rounded-xl border border-line p-3 text-sm" placeholder="Explain why the block should be lifted" maxLength={1000}
+              <textarea className="field py-3" placeholder="Explain why the block should be lifted" maxLength={1000}
                 value={appeal} onChange={(e) => setAppeal(e.target.value)} />
               <button disabled={busy || appeal.trim().length < 10} onClick={() => run(() => lg.post("/driver/appeal", { text: appeal.trim() }), "Appeal sent.")}
                 className={`${btn} mt-2 border border-line text-forest disabled:opacity-50`}>Send appeal</button>
@@ -214,17 +235,18 @@ export default function DriverMode() {
 
       {!trip && me?.online && (
         <div className="flex flex-col gap-3">
+          <h2 className="section-title">New requests near you</h2>
           {!offers.length && <p className="text-sm text-ink-soft">No trip requests right now. Keep the app open.</p>}
           {offers.map((o) => (
             <div key={o.offer_id} className={card}>
               <p className="text-sm font-semibold">{o.booking.pickup_village}{o.booking.landmark ? ` (${o.booking.landmark})` : ""} → {o.booking.drop}</p>
               <p className="text-sm text-ink-soft">{o.booking.goods}, {o.booking.weight_kg} kg{o.booking.perishable ? " · spoils quickly" : ""}</p>
               {o.distance_km !== null && <p className="text-xs text-ink-soft">About {o.distance_km} km away ({o.distance_note.toLowerCase()})</p>}
-              {o.booking.quote_total_paise !== null && <p className="text-xs text-ink-soft">Approximate fare {rupees(o.booking.quote_total_paise)}; agree the final rate at pickup</p>}
+              {o.booking.quote_total_paise !== null && <><p className="mt-2 flex items-end justify-between"><span className="text-xs text-ink-soft">Approximate fare</span><span className="font-display text-xl font-bold">{rupees(o.booking.quote_total_paise)}</span></p><p className="text-xs text-ink-soft">Agree the final rate at pickup</p></>}
               <p className="text-xs text-ink-soft">Answer before {new Date(o.expires_at).toLocaleTimeString()}</p>
               <div className="mt-3 grid grid-cols-2 gap-2">
                 <button disabled={busy} onClick={() => run(() => lg.post(`/driver/offers/${o.offer_id}/decline`), "Declined.")} className={`${btn} border border-line text-ink-soft`}>Decline</button>
-                <button disabled={busy} onClick={() => run(() => lg.post(`/driver/offers/${o.offer_id}/accept`), "Trip accepted. Go to the pickup point.")} className={`${btn} bg-forest text-white`}>Accept</button>
+                <button disabled={busy} onClick={() => run(() => lg.post(`/driver/offers/${o.offer_id}/accept`), "Trip accepted. Go to the pickup point.")} className={`${btn} bg-saffron text-ink`}>Accept job</button>
               </div>
             </div>
           ))}
@@ -233,7 +255,7 @@ export default function DriverMode() {
 
       {trip && (
         <div className={card}>
-          <div className="flex justify-between text-sm"><b>{trip.ref}</b><span className="font-semibold text-forest">{STATUS_LABEL[trip.status] || trip.status}</span></div>
+          <div className="flex justify-between text-sm"><b>{trip.ref}</b><span className="rounded-full bg-leaf-pale px-2.5 py-0.5 text-xs font-bold text-forest">{STATUS_LABEL[trip.status] || trip.status}</span></div>
           <p className="mt-2 text-sm">{trip.pickup.village}{trip.pickup.landmark ? ` (${trip.pickup.landmark})` : ""} → {trip.drop.name}</p>
           <p className="text-sm text-ink-soft">{trip.goods}, {trip.weight_kg} kg</p>
           {trip.farmer_phone && <a href={`tel:${trip.farmer_phone}`} className={`${btn} mt-3 block border border-line text-center text-forest`}>Call {trip.farmer_name || "farmer"}</a>}

@@ -5,11 +5,11 @@ export default {
     extend: {
       colors: {
         forest: { DEFAULT: "#1F4D2B", deep: "#153420" },
-        saffron: { DEFAULT: "#E58A2D", pale: "#FBE6CC" },
+        saffron: { DEFAULT: "#E58A2D", pale: "#FCE9D2" },
         cream: "#FFF8EC",
-        leaf: { DEFAULT: "#3F7A3F", pale: "#E4EFDE" },
-        ink: { DEFAULT: "#1A1A1A", soft: "#6B6459" },
-        line: "#EDE2CE"
+        leaf: { DEFAULT: "#3F7A3F", pale: "#E3EEDD" },
+        ink: { DEFAULT: "#1B2A1E", soft: "#5B6B5E" },
+        line: "#EADFC8"
       },
       fontFamily: {
         display: ["Fraunces", "serif"],

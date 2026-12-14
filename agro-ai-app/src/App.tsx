@@ -1,11 +1,11 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { AppProvider } from "./lib/AppContext";
 import { AuthProvider, useAuth } from "./lib/useAuth";
 import { DesktopHeader, Sidebar, TopBar, BottomNav } from "./components/Shell";
-import { AgroLogo } from "./components/AgroLogo";
 import Login from "./pages/Login";
 import Home from "./pages/Home";
+import Welcome from "./pages/Welcome";
 
 const AuthCallback = lazy(() => import("./pages/AuthCallback"));
 const Onboarding = lazy(() => import("./pages/Onboarding"));
@@ -62,44 +62,6 @@ function hasOAuthUrlParams(): boolean {
     hash.includes("access_token=") ||
     hash.includes("error=") ||
     hash.includes("error_description=")
-  );
-}
-
-function SplashScreen({ onDone }: { onDone: () => void }) {
-  useEffect(() => {
-    try {
-      sessionStorage.setItem("agro_splash_shown", "1");
-    } catch {
-      // ignore
-    }
-    const timer = setTimeout(onDone, 1500);
-    return () => clearTimeout(timer);
-  }, [onDone]);
-
-  return (
-    <div
-      onClick={onDone}
-      role="button"
-      tabIndex={0}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") onDone();
-      }}
-      className="fixed inset-0 z-50 flex cursor-pointer flex-col items-center justify-center bg-gradient-to-br from-forest to-forest-deep px-6 text-center text-white"
-    >
-      <div className="mb-5 flex h-24 w-24 items-center justify-center overflow-hidden rounded-full border-2 border-white/30 bg-white shadow-lg">
-        <AgroLogo
-          className="h-full w-full object-cover"
-          textClassName="text-base font-bold text-forest"
-        />
-      </div>
-      <h1 className="font-display text-3xl font-bold tracking-tight">
-        Agro AI
-      </h1>
-      <p className="mt-2 text-sm text-white/85">
-        The AI Operating System for your Farm
-      </p>
-      <p className="mt-6 text-xs text-white/65">Tap anywhere to continue</p>
-    </div>
   );
 }
 
@@ -194,6 +156,8 @@ function AppRouter() {
     }
   });
 
+  const closeSplash = useCallback(() => setShowSplash(false), []);
+
   // Never show splash or login, and never redirect while auth status is loading
   if (status === "loading") {
     return (
@@ -206,7 +170,7 @@ function AppRouter() {
 
   if (status === "signedOut") {
     if (showSplash && !hasOAuthUrlParams()) {
-      return <SplashScreen onDone={() => setShowSplash(false)} />;
+      return <Welcome onDone={closeSplash} />;
     }
 
     return (

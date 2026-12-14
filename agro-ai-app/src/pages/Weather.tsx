@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { fetchWeather, geocode } from "../lib/ai";
 import { useApp } from "../lib/AppContext";
+import { Icon } from "../components/Icon";
 
 const WCODE: Record<number, string> = {
   0: "Clear sky", 1: "Mainly clear", 2: "Partly cloudy", 3: "Overcast",
@@ -23,6 +24,31 @@ export default function Weather() {
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<any>(null);
   const [label, setLabel] = useState(targetPlace);
+
+  const [search, setSearch] = useState("");
+
+  function useCurrentLocation() {
+    if (!navigator.geolocation) return setError("This device cannot share its location.");
+    setLoading(true);
+    setError(null);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          setData(await fetchWeather(pos.coords.latitude, pos.coords.longitude));
+          setLabel("Your current location");
+        } catch {
+          setError("Live weather data unavailable. Please try again.");
+        } finally {
+          setLoading(false);
+        }
+      },
+      () => {
+        setError("Location permission was not given.");
+        setLoading(false);
+      },
+      { timeout: 10000 }
+    );
+  }
 
   async function refresh(placeToQuery?: string) {
     const query = placeToQuery || targetPlace;
@@ -72,63 +98,68 @@ export default function Weather() {
     return "Conditions look stable — a good window for routine field work.";
   }
 
+  const now = data?.current;
+  const clock = (iso?: string) => (iso ? iso.slice(11, 16) : "—");
+
   return (
-    <div className="p-4 flex flex-col gap-4 lg:grid lg:grid-cols-2 lg:items-start lg:gap-6 lg:p-8">
-      <div className="lg:col-span-2">
-        <div className="text-xs text-ink-soft">/weather</div>
-        <h2 className="text-xl font-semibold text-forest">Weather &amp; Advisory</h2>
-        {profile?.village && (
-          <p className="text-xs text-forest mt-0.5">
-            Hyperlocal forecast for village: <span className="font-bold">{profile.village}</span>
-          </p>
-        )}
-      </div>
-
-      <div className="bg-gradient-to-br from-[#3D6FA8] to-[#284C77] text-white rounded-3xl p-5 shadow-sm lg:min-h-56 lg:p-8">
-        <div className="text-xs text-[#D7E5F2] mb-1">{label}</div>
-        <div className="font-display text-4xl font-bold">
-          {today ? `${today.max}°/${today.min}°` : "—"}
+    <div className="flex flex-col gap-3.5 p-4 lg:grid lg:grid-cols-2 lg:items-start lg:gap-6 lg:p-8">
+      <section className="card flex flex-col gap-2.5 lg:col-span-2">
+        <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-ink-soft"><Icon name="pin" size={14} />Select weather &amp; farm location</p>
+        <div className="flex flex-wrap gap-2">
+          <button onClick={useCurrentLocation} disabled={loading} className="pill !border-forest !text-forest"><Icon name="pin" size={16} />Use My Current Location</button>
+          <button onClick={() => refresh()} disabled={loading} className="pill !border-forest !text-forest">{loading ? "Loading…" : "Refresh"}</button>
         </div>
-        <div className="text-xs text-[#D7E5F2]">
-          {today ? WCODE[today.code] || "—" : "Tap refresh for a live forecast"}
+        <form onSubmit={(e) => { e.preventDefault(); if (search.trim()) refresh(search.trim()); }}>
+          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search village, town or district" className="field" />
+        </form>
+        {profile?.village && <p className="text-xs">Farm Profile: <strong>{profile.village}, {profile.district || profile.state}</strong></p>}
+      </section>
+
+      {error && <p className="text-sm text-red-700 lg:col-span-2">{error}</p>}
+
+      <section className="rounded-[18px] bg-forest p-4 text-cream">
+        <p className="text-sm font-semibold">{label}</p>
+        <div className="mt-1 flex items-center gap-3">
+          <span className="font-display text-5xl font-bold">{now ? `${Math.round(now.temperature_2m)}°` : "—"}</span>
+          {now && today && <span className="text-xs">
+            <span className="block text-base font-semibold">{WCODE[now.weathercode] || "—"}</span>
+            Feels like {Math.round(now.apparent_temperature)}° · Humidity {now.relative_humidity_2m}%<br />H:{today.max}° L:{today.min}°
+          </span>}
         </div>
-      </div>
+        {now && today && <dl className="mt-3 grid grid-cols-2 gap-2 border-t border-white/20 pt-3 text-xs">
+          <div><dt className="opacity-75">Wind</dt><dd className="font-semibold">{Math.round(now.wind_speed_10m)} km/h</dd></div>
+          <div><dt className="opacity-75">Rain now</dt><dd className="font-semibold">{now.precipitation} mm</dd></div>
+          <div><dt className="opacity-75">Rain chance</dt><dd className="font-semibold">{today.rain}%</dd></div>
+          <div><dt className="opacity-75">Sunrise / sunset</dt><dd className="font-semibold">{clock(data.daily.sunrise?.[0])} / {clock(data.daily.sunset?.[0])}</dd></div>
+        </dl>}
+        <p className="mt-2 text-[11px] opacity-75">Source: Open-Meteo</p>
+      </section>
 
-      <div className="bg-white rounded-3xl p-4 shadow-soft border border-line lg:p-6">
-        <div className="flex items-center justify-between mb-3">
-          <h3 className="text-sm font-semibold">5-day outlook</h3>
-          <button
-            onClick={() => refresh()}
-            disabled={loading}
-            className="bg-leaf-pale text-forest rounded-full px-3.5 py-1.5 text-xs font-semibold hover:bg-leaf/20 active:scale-95 transition-all"
-          >
-            {loading ? "Loading…" : "Refresh"}
-          </button>
-        </div>
-
-        {error && <div className="text-sm text-red-700 mb-2">{error}</div>}
-
+      <div className="min-w-0">
+        <h2 className="section-title mb-2">7-day forecast</h2>
         {data?.daily ? (
-          <>
-            <div className="grid grid-cols-2 gap-2.5 pb-1 mb-3 sm:grid-cols-3 xl:grid-cols-5">
-              {data.daily.time.map((t: string, i: number) => (
-                <div key={t} className="bg-cream rounded-2xl p-2.5 text-center border border-line">
-                  <div className="text-[11px] text-ink-soft">
-                    {new Date(t).toLocaleDateString(undefined, { weekday: "short" })}
-                  </div>
-                  <div className="text-xs font-semibold my-1">
-                    {Math.round(data.daily.temperature_2m_max[i])}°/{Math.round(data.daily.temperature_2m_min[i])}°
-                  </div>
-                  <div className="text-[10px] text-[#3D6FA8]">💧{data.daily.precipitation_probability_max[i]}%</div>
-                </div>
-              ))}
-            </div>
-            <div className="bg-saffron-pale text-[#8A4E0F] rounded-2xl p-3 text-sm">{advisory()}</div>
-          </>
+          <div className="no-scrollbar flex gap-2 overflow-x-auto">
+            {data.daily.time.map((t: string, i: number) => (
+              <div key={t} className="flex w-[74px] shrink-0 flex-col items-center gap-1 rounded-2xl border border-line bg-white py-2.5">
+                <span className="text-xs font-semibold">{i === 0 ? "Today" : new Date(t).toLocaleDateString(undefined, { weekday: "short" })}</span>
+                <Icon name="cloud" className="text-forest" />
+                <span className="text-sm font-bold">{Math.round(data.daily.temperature_2m_max[i])}°</span>
+                <span className="text-xs text-ink-soft">{Math.round(data.daily.temperature_2m_min[i])}°</span>
+                <span className="text-[10px] text-ink-soft">{data.daily.precipitation_probability_max[i]}% rain</span>
+              </div>
+            ))}
+          </div>
         ) : (
-          <div className="text-sm text-ink-soft italic">No forecast loaded yet.</div>
+          <p className="text-sm italic text-ink-soft">No forecast loaded yet.</p>
         )}
       </div>
+
+      {data?.daily && (
+        <div className="lg:col-span-2">
+          <h2 className="section-title mb-2">Farm advisory</h2>
+          <p className="card flex gap-2 text-sm"><Icon name="check" size={18} className="text-forest" />{advisory()}</p>
+        </div>
+      )}
     </div>
   );
 }

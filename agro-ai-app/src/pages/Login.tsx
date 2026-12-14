@@ -22,6 +22,7 @@ import {
 import { getDictionary, SUPPORTED_LANGUAGES, type LanguageCode } from "../lib/i18n";
 import { useApp } from "../lib/AppContext";
 import { AgroLogo } from "../components/AgroLogo";
+import { Icon } from "../components/Icon";
 
 export default function Login() {
   const navigate = useNavigate();
@@ -38,7 +39,25 @@ export default function Login() {
   const isKn = langCode === "kn";
 
   // Role intent only (server decides actual roles)
-  const [roleIntent, setRoleIntent] = useState<"farmer" | "driver">("farmer");
+  const [roleIntent, setRoleIntent] = useState<"farmer" | "driver">(() => {
+    try {
+      return localStorage.getItem("agro_role_intent") === "driver" ? "driver" : "farmer";
+    } catch {
+      return "farmer";
+    }
+  });
+  // Farmers see nothing about drivers; the switch is only for people who chose Driver.
+  const [showRoleSwitch] = useState(() => roleIntent === "driver");
+
+  function changeRole() {
+    try {
+      localStorage.removeItem("agro_welcomed");
+      sessionStorage.removeItem("agro_splash_shown");
+    } catch {
+      // ignore
+    }
+    window.location.assign("/");
+  }
   // Always-visible segmented verification tabs: default = mobile
   const [methodTab, setMethodTab] = useState<"mobile" | "email">("mobile");
   // Active step: "entry" | "otp"
@@ -369,30 +388,15 @@ export default function Login() {
         </div>
       </aside>
 
-      <section className="flex min-h-screen w-full min-w-0 flex-col justify-between px-4 py-5 sm:px-5 sm:py-6 font-sans lg:px-10 xl:px-16">
-        {/* Top Header with Language Selector */}
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 shrink-0">
-            <AgroLogo className="w-8 h-8 rounded-full border border-forest/20 object-cover shadow-sm" />
-            <span className="font-display text-lg font-bold text-forest">Agro AI</span>
-          </div>
-
-          <div className="flex min-w-0 flex-1 justify-end gap-1 overflow-x-auto no-scrollbar lg:flex-none">
-            {SUPPORTED_LANGUAGES.map((l: { code: string; label: string; native: string }) => (
-              <button
-                key={l.code}
-                type="button"
-                onClick={() => handleLanguageChange(l.code)}
-                className={`text-xs px-2.5 py-1 rounded-full font-medium transition-colors shrink-0 ${
-                  langCode === l.code
-                    ? "bg-forest text-white"
-                    : "bg-white text-ink-soft border border-line"
-                }`}
-              >
-                {l.native}
-              </button>
-            ))}
-          </div>
+      <section className="flex min-h-screen w-full min-w-0 flex-col justify-between px-4 py-5 sm:px-5 sm:py-6 lg:px-10 xl:px-16">
+        <div className="flex justify-end">
+          <label className="pill relative !px-3">
+            <Icon name="globe" size={16} className="text-forest" />
+            {SUPPORTED_LANGUAGES.find((l) => l.code === langCode)?.native}
+            <select aria-label="Language" value={langCode} onChange={(e) => handleLanguageChange(e.target.value)} className="absolute inset-0 cursor-pointer opacity-0">
+              {SUPPORTED_LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.native}</option>)}
+            </select>
+          </label>
         </div>
 
         {/* Main Card */}
@@ -400,10 +404,10 @@ export default function Login() {
           {step === "entry" && (
             <div>
               <div className="text-center mb-5">
-                <div className="w-18 h-18 mx-auto mb-3 rounded-full bg-white border-2 border-forest flex items-center justify-center shadow-md overflow-hidden">
+                <div className="mx-auto mb-4 flex h-24 w-24 items-center justify-center overflow-hidden rounded-full bg-white">
                   <AgroLogo className="w-full h-full object-cover" textClassName="text-sm font-bold text-forest" />
                 </div>
-                <h1 className="font-display text-2xl font-bold text-forest tracking-tight">
+                <h1 className="page-title">
                   {roleIntent === "driver"
                     ? isKn
                       ? "ಆಗ್ರೋ AI ಚಾಲಕ ಪಾಲುದಾರರು"
@@ -415,12 +419,14 @@ export default function Login() {
                     ? isKn
                       ? "ನಿಮ್ಮ ವಾಹನ ನೋಂದಾಯಿಸಿ ಮತ್ತು ಪರಿಶೀಲನೆ ಪಡೆಯಿರಿ."
                       : "Register your vehicle and get verified by the Agro AI team."
-                    : t.tagline}
+                    : langCode === "en"
+                      ? "The AI operating system for your farm — weather, mandi prices, crop diagnosis and more, in your language."
+                      : t.tagline}
                 </p>
               </div>
 
               {/* Farmer / Driver Intent Toggle (never grants role server-side) */}
-              <div
+              {showRoleSwitch && <div
                 role="radiogroup"
                 aria-label={isKn ? "ನಾನು ಈ ರೂಪದಲ್ಲಿ ಲಾಗಿನ್ ಆಗುತ್ತಿದ್ದೇನೆ" : "I am signing in as"}
                 className="grid grid-cols-2 gap-2 mb-4"
@@ -433,13 +439,12 @@ export default function Login() {
                     setRoleIntent("farmer");
                     setError(null);
                   }}
-                  className={`rounded-2xl py-2.5 px-2 text-xs sm:text-sm font-bold border transition-all ${
-                    roleIntent === "farmer"
-                      ? "border-forest bg-forest/10 text-forest"
-                      : "border-line bg-white text-ink-soft"
+                  className={`flex min-h-[46px] items-center justify-center gap-2 rounded-xl border text-sm font-semibold ${
+                    roleIntent === "farmer" ? "border-forest bg-leaf-pale text-forest" : "border-line bg-white text-ink"
                   }`}
                 >
-                  🌾 {isKn ? "ನಾನು ರೈತ" : "I'm a Farmer"}
+                  <Icon name="leaf" size={18} />
+                  {isKn ? "ನಾನು ರೈತ" : "I'm a Farmer"}
                 </button>
                 <button
                   type="button"
@@ -449,22 +454,21 @@ export default function Login() {
                     setRoleIntent("driver");
                     setError(null);
                   }}
-                  className={`rounded-2xl py-2.5 px-2 text-xs sm:text-sm font-bold border transition-all ${
-                    roleIntent === "driver"
-                      ? "border-saffron bg-saffron-pale text-[#7A400B]"
-                      : "border-line bg-white text-ink-soft"
+                  className={`flex min-h-[46px] items-center justify-center gap-2 rounded-xl border text-sm font-semibold ${
+                    roleIntent === "driver" ? "border-forest bg-leaf-pale text-forest" : "border-line bg-white text-ink"
                   }`}
                 >
-                  🚚 {isKn ? "ನಾನು ಚಾಲಕ" : "I'm a Driver"}
+                  <Icon name="truck" size={18} />
+                  {isKn ? "ನಾನು ಚಾಲಕ" : "I'm a Driver"}
                 </button>
-              </div>
+              </div>}
 
               {/* Google Sign-In */}
               <button
                 type="button"
                 onClick={handleGoogleSignIn}
                 disabled={loading}
-                className="w-full flex items-center justify-center gap-3 rounded-full border border-line bg-white py-3 px-4 text-sm font-bold text-ink shadow-sm hover:bg-cream active:scale-[0.98] transition-all disabled:opacity-50"
+                className="pill w-full !min-h-[50px] !gap-3 !text-sm"
               >
                 <svg className="h-5 w-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
                   <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z" />
@@ -513,7 +517,7 @@ export default function Login() {
               <div
                 role="tablist"
                 aria-label={isKn ? "ಪರಿಶೀಲನಾ ವಿಧಾನ" : "Verification method"}
-                className="grid grid-cols-2 gap-1.5 rounded-2xl border border-line bg-[#F5EFE0] p-1 mb-4"
+                className="mb-4 grid grid-cols-2 gap-1.5 rounded-full border border-line bg-white p-1"
               >
                 <button
                   type="button"
@@ -524,10 +528,10 @@ export default function Login() {
                     setSuggestEmailSwitch(false);
                     setMethodTab("mobile");
                   }}
-                  className={`rounded-xl py-2.5 px-2 text-[11.5px] sm:text-xs font-bold leading-tight transition-all ${
+                  className={`min-h-10 rounded-full px-2 text-xs font-semibold leading-tight ${
                     methodTab === "mobile"
-                      ? "bg-forest text-cream shadow-sm"
-                      : "text-ink-soft hover:text-ink"
+                      ? "bg-forest text-white"
+                      : "text-ink-soft"
                   }`}
                 >
                   {isKn ? "ಮೊಬೈಲ್ ಮೂಲಕ ಪರಿಶೀಲಿಸಿ (OTP)" : "Verify with Mobile (OTP)"}
@@ -541,10 +545,10 @@ export default function Login() {
                     setSuggestEmailSwitch(false);
                     setMethodTab("email");
                   }}
-                  className={`rounded-xl py-2.5 px-2 text-[11.5px] sm:text-xs font-bold leading-tight transition-all ${
+                  className={`min-h-10 rounded-full px-2 text-xs font-semibold leading-tight ${
                     methodTab === "email"
-                      ? "bg-forest text-cream shadow-sm"
-                      : "text-ink-soft hover:text-ink"
+                      ? "bg-forest text-white"
+                      : "text-ink-soft"
                   }`}
                 >
                   {isKn ? "ಇಮೇಲ್ ಮೂಲಕ ಪರಿಶೀಲಿಸಿ (OTP)" : "Verify with Email (OTP)"}
@@ -556,12 +560,12 @@ export default function Login() {
                   <div>
                     <label
                       htmlFor="login-phone-input"
-                      className="block text-xs font-semibold text-ink-soft uppercase tracking-wider mb-1.5"
+                      className="mb-1.5 block text-xs font-semibold text-ink"
                     >
                       {t.phoneLabel}
                     </label>
-                    <div className="flex items-center bg-white border border-line rounded-2xl px-4 py-3 shadow-sm focus-within:border-forest transition-colors">
-                      <span className="font-bold text-forest text-base mr-3 select-none">+91</span>
+                    <div className="flex gap-2">
+                      <span className="flex min-h-[52px] select-none items-center rounded-xl border border-line bg-white px-3.5 font-semibold">+91</span>
                       <input
                         id="login-phone-input"
                         type="tel"
@@ -570,7 +574,7 @@ export default function Login() {
                         value={phone}
                         onChange={handlePhoneChange}
                         placeholder={t.phonePlaceholder}
-                        className="w-full text-base font-semibold text-ink outline-none bg-transparent"
+                        className="field !min-h-[52px] !text-base"
                       />
                     </div>
                   </div>
@@ -601,7 +605,7 @@ export default function Login() {
                   <button
                     type="submit"
                     disabled={loading || phone.length < 10}
-                    className="w-full bg-forest text-white rounded-full py-3.5 text-sm sm:text-base font-bold shadow-md hover:bg-forest-deep active:scale-[0.98] transition-all disabled:opacity-50"
+                    className="btn-primary"
                   >
                     {loading ? (isKn ? "ಕಳುಹಿಸಲಾಗುತ್ತಿದೆ..." : "Sending OTP...") : isKn ? "OTP ಕಳುಹಿಸಿ" : "Send OTP"}
                   </button>
@@ -611,7 +615,7 @@ export default function Login() {
                   <div>
                     <label
                       htmlFor="login-email-input"
-                      className="block text-xs font-semibold text-ink-soft uppercase tracking-wider mb-1.5"
+                      className="mb-1.5 block text-xs font-semibold text-ink"
                     >
                       {t.emailLabel}
                     </label>
@@ -626,7 +630,7 @@ export default function Login() {
                         setEmail(e.target.value);
                         setError(null);
                       }}
-                      className="w-full border border-line rounded-2xl px-4 py-3.5 text-sm font-medium text-ink bg-white focus:border-forest focus:outline-none shadow-sm"
+                      className="field !min-h-[52px]"
                     />
                   </div>
 
@@ -649,7 +653,7 @@ export default function Login() {
                   <button
                     type="submit"
                     disabled={loading || !email.trim()}
-                    className="w-full bg-forest text-white rounded-full py-3.5 text-sm sm:text-base font-bold shadow-md hover:bg-forest-deep active:scale-[0.98] transition-all disabled:opacity-50"
+                    className="btn-primary"
                   >
                     {loading ? (isKn ? "ಕಳುಹಿಸಲಾಗುತ್ತಿದೆ..." : "Sending OTP...") : isKn ? "OTP ಕಳುಹಿಸಿ" : "Send OTP"}
                   </button>
@@ -662,9 +666,10 @@ export default function Login() {
                   type="button"
                   onClick={handleGuestFarmer}
                   disabled={loading}
-                  className="mt-3 w-full rounded-full border border-line bg-white py-3 px-4 text-xs sm:text-sm font-semibold text-forest hover:bg-cream transition-all"
+                  className="pill mt-3 w-full !min-h-[52px] !border-forest !text-sm !text-forest"
                 >
-                  🌾 {isKn ? "ಅತಿಥಿ ರೈತರಾಗಿ ಮುಂದುವರಿಯಿರಿ" : "Explore as Guest Farmer"}
+                  <Icon name="leaf" size={18} />
+                  {isKn ? "ಅತಿಥಿ ರೈತರಾಗಿ ಮುಂದುವರಿಯಿರಿ" : "Explore as Guest Farmer"}
                 </button>
               )}
             </div>
@@ -678,34 +683,19 @@ export default function Login() {
                   setError(null);
                   setStep("entry");
                 }}
-                className="text-xs font-bold text-forest hover:underline mb-4 inline-block"
+                aria-label="Back"
+                className="mb-4 flex h-11 w-11 items-center justify-center rounded-full border border-line bg-white"
               >
-                {otpChannel === "email"
-                  ? isKn
-                    ? "← ಇಮೇಲ್ ಬದಲಾಯಿಸಿ"
-                    : "← Change email"
-                  : isKn
-                    ? "← ಸಂಖ್ಯೆ ಬದಲಾಯಿಸಿ"
-                    : "← Change number"}
+                <Icon name="chevron" className="rotate-180" />
               </button>
 
-              <div className="text-center mb-5">
-                <div className="w-14 h-14 mx-auto mb-3 rounded-full bg-forest/10 text-forest flex items-center justify-center text-2xl">
-                  {otpChannel === "email" ? "✉️" : "📱"}
-                </div>
-                <h2 className="font-display text-xl sm:text-2xl font-bold text-forest leading-snug">
-                  {otpChannel === "email"
-                    ? isKn
-                      ? "ನಿಮ್ಮ ಇಮೇಲ್ ಪರಿಶೀಲಿಸಿ - ಇಮೇಲ್‌ಗೆ ಕೋಡ್ ಕಳುಹಿಸಲಾಗಿದೆ"
-                      : "Verify your email - code sent to your email"
-                    : isKn
-                      ? "ನಿಮ್ಮ ಸಂಖ್ಯೆ ಪರಿಶೀಲಿಸಿ - SMS ಮೂಲಕ ಕೋಡ್ ಕಳುಹಿಸಲಾಗಿದೆ"
-                      : "Verify your number - code sent via SMS"}
-                </h2>
-                <div className="mt-2 inline-flex items-center gap-2 bg-white border border-line rounded-full px-3 py-1 text-xs">
-                  <strong className="text-forest font-bold">{maskedTarget}</strong>
-                </div>
-              </div>
+              <h2 className="page-title">{isKn ? "6 ಅಂಕಿಯ ಕೋಡ್ ನಮೂದಿಸಿ" : "Enter the 6-digit code"}</h2>
+              <p className="mt-2 text-sm text-ink-soft">
+                {otpChannel === "email"
+                  ? isKn ? "ಈ ಇಮೇಲ್‌ಗೆ ಕೋಡ್ ಕಳುಹಿಸಲಾಗಿದೆ: " : "We sent a code by email to "
+                  : isKn ? "ಈ ಸಂಖ್ಯೆಗೆ SMS ಮೂಲಕ ಕೋಡ್ ಕಳುಹಿಸಲಾಗಿದೆ: " : "We sent a code by SMS to "}
+                <strong className="text-ink">{maskedTarget}</strong>
+              </p>
 
               <div className="flex justify-center gap-1.5 sm:gap-2.5 my-5">
                 {otpDigits.map((digit, idx) => (
@@ -723,7 +713,7 @@ export default function Login() {
                     onChange={(e) => handleOtpChange(idx, e.target.value)}
                     onKeyDown={(e) => handleOtpKeyDown(idx, e)}
                     onPaste={handleOtpPaste}
-                    className="w-11 h-13 sm:w-12 sm:h-14 text-center text-xl sm:text-2xl font-bold rounded-2xl border-2 border-line bg-white focus:border-forest focus:outline-none shadow-sm transition-all"
+                    className="h-[52px] w-11 rounded-xl border border-line bg-white text-center text-xl font-bold focus:border-forest focus:outline-none"
                   />
                 ))}
               </div>
@@ -742,7 +732,7 @@ export default function Login() {
                 type="button"
                 onClick={() => submitOtpCode(otpDigits.join(""))}
                 disabled={loading || otpDigits.join("").length !== 6}
-                className="w-full bg-forest text-white rounded-full py-3.5 text-base font-bold shadow-md hover:bg-forest-deep active:scale-[0.98] transition-all disabled:opacity-50"
+                className="btn-primary"
               >
                 {loading ? t.verifyingBtn : t.verifyBtn}
               </button>
@@ -771,6 +761,12 @@ export default function Login() {
             </div>
           )}
         </div>
+
+        {step === "entry" && (
+          <button type="button" onClick={changeRole} className="mb-2 min-h-11 text-xs font-semibold text-ink-soft underline">
+            {isKn ? "ಪಾತ್ರ ಬದಲಾಯಿಸಿ" : "Change role"}
+          </button>
+        )}
 
         {/* Footer Terms & Privacy */}
         <div className="text-center text-[11px] text-ink-soft pt-4 border-t border-line/60">

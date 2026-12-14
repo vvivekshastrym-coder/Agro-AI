@@ -1,3 +1,4 @@
+import { Icon, type IconName } from "../components/Icon";
 import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -34,6 +35,8 @@ import {
   saveFarmerProfile,
   saveFarmsAndCrops
 } from "../lib/farmerProfile";
+
+const APP_LANGUAGES = [["en", "English"], ["kn", "ಕನ್ನಡ"], ["hi", "हिंदी"], ["te", "తెలుగు"], ["ta", "தமிழ்"]];
 
 export default function FarmerProfile() {
   const { user, isPhoneVerified, isEmailVerified, accountSecurity, refreshAccountSecurity } = useAuth();
@@ -181,6 +184,9 @@ export default function FarmerProfile() {
     }
   };
 
+  const [editing, setEditing] = useState(false);
+  const { setLanguage: setAppLanguage, language: appLanguage } = useApp();
+
   const handleSignOut = async () => {
     await signOut();
     navigate("/login", { replace: true });
@@ -256,20 +262,75 @@ export default function FarmerProfile() {
     );
   }
 
+  if (!editing) {
+    const method = accountSecurity?.sign_in_method || (phoneVerified ? "Mobile OTP" : isEmailVerified ? "Email OTP" : "Signed in");
+    const rows: { icon: IconName; label: string; sub: string }[] = [
+      { icon: "user", label: "Profile", sub: "Name, village, land and crops" },
+      { icon: "lock", label: "Login method", sub: method },
+    ];
+    return (
+      <div className="mx-auto flex min-h-screen max-w-md flex-col gap-4 bg-cream p-4">
+        <div className="flex items-center gap-3">
+          <button onClick={() => navigate(-1)} aria-label="Back" className="flex h-11 w-11 items-center justify-center rounded-full border border-line bg-white">
+            <Icon name="chevron" className="rotate-180" />
+          </button>
+          <h1 className="font-display text-lg font-bold">Account and security</h1>
+        </div>
+
+        <div className="flex items-center gap-3">
+          <span className="flex h-16 w-16 items-center justify-center rounded-full bg-forest font-display text-2xl font-bold text-white">{(fullName || "F").charAt(0).toUpperCase()}</span>
+          <span>
+            <span className="block font-display text-xl font-bold">{fullName || "Farmer"}</span>
+            <span className="text-xs text-ink-soft">{phone || [village, district].filter(Boolean).join(", ")}</span>
+          </span>
+        </div>
+
+        <div className="card divide-y divide-line !py-1">
+          {rows.map((row) => (
+            <button key={row.label} onClick={() => setEditing(true)} className="flex min-h-[64px] w-full items-center gap-3 text-left">
+              <Icon name={row.icon} />
+              <span className="flex-1">
+                <span className="block text-sm font-semibold">{row.label}</span>
+                <span className="text-xs text-ink-soft">{row.sub}</span>
+              </span>
+              <Icon name="chevron" size={18} className="text-ink-soft" />
+            </button>
+          ))}
+          <label className="relative flex min-h-[64px] items-center gap-3">
+            <Icon name="globe" />
+            <span className="flex-1">
+              <span className="block text-sm font-semibold">Language</span>
+              <span className="text-xs text-ink-soft">{APP_LANGUAGES.find(([c]) => appLanguage.toLowerCase().startsWith(c))?.[1] ?? appLanguage}</span>
+            </span>
+            <Icon name="chevron" size={18} className="text-ink-soft" />
+            <select aria-label="Language" value={APP_LANGUAGES.find(([c]) => appLanguage.toLowerCase().startsWith(c))?.[0] ?? "en"} onChange={(e) => setAppLanguage(e.target.value)} className="absolute inset-0 cursor-pointer opacity-0">
+              {APP_LANGUAGES.map(([c, name]) => <option key={c} value={c}>{name}</option>)}
+            </select>
+          </label>
+        </div>
+
+        <button onClick={handleSignOut} className="card flex min-h-[60px] items-center gap-3 text-left text-sm font-semibold text-red-700">
+          <span className="flex-1">Sign out</span>
+          <Icon name="chevron" size={18} />
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-cream flex flex-col pb-24">
       {/* Header */}
-      <header className="sticky top-0 bg-white/95 backdrop-blur border-b border-forest/10 px-4 py-3 z-20 flex items-center justify-between">
+      <header className="sticky top-0 z-20 flex items-center justify-between gap-2 bg-cream px-4 py-3">
         <div className="flex items-center gap-3">
           <button
-            onClick={() => navigate(-1)}
-            className="w-8 h-8 rounded-full border border-forest/20 flex items-center justify-center text-forest hover:bg-forest/5 active:scale-95"
+            onClick={() => setEditing(false)}
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-line bg-white"
             aria-label="Back"
           >
-            ←
+            <Icon name="chevron" className="rotate-180" />
           </button>
           <div>
-            <h1 className="text-base font-bold font-serif text-forest">{t.profileTitle}</h1>
+            <h1 className="font-display text-lg font-bold">{t.profileTitle}</h1>
             <p className="text-[11px] text-ink-soft">
               {village ? `${village}, ${district}` : "Manage farm & account"}
             </p>
@@ -279,7 +340,7 @@ export default function FarmerProfile() {
         <button
           onClick={handleSaveChanges}
           disabled={saving}
-          className="px-4 py-1.5 rounded-full bg-forest text-sand text-xs font-bold shadow-sm hover:bg-forest-light active:scale-95 transition-all disabled:opacity-50"
+          className="px-4 py-1.5 rounded-full bg-forest text-white text-xs font-bold shadow-sm  active:scale-95 transition-all disabled:opacity-50"
         >
           {saving ? t.saving : t.saveChanges}
         </button>
@@ -300,9 +361,9 @@ export default function FarmerProfile() {
         )}
 
         {/* Farmer Header Summary Card */}
-        <div className="p-4 rounded-2xl bg-white border border-forest/15 shadow-sm flex items-center gap-3.5">
-          <div className="w-14 h-14 rounded-2xl bg-forest/10 border border-forest/20 flex items-center justify-center text-2xl">
-            👨‍🌾
+        <div className="card flex items-center gap-3.5">
+          <div className="flex h-14 w-14 items-center justify-center rounded-full bg-forest font-display text-xl font-bold text-white">
+            {(fullName || "F").charAt(0).toUpperCase()}
           </div>
           <div className="flex-1 min-w-0">
             <h2 className="text-base font-bold text-forest truncate">
@@ -329,9 +390,9 @@ export default function FarmerProfile() {
         </div>
 
         {/* Account Security Card (Real Sign-In Method + Identity Linking) */}
-        <div className="p-4 rounded-2xl bg-white border border-forest/15 shadow-sm space-y-3">
+        <div className="card space-y-3">
           <div className="flex items-center justify-between">
-            <h3 className="text-xs font-bold text-forest uppercase tracking-wider">
+            <h3 className="section-title">
               {prefLang === "kn" ? "ಖಾತೆ ಭದ್ರತೆ" : "Account security"}
             </h3>
             <span className="text-[11px] font-bold text-forest bg-forest/10 px-2.5 py-0.5 rounded-full">
@@ -557,8 +618,8 @@ export default function FarmerProfile() {
         </div>
 
         {/* Basic Details */}
-        <div className="p-4 rounded-2xl bg-white border border-forest/15 shadow-sm space-y-3.5">
-          <h3 className="text-xs font-bold text-forest uppercase tracking-wider">Basic Details</h3>
+        <div className="card space-y-3.5">
+          <h3 className="section-title">Basic Details</h3>
           <div>
             <label className="block text-xs font-bold text-ink mb-1">{t.fullNameLabel}</label>
             <input
@@ -566,7 +627,7 @@ export default function FarmerProfile() {
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
               placeholder="e.g. Ramesh Gowda"
-              className="w-full h-11 px-3.5 rounded-xl border border-forest/20 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-forest font-medium"
+              className="field"
             />
           </div>
 
@@ -580,8 +641,8 @@ export default function FarmerProfile() {
                   onClick={() => setPrefLang(lang.code)}
                   className={`p-2.5 rounded-xl border text-xs font-bold transition-all text-left flex items-center justify-between ${
                     prefLang === lang.code
-                      ? "border-forest bg-forest text-sand"
-                      : "border-forest/15 bg-white text-ink hover:bg-forest/5"
+                      ? "border-forest bg-forest text-white"
+                      : "border-line bg-white text-ink hover:bg-forest/5"
                   }`}
                 >
                   <span>{lang.native}</span>
@@ -593,8 +654,8 @@ export default function FarmerProfile() {
         </div>
 
         {/* Location Section */}
-        <div className="p-4 rounded-2xl bg-white border border-forest/15 shadow-sm space-y-3.5">
-          <h3 className="text-xs font-bold text-forest uppercase tracking-wider">
+        <div className="card space-y-3.5">
+          <h3 className="section-title">
             {t.stepLocationTitle}
           </h3>
 
@@ -603,7 +664,7 @@ export default function FarmerProfile() {
             <select
               value={stateName}
               onChange={(e) => setStateName(e.target.value)}
-              className="w-full h-11 px-3 rounded-xl border border-forest/20 bg-white text-xs text-ink focus:outline-none focus:ring-2 focus:ring-forest font-medium"
+              className="field"
             >
               <option value="Karnataka">Karnataka</option>
               <option value="Andhra Pradesh">Andhra Pradesh</option>
@@ -623,7 +684,7 @@ export default function FarmerProfile() {
                     setDistrict(e.target.value);
                     setTaluk("");
                   }}
-                  className="w-full h-11 px-2.5 rounded-xl border border-forest/20 bg-white text-xs text-ink focus:outline-none focus:ring-2 focus:ring-forest font-medium"
+                  className="field"
                 >
                   {Object.keys(KARNATAKA_LOCATION_DATA).map((d) => (
                     <option key={d} value={d}>
@@ -636,7 +697,7 @@ export default function FarmerProfile() {
                   type="text"
                   value={district}
                   onChange={(e) => setDistrict(e.target.value)}
-                  className="w-full h-11 px-3 rounded-xl border border-forest/20 text-xs text-ink"
+                  className="field"
                 />
               )}
             </div>
@@ -647,7 +708,7 @@ export default function FarmerProfile() {
                 <select
                   value={taluk}
                   onChange={(e) => setTaluk(e.target.value)}
-                  className="w-full h-11 px-2.5 rounded-xl border border-forest/20 bg-white text-xs text-ink focus:outline-none focus:ring-2 focus:ring-forest font-medium"
+                  className="field"
                 >
                   <option value="">{t.selectTaluk}</option>
                   {availableTaluks.map((tlk) => (
@@ -661,7 +722,7 @@ export default function FarmerProfile() {
                   type="text"
                   value={taluk}
                   onChange={(e) => setTaluk(e.target.value)}
-                  className="w-full h-11 px-3 rounded-xl border border-forest/20 text-xs text-ink"
+                  className="field"
                 />
               )}
             </div>
@@ -674,21 +735,21 @@ export default function FarmerProfile() {
               value={village}
               onChange={(e) => setVillage(e.target.value)}
               placeholder="e.g. Dudda"
-              className="w-full h-11 px-3.5 rounded-xl border border-forest/20 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-forest font-medium"
+              className="field"
             />
           </div>
         </div>
 
         {/* Farms & Crops Management */}
-        <div className="p-4 rounded-2xl bg-white border border-forest/15 shadow-sm space-y-3.5">
+        <div className="card space-y-3.5">
           <div className="flex items-center justify-between">
-            <h3 className="text-xs font-bold text-forest uppercase tracking-wider">
+            <h3 className="section-title">
               Farms ({farms.length})
             </h3>
             <button
               type="button"
               onClick={addFarm}
-              className="text-xs font-bold text-forest underline hover:text-forest-light"
+              className="text-xs font-bold text-forest underline "
             >
               + Add Farm
             </button>
@@ -703,8 +764,8 @@ export default function FarmerProfile() {
                   onClick={() => setSelectedFarmIdx(idx)}
                   className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap ${
                     selectedFarmIdx === idx
-                      ? "bg-forest text-sand"
-                      : "bg-forest/5 text-forest border border-forest/15"
+                      ? "bg-forest text-white"
+                      : "bg-forest/5 text-forest border border-line"
                   }`}
                 >
                   {f.name || `Farm ${idx + 1}`}
@@ -714,14 +775,14 @@ export default function FarmerProfile() {
           )}
 
           {farms[selectedFarmIdx] && (
-            <div className="space-y-3 border-t border-forest/10 pt-3">
+            <div className="space-y-3 border-t border-line pt-3">
               <div>
                 <label className="block text-xs font-bold text-ink mb-1">Farm Name</label>
                 <input
                   type="text"
                   value={farms[selectedFarmIdx].name}
                   onChange={(e) => updateFarm(selectedFarmIdx, { name: e.target.value })}
-                  className="w-full h-10 px-3 rounded-xl border border-forest/20 text-xs text-ink font-medium"
+                  className="field"
                 />
               </div>
 
@@ -740,14 +801,14 @@ export default function FarmerProfile() {
                       })
                     }
                     placeholder="Optional"
-                    className="flex-1 h-10 px-3 rounded-xl border border-forest/20 text-xs text-ink font-medium"
+                    className="field flex-1"
                   />
                   <select
                     value={farms[selectedFarmIdx].area_unit}
                     onChange={(e) =>
                       updateFarm(selectedFarmIdx, { area_unit: e.target.value as any })
                     }
-                    className="w-28 h-10 px-2 rounded-xl border border-forest/20 text-xs text-forest font-bold bg-forest/5"
+                    className="w-28 h-10 px-2 rounded-xl border border-line text-xs text-forest font-bold bg-forest/5"
                   >
                     <option value="acres">Acres</option>
                     <option value="guntas">Guntas</option>
@@ -774,8 +835,8 @@ export default function FarmerProfile() {
                         onClick={() => toggleCrop(cName)}
                         className={`px-2.5 py-1 rounded-full text-xs font-semibold border ${
                           isSel
-                            ? "bg-forest text-sand border-forest"
-                            : "bg-white text-ink border-forest/15 hover:bg-forest/5"
+                            ? "bg-forest text-white border-forest"
+                            : "bg-white text-ink border-line hover:bg-forest/5"
                         }`}
                       >
                         {isSel ? `✓ ${cName}` : `+ ${cName}`}
@@ -790,12 +851,12 @@ export default function FarmerProfile() {
                     value={newCropName}
                     onChange={(e) => setNewCropName(e.target.value)}
                     placeholder="Add custom crop..."
-                    className="flex-1 h-9 px-3 rounded-lg border border-forest/20 text-xs text-ink"
+                    className="field flex-1"
                   />
                   <button
                     type="button"
                     onClick={addCustomCrop}
-                    className="px-3 h-9 bg-forest text-sand text-xs font-bold rounded-lg"
+                    className="px-3 h-9 bg-forest text-white text-xs font-bold rounded-lg"
                   >
                     Add
                   </button>
@@ -806,8 +867,8 @@ export default function FarmerProfile() {
         </div>
 
         {/* Notification Preferences */}
-        <div className="p-4 rounded-2xl bg-white border border-forest/15 shadow-sm space-y-3">
-          <h3 className="text-xs font-bold text-forest uppercase tracking-wider">
+        <div className="card space-y-3">
+          <h3 className="section-title">
             {t.notificationsTitle}
           </h3>
 
@@ -849,7 +910,7 @@ export default function FarmerProfile() {
         </div>
 
         {/* Account Details & Sign Out */}
-        <div className="p-4 rounded-2xl bg-white border border-forest/15 shadow-sm space-y-3">
+        <div className="card space-y-3">
           <div className="flex items-center justify-between text-xs text-ink-soft">
             <span>{t.accountCreated}</span>
             <span className="font-mono">

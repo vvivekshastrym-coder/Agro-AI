@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { diagnoseLeaf, getDiagnosisQuota, type DiagnosisQuota, type LeafDiagnosisResult } from "../lib/ai";
 import { useApp } from "../lib/AppContext";
+import { Icon } from "../components/Icon";
 import {
   deleteDiagnosis, exportDiagnosisHistory, flushDiagnosisQueue, getDiagnosisHistory, isNetworkError,
   queueDiagnosis, queuedDiagnosisCount, type DiagnosisHistoryItem,
@@ -64,7 +65,7 @@ export default function Diagnose() {
     queueFull: "इंटरनेट नहीं है और 3 फोटो पहले से इंतज़ार में हैं। इंटरनेट आने के बाद कोशिश करें।",
     waiting: "फोटो भेजने के लिए इंतज़ार में"
   } : {
-    title: "Plant Health Check", upload: "Take or upload a clear photo of the actual plant or leaf",
+    title: "Diagnose your crop", upload: "Upload or capture a photo",
     ready: "Photo ready — select the crop and analyze", crop: "Crop (optional)", analyze: "Analyze", loading: "Analyzing…",
     newPhoto: "Please upload a clear photograph of the actual plant or affected leaf.", disease: "Possible problem", evidence: "Visible symptoms",
     organic: "Organic / natural treatment", chemical: "Chemical (inorganic) treatment", prevention: "Prevention", noChemical: "No chemical spray is suggested for this problem, or the diagnosis is not certain enough.",
@@ -128,36 +129,40 @@ export default function Diagnose() {
   const diagnosisReady = result?.status === "ok" || result?.status === "moderate_confidence";
 
   return (
-    <div className="p-4 flex flex-col gap-4 lg:grid lg:grid-cols-2 lg:items-start lg:gap-6 lg:p-8">
+    <div className="p-4 flex flex-col gap-3.5 lg:grid lg:grid-cols-2 lg:items-start lg:gap-6 lg:p-8">
       <div className="lg:col-span-2">
-        <div className="text-xs text-ink-soft">/diagnose</div>
-        <h2 className="text-xl font-semibold text-forest">{copy.title}</h2>
+        <h1 className="page-title">{copy.title}</h1>
+        {lang !== "kn" && lang !== "hi" && <p className="mt-1.5 text-sm text-ink-soft">Take a clear, well-lit photo of the affected leaf or plant.</p>}
       </div>
 
-      {quota && <section className="lg:col-span-2 rounded-2xl border border-line bg-white p-4 shadow-soft" aria-live="polite">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <strong className="text-sm text-forest">Free Plan — {quota.daily_limit} diagnoses per day</strong>
-          <span className="text-sm">Today's diagnosis usage: {quota.successful_diagnoses_used} / {quota.daily_limit}</span>
+      {quota && <section className="card !border-l-4 !border-l-forest lg:col-span-2" aria-live="polite">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <p className="text-sm font-semibold">Free Plan · Daily Allowance</p>
+            <p className="text-xs text-ink-soft">{quota.successful_diagnoses_used} of {quota.daily_limit} used · Resets at {new Date(quota.next_reset_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })} IST</p>
+          </div>
+          <span className="shrink-0 rounded-full bg-leaf-pale px-3 py-1 text-xs font-bold text-forest">{quota.remaining_diagnoses} left</span>
         </div>
-        <p className="mt-1 text-xs text-ink-soft">{quota.remaining_diagnoses} remaining · Resets at {new Date(quota.next_reset_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })} IST</p>
         {quota.remaining_diagnoses === 0 && <p className="mt-3 rounded-xl bg-saffron-pale p-3 text-sm text-[#6E430A]">You have completed all {quota.daily_limit} free diagnoses for today. Your daily diagnosis limit will reset at midnight IST. Please come back tomorrow.</p>}
       </section>}
 
-      <div className="bg-white rounded-3xl p-4 shadow-soft border border-line lg:grid lg:grid-cols-2 lg:gap-4 lg:p-6">
-        <div onClick={() => fileRef.current?.click()} className="border-2 border-dashed border-line rounded-3xl p-7 text-center text-sm text-ink-soft cursor-pointer bg-cream/50 lg:row-start-1">
-          {preview ? <img src={preview} alt="Selected plant photo" className="max-h-40 mx-auto rounded-2xl mb-2" /> : copy.upload}
-          {preview && <div>{copy.ready}</div>}
-        </div>
+      <div className="flex flex-col gap-3 lg:col-span-2">
+        <button type="button" onClick={() => fileRef.current?.click()} className="flex min-h-[194px] flex-col items-center justify-center gap-2 rounded-[18px] border-2 border-dashed border-[#CFC4AA] bg-white p-5 text-center">
+          {preview ? <img src={preview} alt="Selected plant photo" className="max-h-44 rounded-2xl" /> : <Icon name="camera" size={32} className="text-forest" />}
+          <span className="text-[15px] font-semibold">{preview ? copy.ready : copy.upload}</span>
+          {!preview && <span className="text-xs text-ink-soft">JPG, PNG or WebP, up to 10 MB</span>}
+        </button>
         <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={handleFile} className="hidden" />
 
-        <div className="mt-3 flex gap-2 lg:col-span-2">
-          <select value={cropHint} onChange={(e) => setCropHint(e.target.value)} className="flex-1 border border-line rounded-full px-4 py-2.5 text-sm bg-cream">
-            {CROPS.map((c) => <option key={c} value={c}>{c || copy.crop}</option>)}
-          </select>
-          <button onClick={analyze} disabled={!base64 || loading} className="bg-forest text-white rounded-full px-5 py-2.5 text-sm font-semibold disabled:opacity-40">
-            {loading ? copy.loading : copy.analyze}
-          </button>
-        </div>
+        <select aria-label={copy.crop} value={cropHint} onChange={(e) => setCropHint(e.target.value)} className="field">
+          {CROPS.map((c) => <option key={c} value={c}>{c || copy.crop}</option>)}
+        </select>
+        <button onClick={() => fileRef.current?.click()} className="btn-outline">
+          <Icon name="image" />{preview ? "Change photo" : "Choose photo"}
+        </button>
+        <button onClick={analyze} disabled={!base64 || loading} className="btn-primary">
+          {loading ? copy.loading : copy.analyze}
+        </button>
 
         {(notice || queued > 0) && (
           <div className="mt-4 rounded-2xl bg-saffron-pale p-3 text-sm text-[#6E430A] lg:col-span-2" aria-live="polite">
@@ -183,7 +188,7 @@ export default function Diagnose() {
           </div>
         )}
 
-        {result && <div className="mt-4 lg:col-start-2 lg:row-start-1 lg:mt-0">
+        {result && <div className="card">
           {diagnosisReady ? <>
             {result.severity && <span className={`inline-block rounded-full px-3 py-1 text-xs font-bold mb-2 ${severityColor[result.severity.toLowerCase()] || "bg-leaf-pale text-forest"}`}>{result.severity}</span>}
             {result.crop && <p className="font-semibold text-forest">{result.crop}</p>}
@@ -215,7 +220,7 @@ export default function Diagnose() {
         </div>}
       </div>
 
-      {history && <section className="bg-white rounded-3xl p-4 shadow-soft border border-line lg:col-span-2">
+      {history && <section className="card lg:col-span-2">
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-sm font-semibold text-forest">{copy.history}</h3>
           {history.length > 0 && <button onClick={() => exportDiagnosisHistory().catch((e) => setNotice(e.message))} className="rounded-full border border-line px-3 py-1.5 text-xs">{copy.exportCsv}</button>}

@@ -1,5 +1,7 @@
+import { PageHeader } from "../components/PageHeader";
+import { Icon } from "../components/Icon";
 import { useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import { apiUrl, getAccessToken } from "../lib/api";
 
 type Feature = { key: string; title: string; desc: string };
@@ -8,7 +10,6 @@ type Consent = { text: string; version: string };
 /** One shared screen for every feature that is not live yet. "Notify me" is optional and needs consent. */
 export default function ComingSoon() {
   const { key = "" } = useParams();
-  const navigate = useNavigate();
   const [feature, setFeature] = useState<Feature | null>(null);
   const [consent, setConsent] = useState<Consent | null>(null);
   const [agreed, setAgreed] = useState(false);
@@ -66,17 +67,18 @@ export default function ComingSoon() {
   }
 
   return (
-    <div className="mx-auto flex max-w-[560px] flex-col gap-4 p-4 lg:py-8">
-      <button onClick={() => navigate(-1)} className="w-fit text-sm text-ink-soft">
-        ← Back
-      </button>
-      <div className="bg-white rounded-3xl p-5 shadow-soft border border-line">
-        <span className="bg-saffron-pale text-[#8A4E0F] text-[11px] font-bold px-2 py-0.5 rounded-full">Coming soon</span>
-        <h2 className="text-xl font-semibold text-forest mt-3">{feature?.title || (loadError ? "Coming soon" : "Loading…")}</h2>
-        {feature && <p className="text-sm text-ink-soft mt-2">{feature.desc}</p>}
-        <p className="text-sm text-ink-soft mt-2">
-          This is not available yet. Nothing on this screen uses live data.
-        </p>
+    <div className="mx-auto flex max-w-[560px] flex-col gap-3.5 p-4 lg:py-8">
+      <PageHeader title="Coming soon" />
+      <p className="text-sm text-ink-soft">This service is being built. Turn on the alert and we will message you in the app when it is ready.</p>
+      <div className="card">
+        <div className="flex items-center gap-3">
+          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-leaf-pale text-forest"><Icon name="leaf" size={24} /></span>
+          <span className="flex-1">
+            <span className="block text-base font-semibold">{feature?.title || (loadError ? "Coming soon" : "Loading…")}</span>
+            {feature && <span className="text-xs text-ink-soft">{feature.desc}</span>}
+          </span>
+          <span className="rounded-lg bg-[#F4ECDA] px-2 py-0.5 text-[11px] font-bold text-ink-soft">Soon</span>
+        </div>
         {loadError && <p className="text-sm text-red-700 mt-3">{loadError}</p>}
 
         {feature && consent && (
@@ -85,9 +87,9 @@ export default function ComingSoon() {
               <button
                 disabled={busy}
                 onClick={() => toggle(false)}
-                className="w-full rounded-full border border-forest text-forest py-2.5 text-sm font-semibold disabled:opacity-50"
+                className="btn-outline"
               >
-                ✔ You will be notified · Turn off
+                You will be notified · Turn off
               </button>
             ) : (
               <>
@@ -98,9 +100,9 @@ export default function ComingSoon() {
                 <button
                   disabled={!agreed || busy}
                   onClick={() => toggle(true)}
-                  className="mt-3 w-full bg-forest text-white rounded-full py-2.5 text-sm font-semibold disabled:opacity-50"
+                  className="btn-primary mt-3"
                 >
-                  🔔 Notify me
+                  Tell me when it is ready
                 </button>
               </>
             )}

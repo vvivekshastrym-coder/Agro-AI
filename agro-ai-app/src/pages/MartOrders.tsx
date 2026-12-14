@@ -1,3 +1,5 @@
+import { PageHeader } from "../components/PageHeader";
+import { Icon } from "../components/Icon";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
@@ -8,14 +10,18 @@ import {
 
 // Agro AI Mart (Phase 2) — cart, checkout, orders and help in the app. Same server rules as the website:
 // totals come from the server, checkout carries an idempotency key, payment is confirmed only server-side.
-const box = "rounded-2xl border border-line bg-white p-4 shadow-sm";
-const inputCls = "w-full rounded-lg border border-line px-3 py-2 text-sm";
-const primary = "rounded-lg bg-forest px-4 py-2 text-sm font-semibold text-white disabled:opacity-50";
-const secondary = "rounded-lg border border-forest px-4 py-2 text-sm font-semibold text-forest";
+const box = "card";
+const inputCls = "field py-2";
+const primary = "btn-primary";
+const secondary = "pill !border-forest !text-forest";
 
-function Nav() {
-  return <div className="flex gap-3 text-sm font-semibold text-forest">
-    <Link to="/mart">← Mart</Link><Link to="/mart/cart">Cart</Link><Link to="/mart/orders">My orders</Link><Link to="/mart/help">Help</Link></div>;
+function Nav({ title }: { title: string }) {
+  return <div className="flex flex-col gap-3">
+    <PageHeader title={title} />
+    <div className="no-scrollbar flex gap-2 overflow-x-auto">
+      <Link to="/mart" className="pill">Mart</Link><Link to="/mart/cart" className="pill">Cart</Link><Link to="/mart/orders" className="pill">My orders</Link><Link to="/mart/help" className="pill">Help</Link>
+    </div>
+  </div>;
 }
 
 function Problem({ error }: { error: unknown }) {
@@ -94,9 +100,9 @@ function CartScreen() {
     } finally { setBusy(false); }
   };
 
-  if (!cart) return <div className="flex flex-col gap-3 p-4"><Nav /><Problem error={error} />{!error && <p className="text-sm text-ink-soft">Loading…</p>}</div>;
+  if (!cart) return <div className="flex flex-col gap-3 p-4"><Nav title="Your cart" /><Problem error={error} />{!error && <p className="text-sm text-ink-soft">Loading…</p>}</div>;
   return <div className="flex flex-col gap-4 p-4 lg:p-8">
-    <Nav /><h1 className="text-xl font-semibold text-forest">Cart</h1>
+    <Nav title="Your cart" />
     <Problem error={error} />
     {cart.items.length === 0 ? <div className={box}><p className="text-sm text-ink-soft">Your cart is empty.</p></div> : <>
       <section className={box}>
@@ -105,8 +111,11 @@ function CartScreen() {
           <div>{it.name}{it.price_changed && <span className="ml-1 text-amber-700">(price now {rupees(it.unit_price_paise)})</span>}
             {it.problem && <span className="ml-1 text-red-700">({it.problem.replace(/_/g, " ")})</span>}</div>
           <div className="flex items-center gap-2">
-            <input aria-label={`Quantity of ${it.name}`} type="number" min={0} max={999} className="w-16 rounded border border-line px-2 py-1" defaultValue={it.qty}
-              onBlur={e => { const q = parseInt(e.target.value, 10); if (!Number.isNaN(q) && q !== it.qty) void changeQty(it.product_id, q); }} />
+            <div className="flex items-center rounded-full border border-line">
+              <button type="button" aria-label={`One less ${it.name}`} className="h-10 w-10 text-lg" onClick={() => void changeQty(it.product_id, it.qty - 1)}>−</button>
+              <span className="min-w-6 text-center font-semibold">{it.qty}</span>
+              <button type="button" aria-label={`One more ${it.name}`} className="h-10 w-10 text-lg" disabled={it.qty >= 999} onClick={() => void changeQty(it.product_id, it.qty + 1)}>+</button>
+            </div>
             <span className="w-20 text-right">{rupees(it.line_total_paise)}</span></div></div>)}
         <p className="mt-2 text-right font-semibold">Items {cart.items_total_display}</p>
       </section>
@@ -142,7 +151,7 @@ function OrdersScreen() {
   const [orders, setOrders] = useState<Order[] | null>(null);
   const [error, setError] = useState<unknown>(null);
   useEffect(() => { fetchOrders().then(r => setOrders(r.orders)).catch(setError); }, []);
-  return <div className="flex flex-col gap-3 p-4 lg:p-8"><Nav /><h1 className="text-xl font-semibold text-forest">My orders</h1>
+  return <div className="flex flex-col gap-3 p-4 lg:p-8"><Nav title="My orders" />
     <Problem error={error} />
     {orders?.length === 0 && <div className={box}><p className="text-sm text-ink-soft">You have not placed any orders yet.</p></div>}
     {orders?.map(o => <Link key={o.id} to={`/mart/orders/${o.id}`} className={box}>
@@ -162,12 +171,18 @@ function OrderScreen() {
     if (!reason || reason.length < 3) return;
     fn(id, reason).then(r => setO(r.order)).catch(setError);
   };
-  if (!o) return <div className="flex flex-col gap-3 p-4"><Nav /><Problem error={error} /></div>;
-  return <div className="flex flex-col gap-3 p-4 lg:p-8"><Nav />
+  if (!o) return <div className="flex flex-col gap-3 p-4"><Nav title="Order" /><Problem error={error} /></div>;
+  return <div className="flex flex-col gap-3 p-4 lg:p-8"><Nav title={`Order ${o.order_number}`} />
     <Problem error={error} />
+    <div className="rounded-[18px] bg-forest p-4 text-cream">
+      <p className="text-xs opacity-85">Order status</p>
+      <p className="font-display text-xl font-bold">{o.status_label}</p>
+    </div>
+    <ol className="card flex flex-col gap-2.5">{o.timeline.map((e, n) => <li key={n} className="flex items-start gap-3">
+      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-forest text-white"><Icon name="check" size={14} /></span>
+      <span><span className="block text-sm font-semibold">{e.label}</span><span className="text-xs text-ink-soft">{new Date(e.at).toLocaleString("en-IN")}</span></span></li>)}</ol>
     <section className={box}>
-      <h1 className="text-lg font-semibold text-forest">{o.order_number}</h1>
-      <p className="text-sm"><b>{o.status_label}</b> · {o.payment_method === "pod" ? "Pay on Delivery" : "Online payment"} ({o.payment_status.replace(/_/g, " ")})</p>
+      <p className="text-sm">{o.payment_method === "pod" ? "Pay on Delivery" : "Online payment"} ({o.payment_status.replace(/_/g, " ")})</p>
       {o.status === "pending_payment" && o.reservation_expires_at && <p className="text-xs text-amber-800">Complete payment before {new Date(o.reservation_expires_at).toLocaleTimeString("en-IN")} or the items are released.</p>}
       {o.items.map(i => <div key={i.product_id} className="mt-1 flex justify-between text-sm"><span>{i.name} × {i.qty}</span><span>{rupees(i.line_total_paise)}</span></div>)}
       <div className="mt-1 flex justify-between text-sm"><span>Delivery</span><span>{rupees(o.delivery_fee_paise)}</span></div>
@@ -175,7 +190,6 @@ function OrderScreen() {
       {o.delivery?.tracking_number && <p className="mt-2 text-sm">Shipped via {o.delivery.courier} · {o.delivery.tracking_number}</p>}
       {o.refunds.map((r, n) => <p key={n} className="text-sm">Refund {rupees(r.amount_paise)} ({r.status.replace(/_/g, " ")})</p>)}
       {o.invoice_number && <p className="text-xs text-ink-soft">Invoice {o.invoice_number} — open it on agroai.live/mart.html#orders to print.</p>}
-      <ol className="mt-2 list-decimal pl-5 text-xs text-ink-soft">{o.timeline.map((e, n) => <li key={n}>{e.label} · {new Date(e.at).toLocaleString("en-IN")}</li>)}</ol>
       <div className="mt-3 flex flex-wrap gap-2">
         {o.can_cancel && <button className={secondary} onClick={() => act(cancelOrder, "Why are you cancelling? Paid amounts are refunded.")}>Cancel order</button>}
         {o.can_return && <button className={secondary} onClick={() => act(requestReturn, "What is wrong with the item?")}>Request return</button>}
@@ -197,7 +211,7 @@ function HelpScreen() {
   useEffect(load, [load]);
   const send = () => createTicket({ ...form, ...(orderId ? { order_id: orderId } : {}) })
     .then(r => { setOpen(r.ticket); setForm({ topic: "order", subject: "", message: "" }); load(); }).catch(setError);
-  return <div className="flex flex-col gap-3 p-4 lg:p-8"><Nav /><h1 className="text-xl font-semibold text-forest">Help & support</h1>
+  return <div className="flex flex-col gap-3 p-4 lg:p-8"><Nav title="Help and support" />
     <Problem error={error} />
     {open ? <section className={box}>
       <button className="text-sm text-forest underline" onClick={() => setOpen(null)}>← All requests</button>
