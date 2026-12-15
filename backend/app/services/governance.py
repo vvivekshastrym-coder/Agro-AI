@@ -724,3 +724,33 @@ register("lg_village_fees", Handler(
     propose_permission=("logistics", "edit"),
     validate=_fee_validate, snapshot=_fee_snapshot, apply=_fee_apply, revert=_fee_revert,
 ))
+
+
+# logistics: vehicle types and the older booking switch (requested from the Driver applications screen) -----
+
+def _vt_validate(db: Session, p: Dict[str, Any]) -> Tuple[str, str]:
+    return f"vehicle_type:{p['key']}", f"Vehicle type {p['label']} ({'on' if p['is_active'] else 'off'})"
+
+
+def _vt_apply(db: Session, p: Dict[str, Any], actor: str) -> None:
+    from .driver_network import save_vehicle_type
+    save_vehicle_type(db, p)
+
+
+def _flag_apply(db: Session, p: Dict[str, Any], actor: str) -> None:
+    from .driver_network import save_booking_settings
+    save_booking_settings(db, p, actor)
+
+
+def _no_rollback(db: Session, p: Dict[str, Any], before: Any, actor: str) -> None:
+    raise _err(409, "NO_ROLLBACK", "Submit a new change instead.")
+
+
+register("lg_vehicle_type", Handler(label="Vehicle type", propose_permission=None, validate=_vt_validate,
+                                    snapshot=lambda db, p: None, apply=_vt_apply, revert=_no_rollback))
+register("lg_booking_flag", Handler(
+    label="Driver network booking switch", propose_permission=None,
+    validate=lambda db, p: ("flag:logistics_booking",
+                            "Turn transport booking " + ("on" if p["logistics_booking_enabled"] else "off")),
+    snapshot=lambda db, p: None, apply=_flag_apply, revert=_no_rollback,
+))

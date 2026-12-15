@@ -74,6 +74,7 @@ def test_web_preview_coming_soon_and_verified_play_url(ctx):
     # Configure verified Play URL
     cfg = db.query(AppFeatureConfig).filter(AppFeatureConfig.feature_key == "logistics_booking").first()
     cfg.play_store_url = "https://play.google.com/store/apps/details?id=com.agroai.kisan"
+    cfg.enabled_globally = True  # store link is shown only once the feature is opened
     cfg.play_listing_verified = True
     db.commit()
 
@@ -378,3 +379,51 @@ def test_account_deletion_removes_saved_pickup_points(ctx):
     assert db.query(FarmGatePin).count() == 1
     assert client.delete("/api/auth/me").status_code == 200
     assert db.query(FarmGatePin).count() == 0
+
+
+# ── File 10: logistics mode truth table, audit and permissions ─────────────────────────────
+
+def _set_cfg(db, **kw):
+    cfg = db.query(AppFeatureConfig).filter(AppFeatureConfig.feature_key == "logistics_booking").first()
+    for k, v in kw.items():
+        setattr(cfg, k, v)
+    db.commit()
+
+
+def test_logistics_default_is_closed_and_web_shows_only_the_app_card(ctx):
+    db, _, _, _, _ = ctx
+    cfg = db.query(AppFeatureConfig).filter(AppFeatureConfig.feature_key == "logistics_booking").first()
+    assert (cfg.enabled_globally, cfg.web_mode, cfg.app_mode) == (False, "preview_app_required", "full")
+    client = TestClient(app)
+    web = client.get("/api/access/features?client_platform=web").json()["features"]["logistics_booking"]
+    assert web["allowed"] is False and web["mode"] == "preview_app_required"
+
+
+def test_logistics_truth_table_every_combination(ctx):
+    from app.services.app_access_service import evaluate_feature_access
+    db, _, _, _, _ = ctx
+    rows = []
+    for glob in (False, True):
+        for web_mode in ("off", "preview_app_required", "full"):
+            for app_mode in ("disabled", "full"):
+                _set_cfg(db, enabled_globally=glob, web_mode=web_mode, app_mode=app_mode)
+                got_web = evaluate_feature_access(db, feature_key="logistics_booking", client_platform="web")["allowed"]
+                got_app = evaluate_feature_access(db, feature_key="logistics_booking", client_platform="android")["allowed"]
+                exp_web = glob and web_mode == "full"
+                exp_app = glob and app_mode == "full"
+                rows.append((glob, web_mode, app_mode, got_web, got_app, exp_web, exp_app))
+                assert got_web == exp_web, rows[-1]
+                assert got_app == exp_app, rows[-1]
+    assert len(rows) == 12
+
+
+def test_booking_api_refuses_web_and_obeys_the_admin_switch(ctx):
+    db, current, farmer, _, _ = ctx
+    client = TestClient(app)
+    body = {"pickup_lat": 12.52, "pickup_lon": 76.89, "dest_lat": 12.3, "dest_lon": 76.6}
+    # web client (no app header): always refused with "app required", even when everything is ON
+    _set_cfg(db, enabled_globally=True, web_mode="full", app_mode="full")
+    r = client.post("/api/logistics/v2/bookings", headers={"X-Agro-Client": "web"}, json=body)
+    assert r.status_code == 403 and "APP_REQUIRED" in r.text
+    r = client.get("/api/logistics/v2/bookings", headers={"X-Agro-Client": "web"})
+    assert r.status_code == 403 and "APP_REQUIRED" in r.text

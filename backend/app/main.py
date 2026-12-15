@@ -128,6 +128,12 @@ else:
             apply_farm_boundary_migration(engine)
     except Exception as _fb_err:
         logger.warning("Farm boundary PostgreSQL migration notice: %s", _fb_err)
+    try:
+        if "logistics_sync_v1" not in _applied_migrations:
+            from .database.logistics_sync_migration import apply_logistics_sync_migration
+            apply_logistics_sync_migration(engine)
+    except Exception as _ls_err:
+        logger.warning("Logistics sync PostgreSQL migration notice: %s", _ls_err)
 
 # ─── Rate Limiter ─────────────────────────────────────────────
 limiter = Limiter(key_func=get_remote_address)

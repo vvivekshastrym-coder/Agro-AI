@@ -80,7 +80,7 @@ def _driver_card(db: Session, booking: LgBooking) -> Optional[Dict[str, Any]]:
             "verified": p.status == "approved", "vehicle_type": v.vehicle_type if v else None,
             "registration": v.registration_number if v else None,
             "rating": round(st.rating_sum / st.rating_count, 1) if st.rating_count else None,
-            "completed_trips": st.completed_trips}
+            "completed_trips": st.completed_trips, "rating_count": st.rating_count}
 
 
 def _pending_rate_change(db: Session, booking: LgBooking) -> Optional[Dict[str, Any]]:
@@ -94,7 +94,11 @@ def farmer_view(db: Session, booking: LgBooking) -> Dict[str, Any]:
     cfg = L.settings(db)
     show_pin = booking.status in ("assigned", "arrived", "loaded", "in_transit")
     return {
-        "id": booking.id, "ref": booking.ref, "status": booking.status, "channel": booking.channel,
+        "id": booking.id, "ref": booking.ref, "status": booking.status, "stage": L.stage(db, booking),
+        "channel": booking.channel, "payment_method": booking.payment_method,
+        "pickup_contact": booking.pickup_contact, "drop_contact": booking.drop_contact,
+        "rated": db.query(LgRating.id).filter_by(booking_id=booking.id, rater_role="farmer").first() is not None,
+        "updated_at": _ts(booking.updated_at or booking.created_at),
         "pickup": {"village": booking.pickup_village, "taluk": booking.pickup_taluk, "district": booking.pickup_district,
                    "state": booking.pickup_state, "pincode": booking.pickup_pincode, "landmark": booking.pickup_landmark,
                    "lat": booking.pickup_lat, "lng": booking.pickup_lng},
@@ -134,8 +138,11 @@ def driver_view(db: Session, booking: LgBooking) -> Dict[str, Any]:
         elif booking.contact_id:
             c = db.query(LgCustomerContact).filter_by(id=booking.contact_id).first()
             farmer_name, farmer_phone = (c.name if c else None), (c.phone if c else None)
+    show = booking.status in L.ACTIVE
     return {
-        "id": booking.id, "ref": booking.ref, "status": booking.status,
+        "id": booking.id, "ref": booking.ref, "status": booking.status, "stage": L.stage(db, booking),
+        "payment_method": booking.payment_method,
+        "pickup_contact": booking.pickup_contact if show else None, "drop_contact": booking.drop_contact if show else None,
         "pickup": {"village": booking.pickup_village, "taluk": booking.pickup_taluk, "district": booking.pickup_district,
                    "landmark": booking.pickup_landmark, "pincode": booking.pickup_pincode,
                    "lat": booking.pickup_lat, "lng": booking.pickup_lng},
@@ -219,22 +226,45 @@ class BookingIn(_Strict):
     pickup_window_end: Optional[dt.datetime] = None
     perishable: bool = False
     notes: Optional[str] = Field(None, max_length=500)
+    payment_method: Optional[Literal["cash", "upi"]] = None
+    pickup_contact: Optional[str] = Field(None, max_length=120)
+    drop_contact: Optional[str] = Field(None, max_length=120)
 
 
-def create_booking(db: Session, body: BookingIn, *, channel: str, created_by: str, farmer_user_id: Optional[str],
-                   contact_id: Optional[str]) -> LgBooking:
+class QuoteIn(_Strict):
+    pickup_state: str = Field(..., min_length=2, max_length=80)
+    pickup_district: str = Field(..., min_length=2, max_length=80)
+    pickup_village: str = Field(..., min_length=2, max_length=120)
+    vehicle_type: str = Field(..., min_length=1, max_length=40)
+    weight_kg: int = Field(..., ge=1, le=60000)
+    distance_km: Optional[float] = Field(None, gt=0, le=2000)
+
+
+def _bookable(db: Session, body) -> Dict[str, Any]:
+    """The checks shared by the quote and the booking. Returns the settings and the village booking fee."""
     cfg = L.settings(db)
     if not cfg["booking_enabled"]:
+        raise L._err(503, "BOOKING_NOT_OPEN", "Transport booking has not opened yet.")
+    # One switch for the Super Admin: the App Access setting must also allow the app.
+    from ..services.app_access_service import evaluate_feature_access
+    if not evaluate_feature_access(db, feature_key="logistics_booking", client_platform="android")["allowed"]:
         raise L._err(503, "BOOKING_NOT_OPEN", "Transport booking has not opened yet.")
     if not L.district_open(cfg, body.pickup_state, body.pickup_district):
         raise L._err(422, "DISTRICT_NOT_OPEN", "Transport booking is not open in this district yet.")
     if not db.query(DriverVehicleType).filter_by(key=body.vehicle_type, is_active=True).first():
         raise L._err(422, "INVALID_VEHICLE_TYPE", "Choose a vehicle type from the list.")
-    if body.pickup_window_start and body.pickup_window_end and body.pickup_window_end <= body.pickup_window_start:
-        raise L._err(422, "INVALID_WINDOW", "The pickup window must end after it starts.")
     fee = L.prebooking_fee(db, body.pickup_state, body.pickup_district, body.pickup_village)
     if fee is None:
         raise L._err(503, "FEES_NOT_SET", "Booking fees are not set for this area yet. Please contact Agro AI.")
+    return {"cfg": cfg, "fee": fee}
+
+
+def create_booking(db: Session, body: BookingIn, *, channel: str, created_by: str, farmer_user_id: Optional[str],
+                   contact_id: Optional[str]) -> LgBooking:
+    checked = _bookable(db, body)
+    cfg, fee = checked["cfg"], checked["fee"]
+    if body.pickup_window_start and body.pickup_window_end and body.pickup_window_end <= body.pickup_window_start:
+        raise L._err(422, "INVALID_WINDOW", "The pickup window must end after it starts.")
     b = LgBooking(id=str(uuid.uuid4()), ref=L.new_ref(db), channel=channel, farmer_user_id=farmer_user_id,
                   contact_id=contact_id, created_by=created_by, status="awaiting_fee",
                   prebooking_fee_paise=fee, fee_status="pending" if fee > 0 else "waived",
@@ -261,6 +291,16 @@ def _own_booking(db: Session, user: User, booking_id: str) -> LgBooking:
     return b
 
 
+@router.post("/quote")
+def quote(body: QuoteIn, user: User = Depends(require_farmer), db: Session = Depends(get_db)):
+    """What the farmer sees before confirming. Saves nothing."""
+    checked = _bookable(db, body)
+    draft = LgBooking(vehicle_type=body.vehicle_type, weight_kg=body.weight_kg, distance_km=body.distance_km)
+    return {"booking_fee_paise": checked["fee"],
+            "quote": L.farmer_quote(L.build_quote(db, draft, checked["cfg"])),
+            "cancellation_rules": checked["cfg"]["cancellation_rules"]}
+
+
 @router.post("/bookings", status_code=201)
 def book(body: BookingIn, user: User = Depends(require_farmer), db: Session = Depends(get_db)):
     b = create_booking(db, body, channel="app", created_by=user.id, farmer_user_id=user.id, contact_id=None)
@@ -274,8 +314,10 @@ def my_bookings(user: User = Depends(require_farmer), db: Session = Depends(get_
     for b in rows:
         L.advance(db, b)
     db.commit()
-    return {"bookings": [{"id": b.id, "ref": b.ref, "status": b.status, "drop": b.drop_name, "village": b.pickup_village,
-                          "created_at": _ts(b.created_at)} for b in rows]}
+    return {"bookings": [{"id": b.id, "ref": b.ref, "status": b.status, "stage": L.stage(db, b), "drop": b.drop_name,
+                          "village": b.pickup_village, "vehicle_type": b.vehicle_type,
+                          "amount_paise": b.fare_received_paise or b.agreed_rate_paise,
+                          "updated_at": _ts(b.updated_at or b.created_at), "created_at": _ts(b.created_at)} for b in rows]}
 
 
 @router.get("/bookings/{booking_id}")
@@ -410,6 +452,14 @@ def read_notification(notification_id: str, user: User = Depends(get_current_use
 
 # ───────────────────────────── driver ─────────────────────────────
 
+def _trips_today(db: Session, driver_profile_id: str) -> int:
+    """Trips finished since midnight in India."""
+    ist = dt.timezone(dt.timedelta(hours=5, minutes=30))
+    midnight = dt.datetime.now(ist).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(dt.timezone.utc)
+    return db.query(LgBooking.id).filter(LgBooking.driver_profile_id == driver_profile_id,
+                                         LgBooking.completed_at >= midnight).count()
+
+
 @router.get("/driver/me")
 def driver_me(profile: DriverProfile = Depends(require_driver), db: Session = Depends(get_db)):
     cfg = L.settings(db)
@@ -425,6 +475,7 @@ def driver_me(profile: DriverProfile = Depends(require_driver), db: Session = De
         "rating": round(st.rating_sum / st.rating_count, 1) if st.rating_count else None,
         "blocked": st.blocked, "appeal_pending": bool(st.appeal_text and st.blocked),
         "active_trip": driver_view(db, active) if active else None,
+        "district": profile.district, "trips_today": _trips_today(db, profile.id),
         "vehicles": [{"id": v.id, "type": v.vehicle_type, "registration": v.registration_number, "status": v.status}
                      for v in db.query(DriverVehicle).filter_by(driver_id=profile.id).all()],
     }
@@ -515,8 +566,10 @@ def _driver_trip(db: Session, profile: DriverProfile, booking_id: str) -> LgBook
 @router.get("/driver/trips")
 def driver_trips(profile: DriverProfile = Depends(require_driver), db: Session = Depends(get_db)):
     rows = db.query(LgBooking).filter_by(driver_profile_id=profile.id).order_by(LgBooking.created_at.desc()).limit(50).all()
-    return {"trips": [{"id": b.id, "ref": b.ref, "status": b.status, "village": b.pickup_village, "drop": b.drop_name,
-                       "fare_received_paise": b.fare_received_paise, "created_at": _ts(b.created_at)} for b in rows]}
+    return {"trips": [{"id": b.id, "ref": b.ref, "status": b.status, "stage": L.stage(db, b),
+                       "village": b.pickup_village, "drop": b.drop_name, "goods": b.goods, "weight_kg": b.weight_kg,
+                       "fare_received_paise": b.fare_received_paise, "fare_method": b.fare_method,
+                       "created_at": _ts(b.created_at)} for b in rows]}
 
 
 @router.get("/driver/trips/{booking_id}")

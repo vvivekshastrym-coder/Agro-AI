@@ -64,3 +64,29 @@ def _clear_shared_otp_limits():
         db.rollback()
     finally:
         db.close()
+
+
+@_pytest.fixture
+def logistics_app_gate_open():
+    """Opens the Super Admin app-access switch for logistics (Global ON, App full) for one test,
+    then restores it. Booking stays closed by default in production and in the other tests."""
+    from app.database.connection import SessionLocal
+    from app.database.models import AppFeatureConfig
+    from app.services.security_rate_limiter import ensure_phase_a_schema
+    db = SessionLocal()
+    try:
+        ensure_phase_a_schema(db)
+        cfg = db.query(AppFeatureConfig).filter(AppFeatureConfig.feature_key == "logistics_booking").first()
+        before = (cfg.enabled_globally, cfg.app_mode)
+        cfg.enabled_globally, cfg.app_mode = True, "full"
+        db.commit()
+    finally:
+        db.close()
+    yield
+    db = SessionLocal()
+    try:
+        cfg = db.query(AppFeatureConfig).filter(AppFeatureConfig.feature_key == "logistics_booking").first()
+        cfg.enabled_globally, cfg.app_mode = before
+        db.commit()
+    finally:
+        db.close()

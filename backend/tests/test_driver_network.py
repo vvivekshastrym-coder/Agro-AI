@@ -463,12 +463,16 @@ def test_waitlist_and_booking_switch():
 
     assert client.put("/api/admin/drivers/settings", headers=admin,
                       json={"logistics_booking_enabled": True, "play_store_url": "https://evil.example"}).status_code == 422
-    r = client.put("/api/admin/drivers/settings", headers=admin, json={
-        "logistics_booking_enabled": True, "play_store_url": "https://play.google.com/store/apps/details?id=com.agroai.kisan"})
-    assert r.status_code == 200
+    body = {"logistics_booking_enabled": True, "play_store_url": "https://play.google.com/store/apps/details?id=com.agroai.kisan"}
+    # An Admin can only ask; nothing is published until the Super Admin decides.
+    r = client.put("/api/admin/drivers/settings", headers=admin, json=body)
+    assert r.status_code == 202 and r.json()["pending_approval"] is True
+    assert client.get("/api/drivers/config").json()["logistics_booking_enabled"] is False
+    boss = make_admin(AdminUserRole.super_admin)
+    assert client.put("/api/admin/drivers/settings", headers=boss, json=body).status_code == 200
     cfg = client.get("/api/drivers/config").json()
     assert cfg["logistics_booking_enabled"] is True and cfg["play_store_url"].startswith("https://play.google.com/")
-    client.put("/api/admin/drivers/settings", headers=admin, json={"logistics_booking_enabled": False, "play_store_url": None})
+    client.put("/api/admin/drivers/settings", headers=boss, json={"logistics_booking_enabled": False, "play_store_url": None})
 
 
 def test_driver_can_delete_their_driver_data():

@@ -3516,6 +3516,9 @@ class LgBooking(Base):
     pickup_window_end = Column(DateTime(timezone=True), nullable=True)
     perishable = Column(Boolean, nullable=False, default=False)
     notes = Column(String(500), nullable=True)
+    payment_method = Column(String(4), nullable=True)          # cash | upi, paid to the driver (0026)
+    pickup_contact = Column(String(120), nullable=True)
+    drop_contact = Column(String(120), nullable=True)
     # pre-booking fee (separate line, added once)
     prebooking_fee_paise = Column(Integer, nullable=False, default=0)
     fee_status = Column(String(24), nullable=False, default='pending')   # pending|paid_online|received_offline|collect_by_driver|collected_by_driver|refunded|kept|waived

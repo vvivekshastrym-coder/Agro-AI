@@ -378,10 +378,15 @@ def _inbox(db: Session, user: User, booking: LgBooking, code: str, values: Dict[
 def standing(db: Session, driver_profile_id: str) -> LgDriverStanding:
     row = db.query(LgDriverStanding).filter_by(driver_profile_id=driver_profile_id).first()
     if row is None:
-        row = LgDriverStanding(driver_profile_id=driver_profile_id, reliability_points=0, completed_trips=0,
-                               cancelled_trips=0, rating_sum=0, rating_count=0, blocked=False)
-        db.add(row)
-        db.flush()
+        # Two requests can reach a new driver at once: insert only if nobody else has.
+        if db.get_bind().dialect.name.startswith("postgres"):
+            from sqlalchemy.dialects.postgresql import insert
+        else:
+            from sqlalchemy.dialects.sqlite import insert
+        db.execute(insert(LgDriverStanding).values(
+            driver_profile_id=driver_profile_id, reliability_points=0, completed_trips=0, cancelled_trips=0,
+            rating_sum=0, rating_count=0, blocked=False).on_conflict_do_nothing(index_elements=["driver_profile_id"]))
+        row = db.query(LgDriverStanding).filter_by(driver_profile_id=driver_profile_id).first()
     return row
 
 
@@ -638,6 +643,30 @@ def need(booking: LgBooking, *statuses: str) -> None:
     if booking.status not in statuses:
         raise _err(409, "WRONG_STATUS", f"This step is not possible while the booking is {booking.status}.",
                    status=booking.status)
+
+
+def stage(db: Session, b: LgBooking) -> str:
+    """The one trip stage every screen reads. Derived from the stored status and what has happened so far."""
+    from ..database.models import LgDispute
+    if b.status != "cancelled" and db.query(LgDispute.id).filter(
+            LgDispute.booking_id == b.id, LgDispute.status != "resolved").first():
+        return "disputed"
+    if b.status == "searching":
+        return "dispatching"
+    if b.status == "assigned":
+        return "driver_assigned"
+    if b.status == "arrived":
+        if b.pickup_pin_used_at is None:
+            return "driver_arrived"
+        if b.rate_locked_at is None:
+            return "pickup_verified"
+        return "loaded" if has_photo(db, b, "load") else "rate_locked"
+    if b.status == "in_transit":
+        return "arrived_drop" if b.drop_pin_used_at is not None else "in_transit"
+    # The driver recorded the money; it is "completed" only once the farmer (or staff for them) agrees.
+    if b.status == "completed" and b.fare_confirmed_by_farmer_at is None:
+        return "fare_received"
+    return b.status
 
 
 def has_photo(db: Session, booking: LgBooking, kind: str) -> bool:

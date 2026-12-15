@@ -37,6 +37,14 @@ LAT, LNG = 29.95, 78.05          # far from any other test data, so only this mo
 
 # ───────────────────────────── helpers ─────────────────────────────
 
+import pytest as _pt
+
+
+@_pt.fixture(autouse=True)
+def _gate(logistics_app_gate_open):
+    yield
+
+
 def _super():
     res = client.post("/api/admin/login", json={"email": "vvivekshastrym@gmail.com", "password": "Vivek@123"})
     assert res.status_code == 200, res.text

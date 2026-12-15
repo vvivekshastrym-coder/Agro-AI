@@ -391,6 +391,24 @@ def propose_rate_change(booking_id: str, body: RateChangeIn, request: Request, a
     return staff_view(db, b)
 
 
+class PhoneFareIn(_Strict):
+    reason: str = Field(..., min_length=5, max_length=300)
+
+
+@router.post("/bookings/{booking_id}/confirm-fare")
+def staff_confirm_fare(booking_id: str, body: PhoneFareIn, request: Request, admin: AdminUser = Depends(can_edit),
+                       db: Session = Depends(get_db)):
+    """For a farmer without the app: staff record that they confirmed the amount paid."""
+    b = _booking(db, admin, booking_id)
+    L.need(b, "completed")
+    if b.fare_confirmed_by_farmer_at is None:
+        b.fare_confirmed_by_farmer_at = L.now()
+        L.log_event(db, b, "fare_confirmed_by_staff", admin.user_id, "staff", data={"reason": body.reason})
+        log_admin_action(db, admin, "logistics.fare_confirmed", "lg_booking", b.id, {"reason": body.reason}, request)
+        db.commit()
+    return staff_view(db, b)
+
+
 class AdminCancelIn(_Strict):
     kind: Literal["admin_cancel", "farmer_cancel", "farmer_no_show", "driver_cancel", "driver_no_show"] = "admin_cancel"
     reason: str = Field(..., min_length=3, max_length=500)
