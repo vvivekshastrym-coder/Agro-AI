@@ -1,4 +1,38 @@
-# AUDIT REPORT (File 12) — PARTIAL, Phase 1 in progress
+# AUDIT REPORT (File 12) — Phase 1, PARTIAL. Waiting for your reply.
+
+## NOT WORKING OR NOT VERIFIED
+Plain language. "Not verified" means I did not run it, so it may work or not.
+
+**Not working (found by reading code or running tests)**
+1. **Website still has the full logistics booking screens.** index.html and its page copies contain the booking form, route calculator and trip tracking. The only guard is an optional "Get the app" dialog that lets the user through if the dialog script fails. Your rule says the website shows nothing about bookings. (Evidence: LOGISTICS_MODE_FINDINGS.md section 7.)
+2. **The admin "Logistics" switches do not control booking.** Three separate switches exist (app_feature_configs, a PlatformFeature row, and booking_enabled in the logistics config). The v2 booking API checks only booking_enabled. Turning "Global" ON or OFF in the admin screen does not open or close booking. A user can see "Coming soon" while App = full because of this.
+3. **The "Switch Web Mode" button flips Web between full and preview with one click and no confirmation,** and the audit entry stores only the new value. That is how Web can move to "full" silently. There is no App-mode control.
+4. **"App only" is not secure.** The server decides web vs app from a header the caller sets. Without ENFORCE_APP_ATTESTATION=true, a script can send the header and pass. It stops the website, not a determined person.
+5. **Test failure: test_otp_verification_and_linking::test_open_redirect_protection_and_frontend_bilingual_ui_contract.** It expects text such as "Verify your number - code sent via SMS" in agro-ai-app Onboarding.tsx, which you have modified and not committed. Cause unknown (the text probably changed). Not caused by my edits.
+6. **Two broken test files:** test_crop_disease_intelligence_engine.py and test_mart_phase3.py fail at import ("No module named backend"), so Mart phase 3 and crop disease engine tests were not run.
+
+**Fake data (fixed, retest NOT done in a browser)**
+7. Fake auto-created drivers on quote requests: removed. Guest profile (invented phone, email, "Vivek", Mandya, Tomato): removed. Sample PIN button and demo.html: removed. Suite retest: 584 passed, 2 failed (items 5 and the test_24 which I then fixed; test_location_weather_logistics.py now 31 passed). Full suite NOT re-run after the fix.
+
+**Not verified (not run)**
+8. Every feature in Phase 1A on the website and in the app: sign-in and OTP, registration and profile, role switcher, Diagnose (3 free per day), Agro GPT, Weather, Mandi, Schemes, Reports, Carbon, Contact, About, Account, Language, membership plans, driver registration and panel, drone, notifications. No browser or device run.
+9. Logistics end to end (booking, fee slabs, dispatch, PINs, photos, rating, receipt) as a flow: only the backend tests ran. The File 11 two-phone test is not run.
+10. All Mart and Seller features, as buyer, seller, rider, Admin and Super Admin: only what the existing backend tests cover. Licence gate for restricted products not tested by me.
+11. Kannada and English rendering, small screens, offline behaviour: NOT TESTED.
+12. WhatsApp notifications: NOT BUILT (only wa.me share links exist).
+13. Production database, storage buckets, production switch values and who changed Web to "full": NOT READ (no production access). Only the local SQLite copy was checked.
+14. Android debug build and the 60 MB size check: NOT RUN. Web build outputs are 13 MB (dist), app 2.5 MB.
+15. Admin dashboard numbers traced to queries; Mandi, weather and scheme source and date labels: NOT CHECKED.
+16. Lint and typecheck: app build (tsc -b and vite) and admin build pass; backend lint NOT RUN.
+
+**Passing (with evidence)**
+- agro-ai-app build passes (tsc -b and vite build). Admin build passes.
+- Backend tests: 584 passed, 2 failed, 2 files uncollectable (see above), run 2026-12-15, about 9.5 minutes.
+- Search of app and admin source for sample names, plates and fixed prices: 0 hits.
+- No WhatsApp or Meta token is stored in the repo or .env files.
+
+---
+
 Date: 2026-12-15 · Branch: audit/file12 · Rule used to tell test from real (confirmed): TEST = is_test=true, created by seed.py/demo_data.py, obviously fake phone/email, or test_users.json. Everything else is real or UNSURE and is left alone.
 
 ## What was actually done
