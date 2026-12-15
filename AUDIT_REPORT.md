@@ -23,6 +23,13 @@ Placeholders such as "you@example.com" and "e.g. Ramesh Gowda" are input hints, 
 Not yet searched: built dist/ and Android assets, admin dashboards (hardcoded numbers), Mandi/weather source labels, seed.py and logistics seed paths in migrations.
 Fake-data hits before: 1 confirmed live source (F1). After: 0 confirmed; 5 CHECK items open.
 
+### Update (same day, second commit)
+- F2 demo.html: REMOVED (it was copied into the mobile build by scripts/prepare-mobile-dist.mjs). Restore with git revert.
+- F4 guest session: REMOVED the invented phone 9876543210, email, name 'Vivek' and profile (Mandya, Tomato, 5 acres). Guest profile is now empty. Not tested in a browser (NOT TESTED).
+- F5 sample PIN button: REMOVED from all pages (root and public/).
+- F3 soil-dna demo report and index.modular.html: still CHECK; index.modular.html also ships in the mobile build.
+- Production DB: not provided, so local DB only.
+
 ## 3. Database and storage
 Local SQLite only (not production). Counts above. Production DB: NOT TESTED. Storage buckets vs records: NOT TESTED. kisanai.db has 195 tables, which are not yet matched to code.
 
