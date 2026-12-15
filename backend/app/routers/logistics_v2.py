@@ -189,11 +189,14 @@ def _next_step(db: Session, b: LgBooking) -> Optional[str]:
 def config(db: Session = Depends(get_db)):
     from ..database.models import LgVehicleFare, LgVillageFee
     cfg = L.settings(db)
+    from ..services.app_access_service import evaluate_feature_access
+    gate_open = evaluate_feature_access(db, feature_key="logistics_booking", client_platform="android")["allowed"]
+    is_open = bool(cfg["booking_enabled"]) and gate_open   # same rule as _bookable: the app shows "Coming soon" otherwise
     types = db.query(DriverVehicleType).filter_by(is_active=True).order_by(DriverVehicleType.sort_order).all()
     fares = {f.vehicle_type for f in db.query(LgVehicleFare).filter_by(is_active=True).all()}
     return {
-        "booking_enabled": bool(cfg["booking_enabled"]),
-        "open_districts": cfg["pilot_districts"] if cfg["booking_enabled"] else [],
+        "booking_enabled": is_open,
+        "open_districts": cfg["pilot_districts"] if is_open else [],
         "fees_configured": db.query(LgVillageFee.id).first() is not None,
         "vehicle_types": [{"key": t.key, "label": t.label, "fare_rule_set": t.key in fares} for t in types],
         "cancellation_rules": cfg["cancellation_rules"],
