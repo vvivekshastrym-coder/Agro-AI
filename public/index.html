@@ -2082,7 +2082,6 @@
                  style="width:100%;padding:9px 12px;border:1px solid #cbd5e1;border-radius:10px;font-size:13px;margin-bottom:8px;outline:none;">
           <button class="btn btn-primary btn-block" style="padding:10px;font-size:13px;" onclick="submitMartWaitlist()">Notify Me on WhatsApp / SMS</button>
         </div>
-        <button class="btn btn-outline btn-block" style="font-size:12.5px;" onclick="switchMartPinToDemo()">Try Sample Serviceable PIN: 560001 / 571401</button>
       </div>
 
       <!-- Sticky Bottom Cart Floating Bar -->
@@ -4239,17 +4238,17 @@ async function continueAsGuest(){
   session.role = session.role || 'farmer';
   session.method = 'Guest Demo';
   session.userId = session.userId || 'farmer_guest';
-  session.phone = '9876543210';
-  session.google = { name: 'Vivek', email: 'vivek@agroai.in' };
+  session.phone = '';
+  session.google = null;
   localStorage.setItem('agroAiSession', JSON.stringify(session));
 
   if(!farmerProfile){
     farmerProfile = {
-      name: 'Vivek',
-      village: 'Mandya',
-      state: 'Karnataka',
-      land: 5,
-      crop: 'Tomato',
+      name: 'Guest',
+      village: '',
+      state: '',
+      land: 0,
+      crop: '',
       lang: currentLang
     };
     localStorage.setItem('agroAiProfile', JSON.stringify(farmerProfile));
