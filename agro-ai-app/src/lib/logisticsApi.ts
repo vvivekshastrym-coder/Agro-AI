@@ -7,19 +7,22 @@ export class LogisticsError extends Error {
   constructor(message: string, public status: number, public code?: string, public extra?: any) { super(message); }
 }
 
-async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function req<T>(method: string, path: string, body?: unknown, base = "/api/logistics/v2"): Promise<T> {
   const token = await getAccessToken();
   const headers: Record<string, string> = { "X-Agro-Client": "android" };
   if (token) headers.Authorization = `Bearer ${token}`;
   if (body !== undefined && !(body instanceof FormData)) headers["Content-Type"] = "application/json";
   let res: Response;
   try {
-    res = await fetch(apiUrl(`/api/logistics/v2${path}`), {
+    res = await fetch(apiUrl(`${base}${path}`), {
       method, headers, cache: "no-store",
       body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body),
     });
   } catch {
-    throw new LogisticsError("No internet connection. Try again when you have signal.", 0, "OFFLINE");
+    // Same code either way, so driver steps are still queued; only the wording differs.
+    throw new LogisticsError(
+      navigator.onLine ? "Could not reach Agro AI. Please try again in a moment." : "No internet connection. Try again when you have signal.",
+      0, "OFFLINE");
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
@@ -35,6 +38,9 @@ export const lg = {
   post: <T>(p: string, body: unknown = {}) => req<T>("POST", p, body),
 };
 
+/** The driver's own registration record (vehicles and documents), shared with the website. */
+export const driverApplication = <T>() => req<T>("GET", "/me", undefined, "/api/drivers");
+
 export const rupees = (paise?: number | null) =>
   paise === null || paise === undefined ? "-" : `₹${(paise / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 
@@ -46,10 +52,13 @@ export type LgConfig = {
   cancellation_rules: Record<string, { fee: "refund" | "keep"; reliability_penalty: number }>;
   fare_note: string;
   fee_payment: string;
+  fee_cap_km?: number;
+  cancellation_charge_paise?: number;
+  gst_enabled?: boolean;
 };
 
 export const STATUS_LABEL: Record<string, string> = {
-  awaiting_fee: "Waiting for booking fee", searching: "Finding a driver", no_driver: "Staff are arranging a driver",
+  staff_review: "Staff are setting the booking fee", awaiting_fee: "Waiting for booking fee", searching: "Finding a driver", no_driver: "Staff are arranging a driver",
   assigned: "Driver on the way", arrived: "Driver has arrived", loaded: "Loaded", in_transit: "On the way to drop",
   delivered: "Delivered: pay the driver", completed: "Completed", cancelled: "Cancelled",
 };

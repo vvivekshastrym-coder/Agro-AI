@@ -349,12 +349,81 @@ const Drivers: React.FC<P> = ({ flash }) => {
   );
 };
 
+
+// Booking confirmation fee: distance slabs, village list with optional fixed fee, versions and a preview.
+// Admins submit requests; only the Super Admin approves and publishes. Staff can read and use the preview.
+const FeeTable: React.FC<{ submit: (type: string, payload: unknown) => Promise<void>; flash: (m: string) => void }> = ({ submit, flash }) => {
+  const [t, setT] = useState<any>(null);
+  const [slabText, setSlabText] = useState('');
+  const [startsOn, setStartsOn] = useState('');
+  const [villageText, setVillageText] = useState('');
+  const [pv, setPv] = useState({ state: '', district: '', village: '', distance_km: '' });
+  const [result, setResult] = useState<any>(null);
+  const load = useCallback(() => call('/fee-table').then(setT).catch((e) => flash(e.message)), [flash]);
+  useEffect(() => { load(); }, [load]);
+  if (!t) return <div className={card}><p className="text-sm">Loading the booking fee table…</p></div>;
+  const live = t.versions.find((v: any) => v.version === t.published_version);
+  const parseSlabs = () => slabText.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
+    const [from, to, fee, step] = l.split(',').map((x) => x.trim());
+    return { from_km: Number(from), to_km: to === '' || to === '-' ? null : Number(to), fee_rupees: Number(fee), ...(step ? { step_rupees: Number(step) } : {}) };
+  });
+  const parseVillages = () => villageText.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
+    const [state, district, taluk, village, fee, active, from] = l.split(',').map((x) => x.trim());
+    return { state, district, taluk, village, ...(fee ? { fee_paise: Math.round(Number(fee) * 100) } : { fee_paise: null }),
+             active: active !== 'off', ...(from ? { effective_from: from } : {}) };
+  });
+  const preview = async () => {
+    try { setResult(await call('/fee-preview', 'POST', { ...pv, distance_km: Number(pv.distance_km) })); } catch (e: any) { setResult(null); flash(e.message); }
+  };
+  return (
+    <div className="space-y-4">
+      <div className={card}>
+        <p className="mb-1 text-sm font-semibold">Booking confirmation fee: distance slabs</p>
+        <p className="mb-2 text-xs text-[#6B7280]">
+          Distance is rounded up to the next whole km, then the slab is chosen (the upper end is included). Trips over {t.cap_km} km go to staff review.
+          {t.published_version === null && ' No table is published, so booking is closed ("Coming soon") until the Super Admin approves one.'}
+        </p>
+        {live && (
+          <table className="mb-2 text-xs"><thead><tr><th className="pr-3 text-left">From km</th><th className="pr-3 text-left">To km</th><th className="pr-3 text-left">Fee ₹</th><th className="text-left">Extra per further 10 km</th></tr></thead>
+            <tbody>{live.rows.map((r: any, i: number) => <tr key={i}><td className="pr-3">{r.from_km}</td><td className="pr-3">{r.to_km ?? 'open'}</td><td className="pr-3">{r.fee_rupees}</td><td>{r.step_rupees ?? '—'}</td></tr>)}</tbody></table>
+        )}
+        <p className="text-xs">Live version: {t.published_version ?? 'none'}. {!!t.pending_changes.length && `Waiting for approval: ${t.pending_changes.map((c: any) => c.summary).join('; ')}`}</p>
+        <p className="mt-2 text-xs">One slab per line: from km, to km (- for open), fee in rupees, extra rupees per further 10 km (last slab only).</p>
+        <textarea className={`${input} mt-1 h-24 w-full font-mono`} value={slabText} onChange={(e) => setSlabText(e.target.value)} aria-label="Slab rows" />
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <label className="text-xs">Starts on (optional) <input className={input} type="date" value={startsOn} onChange={(e) => setStartsOn(e.target.value)} /></label>
+          <button className={primary} onClick={() => submit('lg_fee_slabs', { rows: parseSlabs(), ...(startsOn ? { effective_from: startsOn } : {}) }).then(load)}>Submit fee table</button>
+        </div>
+        <details className="mt-3 text-xs"><summary className="cursor-pointer font-semibold">Version history ({t.versions.length})</summary>
+          {t.versions.map((v: any) => <p key={v.version} className="mt-1">v{v.version} · {v.active ? 'on' : 'switched off'} · from {when(v.effective_from)} · {v.rows.map((r: any) => `${r.from_km}-${r.to_km ?? '…'}: ₹${r.fee_rupees}${r.step_rupees ? ` (+₹${r.step_rupees}/10 km)` : ''}`).join(' | ')}</p>)}
+        </details>
+      </div>
+      <div className={card}>
+        <p className="mb-1 text-sm font-semibold">Open villages (pilot list)</p>
+        <p className="mb-2 text-xs text-[#6B7280]">Booking is closed for any village not listed. A village uses the slabs unless it has a fixed fee (override).</p>
+        <table className="text-xs"><tbody>{t.villages.map((v: any, i: number) => <tr key={i} className="border-t border-[#F3F4F6]"><td className="pr-3">{v.district}</td><td className="pr-3">{v.taluk || '—'}</td><td className="pr-3">{v.village}</td><td className="pr-3">{v.fee_rupees === null ? 'slabs' : `fixed ₹${v.fee_rupees}`}</td><td>{v.active ? 'on' : 'off'}</td></tr>)}</tbody></table>
+        {!t.villages.length && <p className="text-xs text-[#6B7280]">No villages listed yet: nobody can book.</p>}
+        <p className="mt-2 text-xs">One village per line: state, district, taluk, village, fixed fee in rupees (leave empty to use the slabs), on or off, start date (optional). The district must be in the open districts setting.</p>
+        <textarea className={`${input} mt-1 h-24 w-full font-mono`} value={villageText} onChange={(e) => setVillageText(e.target.value)} aria-label="Village rows" />
+        <button className={`${primary} mt-2`} onClick={() => submit('lg_village_fees', { rows: parseVillages() }).then(load)}>Submit villages</button>
+      </div>
+      <div className={card}>
+        <p className="mb-2 text-sm font-semibold">Preview a fee</p>
+        <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
+          {(['state', 'district', 'village', 'distance_km'] as const).map((k) => <input key={k} className={input} placeholder={k === 'distance_km' ? 'Distance km' : k} value={pv[k]} onChange={(e) => setPv({ ...pv, [k]: e.target.value })} />)}
+          <button className={ghost} onClick={preview}>Preview</button>
+        </div>
+        {result && <p className="mt-2 text-sm">{result.needs_staff_review ? `Over ${result.cap_km} km: staff review, no fee quoted.` : `₹${result.fee_rupees} (${result.distance_km_used} km used, ${result.rule})`}</p>}
+      </div>
+    </div>
+  );
+};
+
 const Settings: React.FC<P> = ({ flash }) => {
   const [s, setS] = useState<any>(null);
   const [settingsText, setSettingsText] = useState('');
   const [fare, setFare] = useState<Record<string, string>>({ vehicle_type: '' });
   const [slabs, setSlabs] = useState('');
-  const [feeRows, setFeeRows] = useState('');
   const [reason, setReason] = useState('');
   const load = useCallback(() => call('/settings').then((d) => { setS(d); setSettingsText(JSON.stringify(d.settings, null, 2)); }).catch((e) => flash(e.message)), [flash]);
   useEffect(() => { load(); }, [load]);
@@ -390,20 +459,7 @@ const Settings: React.FC<P> = ({ flash }) => {
           submit('lg_fare', payload);
         }}>Submit fare rule</button>
       </div>
-      <div className={card}>
-        <p className="mb-2 font-semibold text-sm">Village pre-booking fees</p>
-        <table className="text-xs"><tbody>{s.village_fees.map((r: any, i: number) => <tr key={i}><td className="pr-3">{r.state}</td><td className="pr-3">{r.district}</td><td className="pr-3">{r.village}</td><td>{rs(r.fee_paise)}</td></tr>)}</tbody></table>
-        {!s.village_fees.length && <p className="text-xs text-[#6B7280]">No fees set: bookings are refused until fees exist.</p>}
-        <p className="mt-2 text-xs">One row per line: state, district, village, fee in paise. Use * for a district or global default. Add ",remove" to delete a row.</p>
-        <textarea className={`${input} mt-1 h-28 w-full font-mono`} value={feeRows} onChange={(e) => setFeeRows(e.target.value)} />
-        <button className={`${primary} mt-2`} onClick={() => {
-          const rows = feeRows.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
-            const [state, district, village, fee, rm] = l.split(',').map((x) => x.trim());
-            return rm === 'remove' ? { state, district, village, remove: true } : { state, district, village, fee_paise: Number(fee) };
-          });
-          submit('lg_village_fees', { rows });
-        }}>Submit fees</button>
-      </div>
+      <FeeTable submit={submit} flash={flash} />
       <div className={card}>
         <p className="mb-2 font-semibold text-sm">Dispatch and booking settings</p>
         <p className="text-xs">Edit the values you want to change (booking_enabled, pilot_districts, waves, cancellation rules, limits). Only changed keys are submitted.</p>

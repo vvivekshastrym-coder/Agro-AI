@@ -1,14 +1,17 @@
 import { AgroLogo } from "../components/AgroLogo";
 import { Icon } from "../components/Icon";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { DriverNav } from "../components/Shell";
+import { DriverBalance, DriverProfileTab, DriverTrips } from "./DriverTabs";
 import {
-  LogisticsError, STATUS_LABEL, compressPhoto, enqueue, flushQueue, lg, queuePhoto, readQueue, rupees, uploadPhoto,
+  LogisticsError, compressPhoto, enqueue, flushQueue, lg, queuePhoto, readQueue, rupees, uploadPhoto,
 } from "../lib/logisticsApi";
 import { directionsUrl } from "../lib/directions";
+import { useLg } from "../lib/logisticsText";
 
 type Trip = {
-  id: string; ref: string; status: string;
+  id: string; ref: string; status: string; stage: string; pickup_contact: string | null; drop_contact: string | null;
   pickup: { village: string; taluk: string | null; district: string; pincode: string | null; landmark: string | null; lat: number | null; lng: number | null };
   drop: { name: string; address: string | null; district: string | null }; goods: string; weight_kg: number; perishable: boolean;
   farmer_name: string | null; farmer_phone: string | null; quote_total_paise: number | null;
@@ -18,12 +21,13 @@ type Trip = {
 type Me = {
   driver_profile_id: string; name: string; can_work: boolean; blocked_reason: string | null; online: boolean;
   balance_owed_paise: number; completed_trips: number; rating: number | null; blocked: boolean; appeal_pending: boolean;
-  active_trip: Trip | null;
+  active_trip: Trip | null; district: string | null; trips_today: number;
 };
 type Offer = {
   offer_id: string; expires_at: string; distance_km: number | null; distance_note: string;
   booking: { ref: string; pickup_village: string; pickup_district: string; landmark: string | null; drop: string; goods: string;
-             weight_kg: number; perishable: boolean; quote_total_paise: number | null };
+             weight_kg: number; perishable: boolean; quote_total_paise: number | null;
+             pickup_window_start?: string | null };
 };
 
 const card = "card";
@@ -36,16 +40,11 @@ const NEXT_OFFLINE: Record<string, string> = {
   start: "drop_pin", drop_pin: "delivery_photo", delivery_photo: "deliver", deliver: "fare_received", fare_received: "",
 };
 
-const STEP_TITLE: Record<string, string> = {
-  arrive: "Go to the pickup point", pickup_pin: "Ask the farmer for the pickup PIN", propose_rate: "Agree the rate with the farmer",
-  wait_rate_confirmation: "Waiting for the farmer or staff to confirm the rate", load_photo: "Take a photo of the loaded goods",
-  start: "Start the trip", drop_pin: "Ask for the drop PIN at the destination", delivery_photo: "Take a delivery photo",
-  deliver: "Mark as delivered", fare_received: "Record the fare you received",
-};
-
 /** Driver screens for approved drivers (same account as the website registration). */
 export default function DriverMode() {
   const navigate = useNavigate();
+  const tab = useSearchParams()[0].get("tab") || "";
+  const { t, tx, when } = useLg();
   const [me, setMe] = useState<Me | null>(null);
   const [offers, setOffers] = useState<Offer[]>([]);
   const [error, setError] = useState("");
@@ -67,8 +66,8 @@ export default function DriverMode() {
       else setOffers([]);
       setError("");
     } catch (e: any) {
-      if (e?.status === 403) setError("Driver mode is for approved drivers. Register as a driver on the Agro AI website with this account.");
-      else if (e?.code !== "OFFLINE") setError(e?.message || "Could not load.");
+      if (e?.status === 403) setError(t("notDriver"));
+      else if (e?.code !== "OFFLINE") setError(e?.message || t("loadFail"));
     }
   }, []);
 
@@ -76,8 +75,8 @@ export default function DriverMode() {
     if (!readQueue().length) return;
     const r = await flushQueue().catch(() => null);
     setQueued(readQueue().length);
-    if (r && r.rejected.length) setMsg(`Some saved steps were not accepted (${r.rejected.map((x) => x.code).join(", ")}). Agro AI staff will check.`);
-    else if (r && r.sent) setMsg("Saved steps were sent.");
+    if (r && r.rejected.length) setMsg(t("stepsRejected", { codes: r.rejected.map((x) => x.code).join(", ") }));
+    else if (r && r.sent) setMsg(t("stepsSent"));
     await load();
   }, [load]);
 
@@ -109,7 +108,7 @@ export default function DriverMode() {
       setPin("");
       await load();
     } catch (e: any) {
-      setMsg(e instanceof LogisticsError ? e.message : "Could not save. Try again.");
+      setMsg(e instanceof LogisticsError ? e.message : t("saveFail"));
     } finally {
       setBusy(false);
     }
@@ -122,7 +121,7 @@ export default function DriverMode() {
         pos = await new Promise((resolve) => navigator.geolocation.getCurrentPosition(resolve, () => resolve(null), { timeout: 8000 }));
       }
       await lg.post("/driver/availability", { online: on, ...(pos ? { lat: pos.coords.latitude, lng: pos.coords.longitude } : {}) });
-    }, on ? "You are online. New trip requests appear here." : "You are offline.");
+    }, on ? t("nowOnline") : t("nowOffline"));
   }
 
   function advanceOffline(trip: Trip, done: string) {
@@ -145,8 +144,8 @@ export default function DriverMode() {
         setQueued(readQueue().length);
         advanceOffline(trip, type);
         setPin("");
-        setMsg("No signal. This step is saved on your phone and will be sent when you are back online.");
-      } else setMsg(e instanceof LogisticsError ? e.message : "Could not save. Try again.");
+        setMsg(t("savedOffline"));
+      } else setMsg(e instanceof LogisticsError ? e.message : t("saveFail"));
     } finally {
       setBusy(false);
     }
@@ -158,19 +157,19 @@ export default function DriverMode() {
     const trip = me?.active_trip;
     if (!file || !trip) return;
     setBusy(true);
-    setMsg("Preparing photo…");
+    setMsg(t("preparingPhoto"));
     const blob = await compressPhoto(file);
     try {
       await uploadPhoto(trip.id, photoKind.current, blob);
-      setMsg("Photo saved.");
+      setMsg(t("photoSaved"));
       await load();
     } catch (err: any) {
       if (err?.code === "OFFLINE") {
         await queuePhoto(trip.id, photoKind.current, blob);
         setQueued(readQueue().length);
         if (photoKind.current === "load" || photoKind.current === "delivery") advanceOffline(trip, `${photoKind.current}_photo`);
-        setMsg("No signal. The photo is saved on your phone and will upload later.");
-      } else setMsg(err?.message || "Could not upload the photo.");
+        setMsg(t("photoQueued"));
+      } else setMsg(err?.message || t("saveFail"));
     } finally {
       setBusy(false);
     }
@@ -194,15 +193,21 @@ export default function DriverMode() {
       </div>
       <input ref={fileRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={onPhoto} />
       {error && <p className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}
-      {queued > 0 && <p className="rounded-xl bg-saffron-pale p-3 text-sm">{queued} step(s) waiting for signal. <button onClick={sync} className="underline">Send now</button></p>}
+      {queued > 0 && <p className="rounded-xl bg-saffron-pale p-3 text-sm">{t("waiting", { n: queued })} <button onClick={sync} className="min-h-11 underline">{t("sendNow")}</button></p>}
       {msg && <p className="rounded-xl bg-cream p-3 text-sm">{msg}</p>}
+      {/* The bottom bar is hidden on wide screens. */}
+      {me && <div className="hidden lg:block"><DriverNav /></div>}
+      {me && tab === "trips" && <DriverTrips />}
+      {me && tab === "balance" && <DriverBalance />}
+      {me && tab === "profile" && <DriverProfileTab me={me} />}
+      {tab === "" && <>
 
       {me && (
         <div className="rounded-[18px] bg-forest p-4 text-cream">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <p className="font-display text-xl font-bold">{me.online ? "You're online" : "You're offline"}</p>
-              <p className="text-xs opacity-90">{me.name || "Driver"} · {me.completed_trips} trips{me.rating !== null ? ` · rating ${me.rating}` : ""}</p>
+              <p className="font-display text-xl font-bold">{me.online ? t("online") : t("offline")}</p>
+              <p className="text-xs opacity-90">{[me.name, me.district].filter(Boolean).join(" · ")}{me.rating !== null ? ` · ★ ${me.rating}` : ""}</p>
             </div>
             {!trip && (
               <button role="switch" aria-checked={me.online} aria-label={me.online ? "Go offline" : "Go online"} disabled={busy || (!me.can_work && !me.online)} onClick={() => toggleOnline(!me.online)}
@@ -215,20 +220,20 @@ export default function DriverMode() {
       )}
       {me && (
         <div className="grid grid-cols-2 gap-2.5">
-          <div className="card !p-3"><p className="text-xs text-ink-soft">Trips completed</p><p className="font-display text-2xl font-bold">{me.completed_trips}</p></div>
-          <div className="card !p-3"><p className="text-xs text-ink-soft">Requests nearby</p><p className="font-display text-2xl font-bold">{offers.length}</p></div>
+          <div className="card !p-3"><p className="text-xs text-ink-soft">{t("tripsToday")}</p><p className="font-display text-2xl font-bold">{me.trips_today}</p></div>
+          <div className="card !p-3"><p className="text-xs text-ink-soft">{t("requestsNearby")}</p><p className="font-display text-2xl font-bold">{offers.length}</p></div>
         </div>
       )}
       {me && (me.balance_owed_paise > 0 || me.blocked_reason || (me.blocked && !me.appeal_pending)) && (
         <div className={card}>
-          {me.balance_owed_paise > 0 && <p className="mt-2 text-sm">You owe Agro AI {rupees(me.balance_owed_paise)} (booking fees you collected). Settle with staff.</p>}
+          {me.balance_owed_paise > 0 && <p className="mt-2 text-sm">{t("owe", { amount: rupees(me.balance_owed_paise) })}</p>}
           {me.blocked_reason && <p className="mt-2 text-sm text-red-700">{me.blocked_reason}</p>}
           {me.blocked && !me.appeal_pending && (
             <div className="mt-3">
-              <textarea className="field py-3" placeholder="Explain why the block should be lifted" maxLength={1000}
+              <textarea className="field py-3" placeholder={t("appealHint")} maxLength={1000}
                 value={appeal} onChange={(e) => setAppeal(e.target.value)} />
-              <button disabled={busy || appeal.trim().length < 10} onClick={() => run(() => lg.post("/driver/appeal", { text: appeal.trim() }), "Appeal sent.")}
-                className={`${btn} mt-2 border border-line text-forest disabled:opacity-50`}>Send appeal</button>
+              <button disabled={busy || appeal.trim().length < 10} onClick={() => run(() => lg.post("/driver/appeal", { text: appeal.trim() }), t("appealSent"))}
+                className={`${btn} mt-2 border border-line text-forest disabled:opacity-50`}>{t("sendAppeal")}</button>
             </div>
           )}
         </div>
@@ -236,68 +241,70 @@ export default function DriverMode() {
 
       {!trip && me?.online && (
         <div className="flex flex-col gap-3">
-          <h2 className="section-title">New requests near you</h2>
-          {!offers.length && <p className="text-sm text-ink-soft">No trip requests right now. Keep the app open.</p>}
+          <h2 className="section-title">{t("newRequests")}</h2>
+          {!offers.length && <p className="text-sm text-ink-soft">{t("noRequests")}</p>}
           {offers.map((o) => (
             <div key={o.offer_id} className={card}>
               <p className="text-sm font-semibold">{o.booking.pickup_village}{o.booking.landmark ? ` (${o.booking.landmark})` : ""} → {o.booking.drop}</p>
-              <p className="text-sm text-ink-soft">{o.booking.goods}, {o.booking.weight_kg} kg{o.booking.perishable ? " · spoils quickly" : ""}</p>
-              {o.distance_km !== null && <p className="text-xs text-ink-soft">About {o.distance_km} km away ({o.distance_note.toLowerCase()})</p>}
-              {o.booking.quote_total_paise !== null && <><p className="mt-2 flex items-end justify-between"><span className="text-xs text-ink-soft">Approximate fare</span><span className="font-display text-xl font-bold">{rupees(o.booking.quote_total_paise)}</span></p><p className="text-xs text-ink-soft">Agree the final rate at pickup</p></>}
-              <p className="text-xs text-ink-soft">Answer before {new Date(o.expires_at).toLocaleTimeString()}</p>
+              <p className="text-sm text-ink-soft">{o.booking.pickup_window_start ? `${when(o.booking.pickup_window_start)} · ` : ""}{o.booking.goods}, {o.booking.weight_kg} {t("kg")}{o.booking.perishable ? ` · ${t("spoils")}` : ""}</p>
+              {o.distance_km !== null && <p className="text-xs text-ink-soft">{t("kmAway", { km: o.distance_km })}</p>}
+              {o.booking.quote_total_paise !== null && <><p className="mt-2 flex items-end justify-between"><span className="text-xs text-ink-soft">{t("approxFare")}</span><span className="font-display text-xl font-bold">{rupees(o.booking.quote_total_paise)}</span></p><p className="text-xs text-ink-soft">{t("agreeAtPickup")}. {t("youCollect")}</p></>}
+              <p className="text-xs text-ink-soft">{t("answerBefore", { time: new Date(o.expires_at).toLocaleTimeString() })}</p>
               <div className="mt-3 grid grid-cols-2 gap-2">
-                <button disabled={busy} onClick={() => run(() => lg.post(`/driver/offers/${o.offer_id}/decline`), "Declined.")} className={`${btn} border border-line text-ink-soft`}>Decline</button>
-                <button disabled={busy} onClick={() => run(() => lg.post(`/driver/offers/${o.offer_id}/accept`), "Trip accepted. Go to the pickup point.")} className={`${btn} bg-saffron text-ink`}>Accept job</button>
+                <button disabled={busy} onClick={() => run(() => lg.post(`/driver/offers/${o.offer_id}/decline`), t("declined"))} className={`${btn} border border-line text-ink-soft`}>{t("decline")}</button>
+                <button disabled={busy} onClick={() => run(() => lg.post(`/driver/offers/${o.offer_id}/accept`), t("acceptedGo"))} className={`${btn} bg-saffron text-ink`}>{t("accept")}</button>
               </div>
             </div>
           ))}
+          {offers.length > 0 && <p className="text-center text-xs text-ink-soft">{t("firstWins")}</p>}
         </div>
       )}
 
       {trip && (
         <div className={card}>
-          <div className="flex justify-between text-sm"><b>{trip.ref}</b><span className="rounded-full bg-leaf-pale px-2.5 py-0.5 text-xs font-bold text-forest">{STATUS_LABEL[trip.status] || trip.status}</span></div>
+          <div className="flex justify-between text-sm"><b>{trip.ref}</b><span className="rounded-full bg-leaf-pale px-2.5 py-0.5 text-xs font-bold text-forest">{tx(`s_${trip.stage}`)}</span></div>
           <p className="mt-2 text-sm">{trip.pickup.village}{trip.pickup.landmark ? ` (${trip.pickup.landmark})` : ""} → {trip.drop.name}</p>
-          <p className="text-sm text-ink-soft">{trip.goods}, {trip.weight_kg} kg</p>
-          {trip.farmer_phone && <a href={`tel:${trip.farmer_phone}`} className={`${btn} mt-3 block border border-line text-center text-forest`}>Call {trip.farmer_name || "farmer"}</a>}
-          {trip.fee_to_collect_paise > 0 && <p className="mt-2 text-sm">Collect the booking fee {rupees(trip.fee_to_collect_paise)} for Agro AI.</p>}
-          {trip.agreed_rate_paise !== null && <p className="mt-2 text-sm">Rate {rupees(trip.agreed_rate_paise)} {trip.rate_locked ? "(locked)" : "(waiting for confirmation)"}</p>}
+          <p className="text-sm text-ink-soft">{trip.goods}, {trip.weight_kg} {t("kg")}</p>
+          {(trip.pickup_contact || trip.drop_contact) && <p className="text-sm text-ink-soft">{t("contacts", { a: trip.pickup_contact || "-", b: trip.drop_contact || "-" })}</p>}
+          {trip.farmer_phone && <a href={`tel:${trip.farmer_phone}`} className={`${btn} mt-3 block border border-line text-center text-forest`}>{t("callFarmer", { name: trip.farmer_name || t("farmer") })}</a>}
+          {trip.fee_to_collect_paise > 0 && <p className="mt-2 text-sm">{t("collectFee", { amount: rupees(trip.fee_to_collect_paise) })}</p>}
+          {trip.agreed_rate_paise !== null && <p className="mt-2 text-sm">{t("agreedRate")} {rupees(trip.agreed_rate_paise)} ({trip.rate_locked ? t("rateLockedShort") : t("rateWaiting")})</p>}
 
           {trip.status === "assigned" && (
             <>
               <a href={directionsUrl(trip.pickup, [trip.pickup.village, trip.pickup.taluk, trip.pickup.district, trip.pickup.pincode])}
-                className={`${btn} mt-3 block border border-line text-center text-forest`}>Directions to pickup</a>
-              {trip.pickup.lat === null && <p className="mt-1 text-xs text-ink-soft">No farm pin: Google Maps searches the village name. Call the farmer to confirm the spot.</p>}
+                className={`${btn} mt-3 block border border-line text-center text-forest`}>{t("dirPickup")}</a>
+              {trip.pickup.lat === null && <p className="mt-1 text-xs text-ink-soft">{t("noPin")}</p>}
             </>
           )}
           {(trip.status === "in_transit" || next === "start" || next === "drop_pin") && (
             <a href={directionsUrl(null, [trip.drop.name, trip.drop.address, trip.drop.district])}
-              className={`${btn} mt-3 block border border-line text-center text-forest`}>Directions to drop</a>
+              className={`${btn} mt-3 block border border-line text-center text-forest`}>{t("dirDrop")}</a>
           )}
 
-          {next && <p className="mt-4 text-base font-semibold text-forest">{STEP_TITLE[next] || next}</p>}
+          {next && <p className="mt-4 text-base font-semibold text-forest">{tx(`n_${next}`)}</p>}
           <div className="mt-2 flex flex-col gap-2">
-            {next === "arrive" && <button disabled={busy} onClick={() => step(trip, "arrive", "arrive")} className={`${btn} bg-forest text-white`}>I have arrived</button>}
+            {next === "arrive" && <button disabled={busy} onClick={() => step(trip, "arrive", "arrive")} className={`${btn} bg-forest text-white`}>{t("arrived")}</button>}
             {(next === "pickup_pin" || next === "drop_pin") && (
               <>
                 <input className={input} inputMode="numeric" maxLength={6} placeholder="------" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))} />
                 <button disabled={busy || pin.length !== 6}
                   onClick={() => step(trip, next as "pickup_pin" | "drop_pin", next === "pickup_pin" ? "pickup-pin" : "drop-pin", { pin })}
-                  className={`${btn} bg-forest text-white disabled:opacity-50`}>Check PIN</button>
+                  className={`${btn} bg-forest text-white disabled:opacity-50`}>{t("checkCode")}</button>
               </>
             )}
             {next === "propose_rate" && (
               <>
                 <input className={input} inputMode="numeric" placeholder="₹" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d]/g, ""))} />
                 <button disabled={busy || !amount} onClick={() => step(trip, "propose_rate", "propose-rate", { amount_paise: Number(amount) * 100 })}
-                  className={`${btn} bg-forest text-white disabled:opacity-50`}>Send rate to farmer</button>
+                  className={`${btn} bg-forest text-white disabled:opacity-50`}>{t("sendRate")}</button>
               </>
             )}
-            {next === "wait_rate_confirmation" && <button onClick={load} className={`${btn} border border-line text-forest`}>Refresh</button>}
-            {next === "load_photo" && <button disabled={busy} onClick={() => takePhoto("load")} className={`${btn} bg-forest text-white`}>Take load photo</button>}
-            {next === "start" && <button disabled={busy} onClick={() => step(trip, "start", "start")} className={`${btn} bg-forest text-white`}>Start trip</button>}
-            {next === "delivery_photo" && <button disabled={busy} onClick={() => takePhoto("delivery")} className={`${btn} bg-forest text-white`}>Take delivery photo</button>}
-            {next === "deliver" && <button disabled={busy} onClick={() => step(trip, "deliver", "deliver")} className={`${btn} bg-forest text-white`}>Delivered</button>}
+            {next === "wait_rate_confirmation" && <button onClick={load} className={`${btn} border border-line text-forest`}>{t("refresh")}</button>}
+            {next === "load_photo" && <button disabled={busy} onClick={() => takePhoto("load")} className={`${btn} bg-forest text-white`}>{t("loadPhoto")}</button>}
+            {next === "start" && <button disabled={busy} onClick={() => step(trip, "start", "start")} className={`${btn} bg-forest text-white`}>{t("startTrip")}</button>}
+            {next === "delivery_photo" && <button disabled={busy} onClick={() => takePhoto("delivery")} className={`${btn} bg-forest text-white`}>{t("deliveryPhoto")}</button>}
+            {next === "deliver" && <button disabled={busy} onClick={() => step(trip, "deliver", "deliver")} className={`${btn} bg-forest text-white`}>{t("delivered")}</button>}
             {next === "fare_received" && (
               <>
                 <input className={input} inputMode="numeric" placeholder="₹" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d]/g, ""))} />
@@ -307,17 +314,18 @@ export default function DriverMode() {
                   ))}
                 </div>
                 <button disabled={busy || !amount} onClick={() => step(trip, "fare_received", "fare-received", { amount_paise: Number(amount) * 100, method })}
-                  className={`${btn} bg-forest text-white disabled:opacity-50`}>Fare received</button>
+                  className={`${btn} bg-forest text-white disabled:opacity-50`}>{t("fareReceived")}</button>
               </>
             )}
             {["arrived", "in_transit"].includes(trip.status) && (
-              <button disabled={busy} onClick={() => takePhoto("weighbridge")} className="text-sm text-ink-soft underline">Add another photo (weighbridge slip, gate)</button>
+              <button disabled={busy} onClick={() => takePhoto("weighbridge")} className="text-sm text-ink-soft underline">{t("extraPhoto")}</button>
             )}
-            <button disabled={busy} onClick={() => window.confirm("Send an SOS alert to Agro AI staff?") && run(() => lg.post(`/driver/trips/${trip.id}/sos`), "Agro AI staff have been alerted. If anyone is in danger, call 112.")}
+            <button disabled={busy} onClick={() => window.confirm(t("sosAsk")) && run(() => lg.post(`/driver/trips/${trip.id}/sos`), t("sosSent"))}
               className={`${btn} mt-2 bg-red-600 text-white`}>SOS</button>
           </div>
         </div>
       )}
+      </>}
     </div>
   );
 }

@@ -46,3 +46,46 @@ Source: code reading (branch audit/file12). Production data NOT read.
 5. Keep the old village-only fees as a fallback, or require the new slab table before booking opens?
 
 Waiting for your approval before building.
+
+---
+# BUILT (2026-12-16, branch audit/file12, not deployed)
+Owner decisions of 16 Dec applied: Mandya pilot (villages entered by the Super Admin), cap 50 km then staff review, refund rules, distance required, slab table published before booking opens.
+
+| Requirement | Status | Evidence |
+|---|---|---|
+| Slab table in the database (not in code), versions, effective date, revert, Super Admin approval | DONE | tests/test_logistics_fees.py (24 tests) |
+| Boundaries 1,10,10.1,11,20,21,30,31,40,41,50,51 km give 70,70,100,100,100,130,130,160,160,190,190,220 | PASS | test_slab_boundaries_round_up_first |
+| Village override beats slab; switched off or empty falls back | PASS | test_village_override_beats_the_slab_and_off_falls_back |
+| Overlap, gap, zero, negative, fraction, last-slab and start-at-0 rules; unknown district | PASS | 7 parametrised cases + test_unknown_district_is_refused_for_a_village |
+| Admin requests, Super Admin publishes, no self-approval, audited | PASS | test_admin_requests_super_admin_publishes_and_it_is_audited |
+| Quote lock: rule id, whole-km distance and source stored; later table changes do not touch existing bookings | PASS | test_existing_booking_keeps_its_locked_fee_when_the_table_changes |
+| Distance mandatory; district or village not on the list cannot book; closed with no published table (app shows Coming soon) | PASS | test_distance_village_and_slab_table_gates, test_booking_is_closed_with_no_approved_slab_table |
+| Over 50 km goes to staff review, no fee quoted, staff set the fee with a note | PASS | test_trip_over_the_cap_goes_to_staff_review_and_is_not_dispatched |
+| Staff can correct the distance only before the fee is received (fee recomputed, source = staff) | PASS | test_staff_correction_recomputes_the_fee_only_before_it_is_received |
+| No dispatch before receipt; offline receipt needs a UPI reference; receipt is a ledger entry | PASS | test_no_dispatch_before_receipt_and_receipt_needs_a_reference |
+| Append-only fee ledger (updates and deletes refused) | PASS in the application (and by trigger in migration 0028, not run on Postgres) | test_ledger_is_append_only |
+| Refund cases: before accept (full); no driver (full); after accept (full until the driver arrives, then minus the Super Admin's charge); driver cancels (back to dispatch, nothing refunded); after pickup (farmer cannot cancel, nothing refunded). Each refund is a negative ledger entry approved by the Super Admin; an Admin cannot book it; not twice | PASS | 5 refund tests |
+| Tolls never inside the fee; GST only when enabled | PASS | test_fee_never_contains_tolls_and_gst_is_hidden_unless_enabled |
+| Admin screen: slab table, versions, village list, preview tool, pending requests (Logistics Operations, Settings tab) | BUILT; admin tsc and build pass; NOT opened in a browser | |
+| Fare screen: "Booking confirmation fee" and "Pay the driver (fare)" as two lines, distance "entered by hand", fee-for-km note, toll note, refund rules shown before paying, staff-review notice; Kannada and English | BUILT; app build passes; NOT viewed at 320/360/390 px | |
+| Full backend suite | 616 passed, 1 failed (OTP text test, already failing) | run 2026-12-16 |
+| Lint | NOT CLEAN: eslint reports 759 prettier-style errors across the files checked, most in code that was already there | |
+| Migration 0028 on PostgreSQL | NOT TESTED (written and mirrored in the app, never run against Postgres) | |
+
+## Decisions I had to make (please confirm)
+1. "After acceptance the farmer cancels: full refund if the driver has not started travelling." The system does not record when the driver starts travelling. I charge the cancellation amount only once the driver has ARRIVED at the pickup; before that it is a full refund.
+2. "Driver cancels: full refund, and the booking returns to dispatch." I return the booking to dispatch and keep the fee on it (no refund yet). If no other driver is found it ends in "no driver", and a cancel then refunds in full.
+3. "No driver accepts in time: full refund automatically, or rebook with the fee carried over." Not automatic: the refund is created when the farmer (or staff) cancels, and the Super Admin approves it. Rebooking with the fee carried over is NOT BUILT.
+4. Super Admin approval of each refund is an extra manual step (the ledger entry exists only after approval).
+5. Tolls: the fee never includes them, but entering a toll by the driver or staff and confirming it by the farmer is NOT BUILT.
+6. GST: switched off by default; when on, it is added to the stored fee and shown as its own note.
+7. Existing village-only fee rows are kept as fixed-fee overrides. The old district and global default rows ('*') no longer set any fee.
+8. Whole-km slab ranges (from 0, 11, 21, 31) match your table. Rows in the admin box are entered in rupees.
+
+## Your manual steps
+1. Apply migration 0028 on production (after a database dump); then 0027 if not yet applied.
+2. In Logistics Operations, Settings: set the open district (Mandya) in the dispatch settings and submit it for approval.
+3. Enter the starting slab table (0,10,70 / 11,20,100 / 21,30,130 / 31,40,160,30), submit it, then approve it as Super Admin.
+4. Enter the 5 to 10 Kikkeri-area villages (leave the fee empty to use the slabs), approve.
+5. Set the cancellation amount and (if wanted) GST in the dispatch settings; the cap is 50 km by default.
+6. Have your lawyer review the refund wording in the app (keys refund* in agro-ai-app/src/lib/logisticsText.ts).

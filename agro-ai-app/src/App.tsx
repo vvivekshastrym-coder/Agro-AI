@@ -19,6 +19,7 @@ const More = lazy(() => import("./pages/More"));
 const ComingSoon = lazy(() => import("./pages/ComingSoon"));
 const Transport = lazy(() => import("./pages/Transport"));
 const TransportBooking = lazy(() => import("./pages/TransportBooking"));
+const TransportBook = lazy(() => import("./pages/TransportBook"));
 const DriverMode = lazy(() => import("./pages/DriverMode"));
 const Schemes = lazy(() => import("./pages/Schemes"));
 const About = lazy(() => import("./pages/About"));
@@ -93,6 +94,7 @@ function MainLayout() {
               <Route path="/more" element={<More />} />
               <Route path="/coming-soon/:key" element={<ComingSoon />} />
               <Route path="/transport" element={<Transport />} />
+              <Route path="/transport/book" element={<TransportBook />} />
               <Route path="/transport/:id" element={<TransportBooking />} />
               <Route path="/driver" element={<DriverMode />} />
               <Route path="/drone-services" element={<DroneServices />} />

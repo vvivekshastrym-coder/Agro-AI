@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { NavLink, useLocation, useNavigate } from "react-router-dom";
+import { NavLink, useLocation, useNavigate, Link } from "react-router-dom";
+import { LgKey, useLg } from "../lib/logisticsText";
 import { useApp } from "../lib/AppContext";
 import { getDiagnosisQuota } from "../lib/ai";
 import { Icon, type IconName } from "./Icon";
@@ -119,7 +120,37 @@ const TABS: { to: string; label: string; icon: IconName; end?: boolean }[] = [
   { to: "/more", label: "More", icon: "menu" }
 ];
 
+const DRIVER_TABS: { tab: string; icon: IconName; label: LgKey }[] = [
+  { tab: "", icon: "truck", label: "tabJobs" },
+  { tab: "trips", icon: "pin", label: "tabTrips" },
+  { tab: "balance", icon: "card", label: "tabBalance" },
+  { tab: "profile", icon: "user", label: "tabProfile" }
+];
+
+/** Takes the place of the farmer's bottom bar while in driver mode. */
+export function DriverNav() {
+  const { search } = useLocation();
+  const { t } = useLg();
+  const current = new URLSearchParams(search).get("tab") || "";
+  return (
+    <nav aria-label="Driver navigation" className="flex border-t border-line bg-white pb-[env(safe-area-inset-bottom)]">
+      {DRIVER_TABS.map((item) => {
+        const on = current === item.tab;
+        return (
+          <Link key={item.label} to={item.tab ? `/driver?tab=${item.tab}` : "/driver"} replace aria-current={on ? "page" : undefined}
+            className={`flex min-h-[64px] flex-1 flex-col items-center justify-center gap-1 text-[11px] font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-forest ${on ? "text-forest" : "text-ink-soft"}`}>
+            <span className={`rounded-full px-3.5 py-0.5 ${on ? "bg-leaf-pale" : ""}`}><Icon name={item.icon} size={22} /></span>
+            {t(item.label)}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
 export function BottomNav() {
+  const { pathname } = useLocation();
+  if (pathname === "/driver") return <DriverNav />;
   return (
     <nav aria-label="Main navigation" className="flex border-t border-line bg-white pb-[env(safe-area-inset-bottom)]">
       {TABS.map((t) => (
