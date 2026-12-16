@@ -2,7 +2,9 @@
 from fastapi.testclient import TestClient
 
 from app.database.connection import SessionLocal
-from app.database.models import AdminAuditLog, AdminUserRole, AppFeatureConfig
+import pytest
+
+from app.database.models import AdminAuditLog, AdminUser, AdminUserRole, AppFeatureConfig
 from app.main import app
 from app.services.security_rate_limiter import ensure_phase_a_schema
 from test_driver_network import H, make_admin
@@ -17,6 +19,21 @@ def _row():
         ensure_phase_a_schema(db)
         cfg = db.query(AppFeatureConfig).filter_by(feature_key="logistics_booking").first()
         return cfg.enabled_globally, cfg.web_mode, cfg.app_mode
+    finally:
+        db.close()
+
+
+@pytest.fixture(autouse=True)
+def _leave_no_admins_behind():
+    """Other tests rely on 'the first caller becomes Super Admin' outside production, so remove the admin rows made here."""
+    db = SessionLocal()
+    before = {a.id for a in db.query(AdminUser).all()}
+    db.close()
+    yield
+    db = SessionLocal()
+    try:
+        db.query(AdminUser).filter(~AdminUser.id.in_(before)).delete(synchronize_session=False)
+        db.commit()
     finally:
         db.close()
 
