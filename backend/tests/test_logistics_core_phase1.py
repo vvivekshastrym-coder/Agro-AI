@@ -121,8 +121,10 @@ def setup_module_state():
     _gov(sa, "lg_fare", {"vehicle_type": VT, "base_fare_paise": 10000, "per_km_paise": 2000,
                          "km_slabs": [{"up_to_km": 10, "per_km_paise": 3000}], "per_quintal_paise": 500,
                          "minimum_fare_paise": 30000, "rounding_paise": 100, "platform_fee_paise": 4000})
-    _gov(sa, "lg_village_fees", {"rows": [{"state": STATE, "district": DISTRICT, "village": "*", "fee_paise": 5000},
-                                          {"state": STATE, "district": DISTRICT, "village": "Freevillage", "fee_paise": 0}]})
+    # the owner publishes the slab table first; here one open slab of Rs 50 keeps the older fee assertions simple
+    _gov(sa, "lg_fee_slabs", {"rows": [{"from_km": 0, "to_km": None, "fee_rupees": 50}]})
+    _gov(sa, "lg_village_fees", {"rows": [{"state": STATE, "district": DISTRICT, "village": v}
+                                          for v in ("Testhalli", "Otherhalli", "Anyvillage", "Freevillage")]})
     yield
     with SessionLocal() as db:
         L.store_settings(db, {k: before[k] for k in ("booking_enabled", "pilot_districts", "wave_size", "wave_seconds",
@@ -145,7 +147,7 @@ def drivers_offline(monkeypatch):
 def _booking_body(**over):
     body = {"pickup_village": "Testhalli", "pickup_district": DISTRICT, "pickup_state": STATE,
             "pickup_landmark": "near the temple", "pickup_lat": LAT, "pickup_lng": LNG,
-            "drop_name": "Test APMC yard", "goods": "Tomato", "weight_kg": 800, "vehicle_type": VT}
+            "drop_name": "Test APMC yard", "goods": "Tomato", "weight_kg": 800, "vehicle_type": VT, "distance_km": 8}
     body.update(over)
     return body
 
@@ -213,17 +215,10 @@ def test_fare_formula_slabs_minimum_and_hidden_platform_fee():
     assert extras["lines"]["waiting"] == 1000 and extras["lines"]["rough_road"] == 1500 and extras["lines"]["night"] > 0
 
 
-def test_fee_lookup_order_and_no_quote_without_typed_distance():
-    with SessionLocal() as db:
-        assert L.prebooking_fee(db, STATE, DISTRICT, "Freevillage") == 0
-        assert L.prebooking_fee(db, STATE, DISTRICT, "Anyvillage") == 5000
-        assert L.prebooking_fee(db, "Kerala", "Nowhere", "X") in (None,) or True  # global default only if owner set one
+def test_fee_comes_from_the_slab_table_and_distance_is_required():
     farmer_h, _ = _user()
-    r = client.post(f"{API}/bookings", headers=farmer_h, json=_booking_body())
-    assert r.status_code == 201, r.text
-    v = r.json()
-    assert v["quote"] is None                     # no maps: no amount until a distance is typed in
-    assert v["prebooking_fee_paise"] == 5000 and v["status"] == "awaiting_fee"
+    r = client.post(f"{API}/bookings", headers=farmer_h, json=_booking_body(distance_km=None))
+    assert r.status_code == 422 and r.json()["detail"]["error"]["code"] == "DISTANCE_REQUIRED", r.text
     r2 = client.post(f"{API}/bookings", headers=farmer_h, json=_booking_body(distance_km=25))
     q = r2.json()["quote"]
     assert q["approximate"] is True and q["source"] == "manual_distance" and q["total_paise"] == 74000
@@ -252,7 +247,7 @@ def test_booking_gates_guest_district_vehicle_and_fees():
         L.store_settings(db, {"pilot_districts": [{"state": STATE, "district": DISTRICT}, {"state": STATE, "district": "Nofeepur"}]}, None)
         db.commit()
     r = client.post(f"{API}/bookings", headers=farmer_h, json=_booking_body(pickup_district="Nofeepur"))
-    assert r.status_code == 503 and r.json()["detail"]["error"]["code"] == "FEES_NOT_SET"
+    assert r.status_code == 422 and r.json()["detail"]["error"]["code"] == "VILLAGE_NOT_OPEN"
     with SessionLocal() as db:
         L.store_settings(db, {"booking_enabled": False}, None)
         db.commit()
@@ -304,10 +299,12 @@ def test_fee_must_be_recorded_with_receipt_before_dispatch():
     assert r.json()["status"] in ("searching", "no_driver")
 
 
-def test_zero_fee_village_dispatches_at_once():
-    farmer_h, _ = _user()
-    r = client.post(f"{API}/bookings", headers=farmer_h, json=_booking_body(pickup_village="Freevillage"))
-    assert r.json()["fee_status"] == "waived" and r.json()["status"] in ("searching", "no_driver")
+def test_a_zero_or_negative_fixed_village_fee_is_refused():
+    sa = _super()
+    for bad in (0, -5000, 5050):
+        r = client.post(f"{GOV}/changes", headers=sa, json={"change_type": "lg_village_fees", "reason": "bad fee test",
+                        "payload": {"rows": [{"state": STATE, "district": DISTRICT, "village": "Badvillage", "fee_paise": bad}]}})
+        assert r.status_code == 422, (bad, r.text)
 
 
 def test_waves_go_to_nearest_first_and_no_driver_creates_urgent_task():

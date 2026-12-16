@@ -668,9 +668,19 @@ def _fee_validate(db: Session, p: Dict[str, Any]) -> Tuple[str, str]:
         seen.add(key)
         fee = r.get("fee_paise")
         remove = r.get("remove") is True
-        if not remove and (isinstance(fee, bool) or not isinstance(fee, int) or not 0 <= fee <= 10_000_000):
+        village = str(r.get("village") or "").strip()
+        if not remove and village != "*":
+            # owner rules: a fixed fee is optional (empty = use the slabs), positive whole rupees, district must be known
+            if fee is not None and (isinstance(fee, bool) or not isinstance(fee, int) or fee <= 0 or fee % 100 != 0):
+                raise _err(422, "INVALID_FEES", "A fixed village fee must be a positive whole-rupee amount (in paise).")
+            from . import logistics_core as _L
+            if not _L.district_open(_L.settings(db), r["state"], r["district"]):
+                raise _err(422, "UNKNOWN_DISTRICT", f"District '{r['district']}' is not in the open districts list.")
+            if r.get("active") is not None and not isinstance(r.get("active"), bool):
+                raise _err(422, "INVALID_FEES", "active must be true or false.")
+        elif not remove and (isinstance(fee, bool) or not isinstance(fee, int) or not 0 <= fee <= 10_000_000):
             raise _err(422, "INVALID_FEES", "fee_paise must be a whole number (paise).")
-    return "fees:villages", f"Village pre-booking fees ({len(rows)} row(s))"
+    return "fees:villages", f"Village list and fixed fees ({len(rows)} row(s))"
 
 
 def _fee_key(r: Dict[str, Any]):
@@ -684,7 +694,8 @@ def _fee_snapshot(db: Session, p: Dict[str, Any]) -> Any:
     for row in db.query(LgVillageFee).all():
         k = _fee_key({"state": row.state, "district": row.district, "village": row.village})
         if k in wanted:
-            out.append({"state": row.state, "district": row.district, "village": row.village, "fee_paise": row.fee_paise})
+            out.append({"state": row.state, "district": row.district, "village": row.village, "fee_paise": row.fee_paise,
+                        "taluk": row.taluk, "active": row.active})
     return {"rows": out, "keys": [list(k) for k in wanted]}
 
 
@@ -698,11 +709,19 @@ def _fee_apply(db: Session, p: Dict[str, Any], actor: str) -> None:
             if row is not None:
                 db.delete(row)
             continue
+        eff = _parse_when(r.get("effective_from"))
         if row is None:
             db.add(LgVillageFee(state=r["state"].strip(), district=r["district"].strip(), village=r["village"].strip(),
-                                fee_paise=r["fee_paise"], updated_by=actor))
+                                fee_paise=r.get("fee_paise"), taluk=(r.get("taluk") or None),
+                                active=r.get("active") is not False, effective_from=eff, updated_by=actor))
         else:
-            row.fee_paise = r["fee_paise"]
+            row.fee_paise = r.get("fee_paise")
+            if "taluk" in r:
+                row.taluk = r.get("taluk") or None
+            if "active" in r:
+                row.active = r.get("active") is not False
+            if "effective_from" in r:
+                row.effective_from = eff
             row.updated_by = actor
 
 
@@ -720,9 +739,64 @@ def _fee_revert(db: Session, p: Dict[str, Any], before: Any, actor: str) -> None
 
 
 register("lg_village_fees", Handler(
-    label="Village pre-booking fees",
+    label="Village list and fixed fees",
     propose_permission=("logistics", "edit"),
     validate=_fee_validate, snapshot=_fee_snapshot, apply=_fee_apply, revert=_fee_revert,
+))
+
+
+def _parse_when(v: Any):
+    """None = now. Accepts an ISO date or datetime (a future date makes a change start later)."""
+    import datetime as _dt
+    if not v:
+        return None
+    try:
+        d = _dt.datetime.fromisoformat(str(v).replace("Z", "+00:00"))
+    except ValueError:
+        raise _err(422, "INVALID_DATE", "Use a date like 2027-01-15.")
+    return d if d.tzinfo else d.replace(tzinfo=_dt.timezone.utc)
+
+
+def _slab_validate(db: Session, p: Dict[str, Any]) -> Tuple[str, str]:
+    from . import logistics_fees as _F
+    rows = _F.validate_slab_rows(p.get("rows"))
+    _parse_when(p.get("effective_from"))
+    return "fees:slabs", f"Booking fee table ({len(rows)} slab(s))"
+
+
+def _slab_snapshot(db: Session, p: Dict[str, Any]) -> Any:
+    from . import logistics_fees as _F
+    live = _F.active_slabs(db)
+    return {"version": live[0].version if live else None,
+            "rows": [{"from_km": r.from_km, "to_km": r.to_km, "fee_paise": r.fee_paise, "step_paise": r.step_paise} for r in live]}
+
+
+def _slab_apply(db: Session, p: Dict[str, Any], actor: str) -> None:
+    import datetime as _dt
+    from sqlalchemy import func as _f
+    from ..database.models import LgFeeSlab
+    from . import logistics_fees as _F
+    rows = _F.validate_slab_rows(p["rows"])
+    nxt = (db.query(_f.max(LgFeeSlab.version)).scalar() or 0) + 1
+    eff = _parse_when(p.get("effective_from")) or _dt.datetime.now(_dt.timezone.utc)
+    for r in rows:
+        db.add(LgFeeSlab(version=nxt, from_km=r["from_km"], to_km=r["to_km"], fee_paise=r["fee_paise"],
+                         step_paise=r["step_paise"], active=True, effective_from=eff, created_by=actor))
+
+
+def _slab_revert(db: Session, p: Dict[str, Any], before: Any, actor: str) -> None:
+    """Switch the newest version off (history is kept); the older table becomes the live one again."""
+    from sqlalchemy import func as _f
+    from ..database.models import LgFeeSlab
+    top = db.query(_f.max(LgFeeSlab.version)).filter(LgFeeSlab.active.is_(True)).scalar()
+    if top:
+        db.query(LgFeeSlab).filter(LgFeeSlab.version == top).update({"active": False}, synchronize_session=False)
+
+
+register("lg_fee_slabs", Handler(
+    label="Booking fee table (distance slabs)",
+    propose_permission=("logistics", "edit"),
+    validate=_slab_validate, snapshot=_slab_snapshot, apply=_slab_apply, revert=_slab_revert,
 ))
 
 

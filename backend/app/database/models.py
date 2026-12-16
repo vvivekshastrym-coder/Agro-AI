@@ -1,4 +1,4 @@
-from sqlalchemy import Column, String, Integer, Float, Boolean, DateTime, Text, ForeignKey, JSON, Enum, UniqueConstraint, Index, CheckConstraint, text
+from sqlalchemy import event, Column, String, Integer, Float, Boolean, DateTime, Text, ForeignKey, JSON, Enum, UniqueConstraint, Index, CheckConstraint, text
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 import uuid
@@ -3462,9 +3462,54 @@ class LgVillageFee(Base):
     state = Column(String(80), nullable=False)
     district = Column(String(80), nullable=False)
     village = Column(String(120), nullable=False)
-    fee_paise = Column(Integer, nullable=False)
+    fee_paise = Column(Integer, nullable=True)       # NULL = listed village that uses the distance slabs; a value = fixed fee (override)
+    taluk = Column(String(80), nullable=True)
+    active = Column(Boolean, nullable=False, default=True)
+    effective_from = Column(DateTime(timezone=True), nullable=True)
     updated_by = Column(String, nullable=True)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class LgFeeSlab(Base):
+    """Booking confirmation fee by distance. Each published table is a new VERSION; rows are never edited.
+    Whole-km ranges: from_km..to_km inclusive. The last row has to_km NULL (open) or a step per further 10 km."""
+    __tablename__ = 'lg_fee_slabs'
+
+    id = Column(String, primary_key=True, default=_uuid)
+    version = Column(Integer, nullable=False, index=True)
+    from_km = Column(Integer, nullable=False)
+    to_km = Column(Integer, nullable=True)
+    fee_paise = Column(Integer, nullable=False)
+    step_paise = Column(Integer, nullable=True)       # added per further 10 km beyond to_km (last row only)
+    active = Column(Boolean, nullable=False, default=True)   # False once a published version is reverted
+    effective_from = Column(DateTime(timezone=True), nullable=False)
+    created_by = Column(String, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class LgFeeLedger(Base):
+    """Append-only record of every booking-fee receipt and refund. Rows are never updated or deleted."""
+    __tablename__ = 'lg_fee_ledger'
+
+    id = Column(String, primary_key=True, default=_uuid)
+    booking_id = Column(String, ForeignKey('lg_bookings.id', ondelete='SET NULL'), nullable=True, index=True)
+    kind = Column(String(12), nullable=False)          # receipt | refund
+    amount_paise = Column(Integer, nullable=False)     # receipt positive, refund negative (a reversing entry)
+    reference = Column(String(80), nullable=True)
+    reverses_id = Column(String, nullable=True)        # the receipt a refund reverses
+    recorded_by = Column(String, nullable=False)
+    approved_by = Column(String, nullable=True)        # Super Admin, required for a refund
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), index=True)
+
+
+@event.listens_for(LgFeeLedger, "before_update")
+def _fee_ledger_no_update(mapper, connection, target):
+    raise ValueError("The fee ledger is append-only: entries cannot be changed.")
+
+
+@event.listens_for(LgFeeLedger, "before_delete")
+def _fee_ledger_no_delete(mapper, connection, target):
+    raise ValueError("The fee ledger is append-only: entries cannot be deleted.")
 
 
 class LgCustomerContact(Base):
@@ -3527,6 +3572,12 @@ class LgBooking(Base):
     fee_recorded_at = Column(DateTime(timezone=True), nullable=True)
     # quote and rate lock
     distance_km = Column(Float, nullable=True)                 # entered by hand (no maps in this build)
+    distance_source = Column(String(10), nullable=True)        # typed | staff | routing
+    fee_rule_type = Column(String(10), nullable=True)          # slab | village | staff  (locked when the booking is made)
+    fee_rule_id = Column(String, nullable=True)
+    fee_distance_km = Column(Integer, nullable=True)           # whole km used to pick the slab (rounded up)
+    fee_gst_paise = Column(Integer, nullable=False, default=0)
+    refund_due_paise = Column(Integer, nullable=False, default=0)
     quote = Column(JSON, nullable=True)                        # approximate fare snapshot incl. rules used
     agreed_rate_paise = Column(Integer, nullable=True)
     rate_proposed_by = Column(String, nullable=True)

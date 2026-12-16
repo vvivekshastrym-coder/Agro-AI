@@ -33,7 +33,8 @@ def test_quote_shows_fee_and_fare_and_saves_nothing():
     body = r.json()
     assert body["booking_fee_paise"] == 5000 and body["quote"]["approximate"] is True
     assert "internal_platform_fee_paise" not in str(body)
-    assert client.post(f"{API}/quote", headers=farmer, json=quote_body()).json()["quote"] is None   # no distance
+    no_km = client.post(f"{API}/quote", headers=farmer, json=quote_body())   # distance is required now
+    assert no_km.status_code == 422 and no_km.json()["detail"]["error"]["code"] == "DISTANCE_REQUIRED"
     with SessionLocal() as db:
         assert db.query(LgBooking).count() == before
 

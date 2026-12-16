@@ -191,13 +191,18 @@ def config(db: Session = Depends(get_db)):
     cfg = L.settings(db)
     from ..services.app_access_service import evaluate_feature_access
     gate_open = evaluate_feature_access(db, feature_key="logistics_booking", client_platform="android")["allowed"]
-    is_open = bool(cfg["booking_enabled"]) and gate_open   # same rule as _bookable: the app shows "Coming soon" otherwise
+    from ..services import logistics_fees as F
+    slabs_ok = F.slab_table_published(db)
+    is_open = bool(cfg["booking_enabled"]) and gate_open and slabs_ok   # same rule as _bookable: "Coming soon" otherwise
     types = db.query(DriverVehicleType).filter_by(is_active=True).order_by(DriverVehicleType.sort_order).all()
     fares = {f.vehicle_type for f in db.query(LgVehicleFare).filter_by(is_active=True).all()}
     return {
         "booking_enabled": is_open,
         "open_districts": cfg["pilot_districts"] if is_open else [],
-        "fees_configured": db.query(LgVillageFee.id).first() is not None,
+        "fees_configured": slabs_ok,
+        "fee_cap_km": cfg.get("fee_cap_km", 50),
+        "cancellation_charge_paise": cfg.get("cancellation_charge_paise", 0),
+        "gst_enabled": bool(cfg.get("gst_enabled")),
         "vehicle_types": [{"key": t.key, "label": t.label, "fare_rule_set": t.key in fares} for t in types],
         "cancellation_rules": cfg["cancellation_rules"],
         "fare_note": "Any amount shown is approximate. The final rate is agreed with the driver at pickup and locked before the trip starts.",
@@ -244,7 +249,8 @@ class QuoteIn(_Strict):
 
 
 def _bookable(db: Session, body) -> Dict[str, Any]:
-    """The checks shared by the quote and the booking. Returns the settings and the village booking fee."""
+    """The checks shared by the quote and the booking. Returns the settings and the booking confirmation fee."""
+    from ..services import logistics_fees as F
     cfg = L.settings(db)
     if not cfg["booking_enabled"]:
         raise L._err(503, "BOOKING_NOT_OPEN", "Transport booking has not opened yet.")
@@ -252,37 +258,47 @@ def _bookable(db: Session, body) -> Dict[str, Any]:
     from ..services.app_access_service import evaluate_feature_access
     if not evaluate_feature_access(db, feature_key="logistics_booking", client_platform="android")["allowed"]:
         raise L._err(503, "BOOKING_NOT_OPEN", "Transport booking has not opened yet.")
+    if not F.slab_table_published(db):      # no approved slab table: closed, never a guessed fee
+        raise L._err(503, "BOOKING_NOT_OPEN", "Transport booking has not opened yet.")
     if not L.district_open(cfg, body.pickup_state, body.pickup_district):
         raise L._err(422, "DISTRICT_NOT_OPEN", "Transport booking is not open in this district yet.")
+    if F.listed_village(db, body.pickup_state, body.pickup_district, body.pickup_village) is None:
+        raise L._err(422, "VILLAGE_NOT_OPEN", "Transport booking is not open in this village yet.")
     if not db.query(DriverVehicleType).filter_by(key=body.vehicle_type, is_active=True).first():
         raise L._err(422, "INVALID_VEHICLE_TYPE", "Choose a vehicle type from the list.")
-    fee = L.prebooking_fee(db, body.pickup_state, body.pickup_district, body.pickup_village)
-    if fee is None:
-        raise L._err(503, "FEES_NOT_SET", "Booking fees are not set for this area yet. Please contact Agro AI.")
-    return {"cfg": cfg, "fee": fee}
+    if not body.distance_km:
+        raise L._err(422, "DISTANCE_REQUIRED", "Enter the distance in km. It is needed to work out the booking fee.")
+    info = F.compute_booking_fee(db, cfg, body.pickup_state, body.pickup_district, body.pickup_village, body.distance_km)
+    return {"cfg": cfg, "fee": info["fee_paise"], "fee_info": info}
 
 
 def create_booking(db: Session, body: BookingIn, *, channel: str, created_by: str, farmer_user_id: Optional[str],
                    contact_id: Optional[str]) -> LgBooking:
     checked = _bookable(db, body)
-    cfg, fee = checked["cfg"], checked["fee"]
+    cfg, fee, info = checked["cfg"], checked["fee"], checked["fee_info"]
+    review = bool(info["needs_staff_review"])
     if body.pickup_window_start and body.pickup_window_end and body.pickup_window_end <= body.pickup_window_start:
         raise L._err(422, "INVALID_WINDOW", "The pickup window must end after it starts.")
     b = LgBooking(id=str(uuid.uuid4()), ref=L.new_ref(db), channel=channel, farmer_user_id=farmer_user_id,
-                  contact_id=contact_id, created_by=created_by, status="awaiting_fee",
-                  prebooking_fee_paise=fee, fee_status="pending" if fee > 0 else "waived",
+                  contact_id=contact_id, created_by=created_by, status="staff_review" if review else "awaiting_fee",
+                  prebooking_fee_paise=fee or 0, fee_status="pending",
+                  distance_source="staff" if channel == "staff" else "typed",
+                  fee_rule_type=info["rule_type"], fee_rule_id=info["rule_id"], fee_distance_km=info["distance_km_used"],
+                  fee_gst_paise=info.get("gst_paise", 0),
                   share_token=secrets.token_urlsafe(24), **body.model_dump())
     L.issue_pins(b)
     db.add(b)
     db.flush()
     b.quote = L.build_quote(db, b, cfg)
     L.log_event(db, b, "booking_created", created_by, "staff" if channel == "staff" else "farmer",
-                data={"channel": channel, "fee_paise": fee})
-    if fee > 0:
+                data={"channel": channel, "fee_paise": fee, "rule": info["rule_type"], "rule_id": info["rule_id"],
+                      "distance_km_used": info["distance_km_used"], "distance_source": b.distance_source})
+    if review:   # longer than the cap: staff decide the fee by hand; nothing is quoted or dispatched meanwhile
+        L.staff_task(db, "fee_review", b, f"Set the booking fee for {b.ref} (over {info['cap_km']} km)",
+                     f"Distance entered: {info['distance_km_used']} km. Work out the fee by hand and record it.",
+                     key=f"fee_review:{b.id}")
+    else:
         L.notify_farmer(db, b, "booking_received", amount=L.rupees(fee))
-    else:  # owner set a zero fee for this village: nothing to collect, confirm now
-        L.notify_farmer(db, b, "booking_confirmed")
-        L.start_dispatch(db, b, created_by, "system")
     return b
 
 
@@ -298,10 +314,17 @@ def _own_booking(db: Session, user: User, booking_id: str) -> LgBooking:
 def quote(body: QuoteIn, user: User = Depends(require_farmer), db: Session = Depends(get_db)):
     """What the farmer sees before confirming. Saves nothing."""
     checked = _bookable(db, body)
+    info = checked["fee_info"]
     draft = LgBooking(vehicle_type=body.vehicle_type, weight_kg=body.weight_kg, distance_km=body.distance_km)
+    cfg = checked["cfg"]
     return {"booking_fee_paise": checked["fee"],
-            "quote": L.farmer_quote(L.build_quote(db, draft, checked["cfg"])),
-            "cancellation_rules": checked["cfg"]["cancellation_rules"]}
+            "needs_staff_review": info["needs_staff_review"],
+            "fee_distance_km": info["distance_km_used"],
+            "distance_source": "typed",
+            "gst_paise": info.get("gst_paise", 0) if cfg.get("gst_enabled") else None,
+            "quote": L.farmer_quote(L.build_quote(db, draft, cfg)),
+            "cancellation_rules": cfg["cancellation_rules"],
+            "cancellation_charge_paise": cfg.get("cancellation_charge_paise", 0)}
 
 
 @router.post("/bookings", status_code=201)

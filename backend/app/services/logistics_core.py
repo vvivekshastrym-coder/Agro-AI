@@ -29,7 +29,7 @@ from .logistics_templates import render
 SETTINGS_KEY = "logistics_settings"
 CANCEL_KINDS = ("farmer_cancel", "driver_cancel", "farmer_no_show", "driver_no_show", "admin_cancel")
 ACTIVE = ("assigned", "arrived", "loaded", "in_transit", "delivered")
-OPEN = ("awaiting_fee", "searching", "no_driver") + ACTIVE
+OPEN = ("staff_review", "awaiting_fee", "searching", "no_driver") + ACTIVE
 
 # Operational defaults only (no prices): the owner changes them in the admin panel under maker-checker.
 DEFAULT_SETTINGS: Dict[str, Any] = {
@@ -42,6 +42,10 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "driver_fresh_minutes": 10,
     "pin_max_attempts": 5,
     "allow_driver_collects_fee": False,
+    "fee_cap_km": 50,                      # trips above this go to staff review before any fee is quoted
+    "cancellation_charge_paise": 0,        # kept when the farmer cancels after the driver has reached the pickup
+    "gst_enabled": False,
+    "gst_percent": 0,
     "pickup_pay_per_km_paise": 0,
     "max_staff_rate_change_percent": 0,
     "rate_difference_flag_percent": 25,
@@ -87,7 +91,8 @@ _INT_RANGES = {
     "wave_size": (1, 50), "wave_seconds": (15, 900), "max_waves": (1, 10), "driver_fresh_minutes": (1, 120),
     "pin_max_attempts": (3, 10), "pickup_pay_per_km_paise": (0, 100000), "max_staff_rate_change_percent": (0, 50),
     "rate_difference_flag_percent": (1, 500), "overdue_balance_block_days": (0, 365),
-    "share_link_hours_after_completion": (1, 168),
+    "share_link_hours_after_completion": (1, 168), "fee_cap_km": (1, 500),
+    "cancellation_charge_paise": (0, 10_000_000), "gst_percent": (0, 28),
 }
 
 
@@ -101,7 +106,7 @@ def validate_settings(values: Dict[str, Any]) -> None:
             lo, hi = _INT_RANGES[key]
             if isinstance(value, bool) or not isinstance(value, int) or not lo <= value <= hi:
                 raise _err(422, "INVALID_SETTING", f"{key} must be a whole number from {lo} to {hi}.")
-        elif key in ("booking_enabled", "allow_driver_collects_fee"):
+        elif key in ("booking_enabled", "allow_driver_collects_fee", "gst_enabled"):
             if not isinstance(value, bool):
                 raise _err(422, "INVALID_SETTING", f"{key} must be true or false.")
         elif key == "pilot_districts":
@@ -155,7 +160,7 @@ def prebooking_fee(db: Session, state: str, district: str, village: str) -> Opti
     s, d, v = _norm(state), _norm(district), _norm(village)
     for want in ((s, d, v), (s, d, "*"), ("*", "*", "*")):
         for r in rows:
-            if (_norm(r.state), _norm(r.district), _norm(r.village)) == want:
+            if (_norm(r.state), _norm(r.district), _norm(r.village)) == want and r.fee_paise is not None:
                 return int(r.fee_paise)
     return None
 
@@ -642,7 +647,7 @@ def simulate_wave(db: Session, booking: LgBooking, responses: Iterable[str]) -> 
 def need(booking: LgBooking, *statuses: str) -> None:
     if booking.status not in statuses:
         raise _err(409, "WRONG_STATUS", f"This step is not possible while the booking is {booking.status}.",
-                   status=booking.status)
+                   current_status=booking.status)
 
 
 def stage(db: Session, b: LgBooking) -> str:
@@ -787,7 +792,7 @@ def cancel(db: Session, booking: LgBooking, kind: str, actor_id: str, role: str,
                                                            "penalty": rule.get("reliability_penalty", 0)})
         start_dispatch(db, booking, actor_id, role)
         return
-    allowed = {"farmer_cancel": ("awaiting_fee", "searching", "no_driver", "assigned", "arrived"),
+    allowed = {"farmer_cancel": ("staff_review", "awaiting_fee", "searching", "no_driver", "assigned", "arrived"),
                "farmer_no_show": ("arrived",),
                "admin_cancel": OPEN}[kind]
     need(booking, *allowed)
@@ -799,14 +804,22 @@ def cancel(db: Session, booking: LgBooking, kind: str, actor_id: str, role: str,
     booking.cancel_reason = reason[:500]
     booking.wave_expires_at = None
     fee_paid = booking.fee_status in ("paid_online", "received_offline", "collected_by_driver")
+    was_status = booking.status
     if fee_paid:
         booking.fee_status = "refunded" if rule["fee"] == "refund" else "kept"
         if rule["fee"] == "refund":
+            amount = int(booking.prebooking_fee_paise or 0)
+            if kind == "farmer_cancel" and was_status == "arrived":
+                # the driver already reached the pickup: the Super Admin's cancellation amount is kept
+                amount = max(0, amount - int(settings(db).get("cancellation_charge_paise") or 0))
+            booking.refund_due_paise = amount
             staff_task(db, "refund", booking, f"Refund pre-booking fee for {booking.ref}",
-                       f"Refund Rs {rupees(booking.prebooking_fee_paise)} ({kind.replace('_', ' ')}). "
-                       "The payment gateway is not connected: refund manually and record the reference.",
+                       f"Refund Rs {rupees(amount)} ({kind.replace('_', ' ')}). The Super Admin approves the refund entry; "
+                       "the payment gateway is not connected, so pay it back by hand and record the reference.",
                        key=f"refund:{booking.id}")
-            notify_farmer(db, booking, "refund_status", amount=rupees(booking.prebooking_fee_paise))
+            notify_farmer(db, booking, "refund_status", amount=rupees(amount))
+        else:
+            booking.refund_due_paise = 0
     if kind == "farmer_no_show" and driver_id:
         pass  # no driver penalty for a farmer no-show
     log_event(db, booking, kind, actor_id, role, to_status="cancelled",

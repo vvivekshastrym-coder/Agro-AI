@@ -25,9 +25,10 @@ from ..database.connection import get_db
 from ..database.models import (
     AdminUser, AdminUserRole, DriverProfile, DriverVehicle, LgBooking, LgCustomerContact, LgDispatchOffer,
     LgDispute, LgDriverStanding, LgLedgerEntry, LgStaffTask, LgTripEvent, LgVehicleFare, LgVillageFee,
-    PendingChange, User,
+    LgFeeLedger, LgFeeSlab, PendingChange, User,
 )
 from ..services import logistics_core as L
+from ..services import logistics_fees as F
 from .admin import _is_prod_env, log_admin_action, require_admin
 from .logistics_v2 import BookingIn, _photos, _ts, create_booking, farmer_view
 
@@ -256,9 +257,55 @@ def set_distance(booking_id: str, body: DistanceIn, admin: AdminUser = Depends(c
     b = _booking(db, admin, booking_id)
     if b.rate_locked_at is not None or b.status in ("completed", "cancelled"):
         raise L._err(409, "RATE_LOCKED", "The rate is already locked.")
+    cfg = L.settings(db)
+    old_km = b.distance_km
     b.distance_km = body.distance_km
-    b.quote = L.build_quote(db, b, L.settings(db))
-    L.log_event(db, b, "distance_entered", admin.user_id, "staff", data={"distance_km": body.distance_km})
+    b.distance_source = "staff"
+    data = {"old_distance_km": old_km, "distance_km": body.distance_km, "distance_source": "staff"}
+    if b.status in ("staff_review", "awaiting_fee"):
+        # Before the fee is received staff may correct the distance; the fee is worked out again from the new distance.
+        info = F.compute_booking_fee(db, cfg, b.pickup_state, b.pickup_district, b.pickup_village, body.distance_km)
+        data.update({"old_fee_paise": b.prebooking_fee_paise, "rule": info["rule_type"]})
+        b.fee_distance_km = info["distance_km_used"]
+        if info["needs_staff_review"]:
+            b.status = "staff_review"
+            b.prebooking_fee_paise = 0
+            b.fee_rule_type = b.fee_rule_id = None
+            L.staff_task(db, "fee_review", b, f"Set the booking fee for {b.ref} (over {info['cap_km']} km)",
+                         "Work out the fee by hand and record it.", key=f"fee_review:{b.id}:{info['distance_km_used']}")
+        else:
+            b.status = "awaiting_fee"
+            b.prebooking_fee_paise = info["fee_paise"]
+            b.fee_gst_paise = info.get("gst_paise", 0)
+            b.fee_rule_type, b.fee_rule_id = info["rule_type"], info["rule_id"]
+        data["new_fee_paise"] = b.prebooking_fee_paise
+    b.quote = L.build_quote(db, b, cfg)
+    L.log_event(db, b, "distance_entered", admin.user_id, "staff", data=data)
+    db.commit()
+    return staff_view(db, b)
+
+
+class ReviewFeeIn(_Strict):
+    fee_rupees: int = Field(..., ge=1, le=100000)
+    note: str = Field(..., min_length=5, max_length=300)
+
+
+@router.post("/bookings/{booking_id}/review-fee")
+def review_fee(booking_id: str, body: ReviewFeeIn, request: Request, admin: AdminUser = Depends(can_approve),
+               db: Session = Depends(get_db)):
+    """A trip over the cap: staff set the booking fee by hand, with a note. Then it waits for the fee like any booking."""
+    b = _booking(db, admin, booking_id)
+    L.need(b, "staff_review")
+    b.prebooking_fee_paise = body.fee_rupees * 100
+    b.fee_rule_type, b.fee_rule_id = "staff", None
+    b.status = "awaiting_fee"
+    L.log_event(db, b, "fee_reviewed", admin.user_id, "staff", data={"fee_paise": b.prebooking_fee_paise, "note": body.note})
+    log_admin_action(db, admin, "logistics.fee_reviewed", "lg_booking", b.id,
+                     {"fee_paise": b.prebooking_fee_paise, "note": body.note}, request)
+    db.query(LgStaffTask).filter(LgStaffTask.booking_id == b.id, LgStaffTask.kind == "fee_review",
+                                 LgStaffTask.status == "open").update(
+        {"status": "done", "done_by": admin.user_id, "done_at": L.now(), "done_note": body.note[:300]})
+    L.notify_farmer(db, b, "booking_received", amount=L.rupees(b.prebooking_fee_paise))
     db.commit()
     return staff_view(db, b)
 
@@ -283,6 +330,9 @@ def fee_received(booking_id: str, body: FeeIn, request: Request, admin: AdminUse
     b.fee_receipt_ref = body.receipt_ref
     b.fee_recorded_by = admin.user_id
     b.fee_recorded_at = L.now()
+    if body.mode == "received_offline":
+        db.add(LgFeeLedger(booking_id=b.id, kind="receipt", amount_paise=int(b.prebooking_fee_paise or 0),
+                           reference=body.receipt_ref, recorded_by=admin.user_id))
     L.log_event(db, b, "fee_recorded", admin.user_id, "staff",
                 data={"mode": body.mode, "receipt_ref": body.receipt_ref, "amount_paise": b.prebooking_fee_paise})
     log_admin_action(db, admin, "logistics.fee_recorded", "lg_booking", b.id,
@@ -298,15 +348,21 @@ class RefundIn(_Strict):
 
 
 @router.post("/bookings/{booking_id}/refund-recorded")
-def refund_recorded(booking_id: str, body: RefundIn, request: Request, admin: AdminUser = Depends(can_approve),
+def refund_recorded(booking_id: str, body: RefundIn, request: Request, admin: AdminUser = Depends(super_only),
                     db: Session = Depends(get_db)):
-    """The fee was refunded by hand (cash/UPI). Mid admin or above records it with the reference."""
+    """The Super Admin approves the refund. It becomes one reversing (negative) entry in the append-only fee ledger."""
     b = _booking(db, admin, booking_id)
-    if b.fee_status != "refunded":
+    if b.fee_status != "refunded" or not (b.refund_due_paise or 0) > 0:
         raise L._err(409, "NO_REFUND_DUE", "No refund is due on this booking.")
+    if db.query(LgFeeLedger).filter_by(booking_id=b.id, kind="refund").first():
+        raise L._err(409, "ALREADY_REFUNDED", "This refund is already recorded.")
+    receipt = db.query(LgFeeLedger).filter_by(booking_id=b.id, kind="receipt").first()
+    db.add(LgFeeLedger(booking_id=b.id, kind="refund", amount_paise=-int(b.refund_due_paise), reference=body.reference,
+                       reverses_id=receipt.id if receipt else None, recorded_by=admin.user_id, approved_by=admin.user_id))
     L.log_event(db, b, "refund_recorded", admin.user_id, "staff", data={"reference": body.reference,
-                                                                        "amount_paise": b.prebooking_fee_paise})
-    log_admin_action(db, admin, "logistics.refund_recorded", "lg_booking", b.id, {"reference": body.reference}, request)
+                                                                        "amount_paise": b.refund_due_paise})
+    log_admin_action(db, admin, "logistics.refund_recorded", "lg_booking", b.id,
+                     {"reference": body.reference, "amount_paise": b.refund_due_paise}, request)
     db.query(LgStaffTask).filter_by(dedupe_key=f"refund:{b.id}", status="open").update(
         {"status": "done", "done_by": admin.user_id, "done_at": L.now(), "done_note": body.reference[:300]})
     db.commit()
@@ -649,6 +705,51 @@ def unblock(driver_profile_id: str, body: BlockIn, request: Request, admin: Admi
 
 
 # ───────────────────────────── settings (read; changes go through governance) ─────────────────────────────
+
+@router.get("/fee-table")
+def fee_table(admin: AdminUser = Depends(can_read), db: Session = Depends(get_db)):
+    """Slab versions (history), the village list with overrides, and the pending requests. Staff can read this."""
+    versions: Dict[int, Dict[str, Any]] = {}
+    for r in db.query(LgFeeSlab).order_by(LgFeeSlab.version.desc(), LgFeeSlab.from_km).all():
+        v = versions.setdefault(r.version, {"version": r.version, "active": r.active, "effective_from": _ts(r.effective_from),
+                                            "created_by": r.created_by, "rows": []})
+        v["rows"].append({"from_km": r.from_km, "to_km": r.to_km, "fee_rupees": r.fee_paise // 100,
+                          "step_rupees": r.step_paise // 100 if r.step_paise else None})
+    live = F.active_slabs(db)
+    pending = db.query(PendingChange).filter(PendingChange.change_type.in_(("lg_fee_slabs", "lg_village_fees")),
+                                             PendingChange.status.in_(("pending", "approved"))).all()
+    cfg = L.settings(db)
+    return {"published_version": live[0].version if live else None, "versions": list(versions.values()),
+            "villages": [{"state": f.state, "district": f.district, "taluk": f.taluk, "village": f.village,
+                          "fee_rupees": f.fee_paise // 100 if f.fee_paise is not None else None,
+                          "active": bool(f.active), "effective_from": _ts(f.effective_from)}
+                         for f in db.query(LgVillageFee).filter(LgVillageFee.village != "*")
+                         .order_by(LgVillageFee.district, LgVillageFee.village).all()],
+            "cap_km": F.fee_cap_km(cfg), "gst_enabled": bool(cfg.get("gst_enabled")),
+            "pending_changes": [{"id": c.id, "change_type": c.change_type, "status": c.status, "summary": c.summary}
+                                for c in pending],
+            "how_to_change": "Submit a request: POST /api/admin/governance/changes with change_type lg_fee_slabs "
+                             "or lg_village_fees. Only the Super Admin approves."}
+
+
+@router.post("/fee-preview")
+def fee_preview(body: Dict[str, Any], admin: AdminUser = Depends(can_read), db: Session = Depends(get_db)):
+    """Staff type a distance and a village and see the fee and the rule behind it. Saves nothing."""
+    try:
+        km = float(body.get("distance_km"))
+    except (TypeError, ValueError):
+        raise L._err(422, "INVALID_INPUT", "Enter the distance in km.")
+    if not 0 < km <= 2000:
+        raise L._err(422, "INVALID_INPUT", "Enter the distance in km.")
+    cfg = L.settings(db)
+    state, district, village = (str(body.get(k) or "").strip() for k in ("state", "district", "village"))
+    if F.listed_village(db, state, district, village) is None:
+        raise L._err(422, "VILLAGE_NOT_OPEN", "This village is not on the list.")
+    info = F.compute_booking_fee(db, cfg, state, district, village, km)
+    return {"distance_km_used": info["distance_km_used"], "needs_staff_review": info["needs_staff_review"],
+            "fee_rupees": info["fee_paise"] // 100 if info["fee_paise"] is not None else None,
+            "rule": info["rule_type"], "rule_id": info["rule_id"], "cap_km": info["cap_km"]}
+
 
 @router.get("/settings")
 def settings_view(admin: AdminUser = Depends(can_read), db: Session = Depends(get_db)):
