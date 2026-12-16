@@ -1,12 +1,34 @@
 # AUDIT REPORT (File 12) — Phase 1, PARTIAL. Waiting for your reply.
 
+## FILE 10 FIX — RESULT (applied 2026-12-16, branch audit/file12, nothing deployed)
+| Item | Status | Evidence |
+|---|---|---|
+| Safe default: Global OFF, Web preview_app_required, App full | DONE in code and migration 0027 (NOT yet applied to production; run it when you are ready) | test_logistics_default_is_closed_and_web_shows_only_the_app_card PASS |
+| Truth table, all 12 combinations (global x web off/preview/full x app disabled/full), web and app | PASS | test_logistics_truth_table_every_combination |
+| Web API refused with "APP_REQUIRED" even when everything is ON | PASS | test_booking_api_refuses_web_and_obeys_the_admin_switch (create and list) |
+| One switch: v2 booking and /api/logistics/v2/config now also need the App Access switch | PASS | logistics core, sync and maps tests: 67 passed |
+| Only the Super Admin changes modes; Admin and farmer cannot; audit stores who, when, old and new | PASS | test_logistics_mode_admin.py |
+| Single click can no longer set Web to full: Global, Web (off / preview_app_required / full) and App (disabled / full) are separate dropdowns with a confirm showing old and new | DONE, admin build and typecheck pass. NOT clicked through in a browser | admin tsc and vite build clean |
+| Website shows only the "Get the app" card (English and Kannada text) on all 10 pages x 2 copies; booking form, fare, trips list, driver cards removed from the markup | DONE, scan test PASS. NOT viewed in a browser | test_web_has_no_booking_ui.py (3 passed); all inline scripts still parse |
+| Full backend suite | 592 passed, 1 failed (the OTP text test against your uncommitted Onboarding.tsx; already failing before) | run 2026-12-16 |
+
+Limits, stated honestly:
+- Web vs app is still decided by a header the caller sends. A script can fake it. Real protection needs ENFORCE_APP_ATTESTATION=true with Firebase App Check working in the app. I did not change that setting.
+- Dead booking JavaScript functions still sit inside the page scripts (not reachable, no markup calls them). Removing them is a CHECK item for Phase 2.
+- agro_mart_ordering, agro_gpt and membership_plans are still Global ON, Web full, App full by default. Not changed; needs your decision.
+- Play Verified: not required for the pilot app; it only controls the store link and "Coming soon" wording on the website card.
+- Commit 69439f1 also contains your own uncommitted backend work (models, main, driver_network, governance, logistics_core and others) because I staged the backend folder as a whole. It is only on the local branch audit/file12, nothing is pushed, and no work was lost.
+
+## FILE 11 — NOT RUN (needs a running stack, a device or two phones)
+Part A (Android debug build, size against 60 MB): NOT TESTED. Part B browser and app checks: NOT TESTED (only the backend and scan tests above ran). Part C booking flow (fee slabs, PINs, photos, offline sync, Kannada at 320/360/390 px): NOT TESTED beyond the existing backend tests, which pass. Part D WhatsApp: NOT BUILT. Part E two-phone checklist: NOT WRITTEN YET.
+
 ## NOT WORKING OR NOT VERIFIED
 Plain language. "Not verified" means I did not run it, so it may work or not.
 
 **Not working (found by reading code or running tests)**
-1. **Website still has the full logistics booking screens.** index.html and its page copies contain the booking form, route calculator and trip tracking. The only guard is an optional "Get the app" dialog that lets the user through if the dialog script fails. Your rule says the website shows nothing about bookings. (Evidence: LOGISTICS_MODE_FINDINGS.md section 7.)
-2. **The admin "Logistics" switches do not control booking.** Three separate switches exist (app_feature_configs, a PlatformFeature row, and booking_enabled in the logistics config). The v2 booking API checks only booking_enabled. Turning "Global" ON or OFF in the admin screen does not open or close booking. A user can see "Coming soon" while App = full because of this.
-3. **The "Switch Web Mode" button flips Web between full and preview with one click and no confirmation,** and the audit entry stores only the new value. That is how Web can move to "full" silently. There is no App-mode control.
+1. **(FIXED in code, see File 10 result)** Website had the full logistics booking screens. index.html and its page copies contain the booking form, route calculator and trip tracking. The only guard is an optional "Get the app" dialog that lets the user through if the dialog script fails. Your rule says the website shows nothing about bookings. (Evidence: LOGISTICS_MODE_FINDINGS.md section 7.)
+2. **(FIXED in code)** The admin "Logistics" switches did not control booking. Three separate switches exist (app_feature_configs, a PlatformFeature row, and booking_enabled in the logistics config). The v2 booking API checks only booking_enabled. Turning "Global" ON or OFF in the admin screen does not open or close booking. A user can see "Coming soon" while App = full because of this.
+3. **(FIXED in code)** The "Switch Web Mode" button flipped Web between full and preview with one click and no confirmation,** and the audit entry stores only the new value. That is how Web can move to "full" silently. There is no App-mode control.
 4. **"App only" is not secure.** The server decides web vs app from a header the caller sets. Without ENFORCE_APP_ATTESTATION=true, a script can send the header and pass. It stops the website, not a determined person.
 5. **Test failure: test_otp_verification_and_linking::test_open_redirect_protection_and_frontend_bilingual_ui_contract.** It expects text such as "Verify your number - code sent via SMS" in agro-ai-app Onboarding.tsx, which you have modified and not committed. Cause unknown (the text probably changed). Not caused by my edits.
 6. **Two broken test files:** test_crop_disease_intelligence_engine.py and test_mart_phase3.py fail at import ("No module named backend"), so Mart phase 3 and crop disease engine tests were not run.

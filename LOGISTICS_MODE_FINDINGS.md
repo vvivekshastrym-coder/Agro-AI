@@ -51,3 +51,6 @@ The screen you saw (Global OFF, Web full, App full) fits (a).
 3. Make ONE source of truth for "booking open": the v2 route gate should also read app_feature_configs (and the other two switches should be reconciled), so the admin screen controls what users see.
 4. Remove the booking UI from the website pages and redirect those routes to the existing "Get the app" card.
 5. State the limit: header-based platform detection is not secure; real enforcement needs ENFORCE_APP_ATTESTATION=true with Firebase App Check in the app.
+
+## APPLIED (2026-12-16) — see AUDIT_REPORT.md "FILE 10 FIX — RESULT"
+Items 1-4 of the proposal are done in code (migration 0027, explicit admin controls with confirm and old/new audit, single gate, website card only). Item 5 (attestation) is NOT changed: it needs Firebase App Check in the app and your decision.
