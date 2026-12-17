@@ -131,6 +131,18 @@ def open_villages(db: Session) -> List[Dict[str, str]]:
             and (r.effective_from is None or _aware(r.effective_from) <= now)]
 
 
+def village_allowed(db: Session, cfg: Dict[str, Any], state: str, district: str, village: str) -> bool:
+    """Listed villages always may book. With the any-village setting on, so may every other village of the
+    district, except one the Super Admin has listed and switched off."""
+    if listed_village(db, state, district, village) is not None:
+        return True
+    if not cfg.get("any_village_in_open_district"):
+        return False
+    want = (L._norm(state), L._norm(district), L._norm(village))
+    return not any((L._norm(r.state), L._norm(r.district), L._norm(r.village)) == want and r.active is False
+                   for r in db.query(LgVillageFee).all())
+
+
 # ───────────────────────────── the fee ─────────────────────────────
 
 def fee_cap_km(cfg: Dict[str, Any]) -> int:

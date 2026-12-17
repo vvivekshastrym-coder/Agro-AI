@@ -200,6 +200,7 @@ def config(db: Session = Depends(get_db)):
         "booking_enabled": is_open,
         "open_districts": cfg["pilot_districts"] if is_open else [],
         "open_villages": F.open_villages(db) if is_open else [],   # the farmer picks from this list
+        "any_village": bool(cfg.get("any_village_in_open_district")),
         "fees_configured": slabs_ok,
         "fee_cap_km": cfg.get("fee_cap_km", 50),
         "cancellation_charge_paise": cfg.get("cancellation_charge_paise", 0),
@@ -263,7 +264,7 @@ def _bookable(db: Session, body) -> Dict[str, Any]:
         raise L._err(503, "BOOKING_NOT_OPEN", "Transport booking has not opened yet.")
     if not L.district_open(cfg, body.pickup_state, body.pickup_district):
         raise L._err(422, "DISTRICT_NOT_OPEN", "Transport booking is not open in this district yet.")
-    if F.listed_village(db, body.pickup_state, body.pickup_district, body.pickup_village) is None:
+    if not F.village_allowed(db, cfg, body.pickup_state, body.pickup_district, body.pickup_village):
         raise L._err(422, "VILLAGE_NOT_OPEN", "Transport booking is not open in this village yet.")
     if not db.query(DriverVehicleType).filter_by(key=body.vehicle_type, is_active=True).first():
         raise L._err(422, "INVALID_VEHICLE_TYPE", "Choose a vehicle type from the list.")

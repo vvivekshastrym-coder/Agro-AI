@@ -42,6 +42,7 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "driver_fresh_minutes": 10,
     "pin_max_attempts": 5,
     "allow_driver_collects_fee": False,
+    "any_village_in_open_district": False,  # True: any village of an open district can book, not only listed ones
     "fee_cap_km": 50,                      # trips above this go to staff review before any fee is quoted
     "cancellation_charge_paise": 0,        # kept when the farmer cancels after the driver has reached the pickup
     "gst_enabled": False,
@@ -106,7 +107,7 @@ def validate_settings(values: Dict[str, Any]) -> None:
             lo, hi = _INT_RANGES[key]
             if isinstance(value, bool) or not isinstance(value, int) or not lo <= value <= hi:
                 raise _err(422, "INVALID_SETTING", f"{key} must be a whole number from {lo} to {hi}.")
-        elif key in ("booking_enabled", "allow_driver_collects_fee", "gst_enabled"):
+        elif key in ("booking_enabled", "allow_driver_collects_fee", "gst_enabled", "any_village_in_open_district"):
             if not isinstance(value, bool):
                 raise _err(422, "INVALID_SETTING", f"{key} must be true or false.")
         elif key == "pilot_districts":

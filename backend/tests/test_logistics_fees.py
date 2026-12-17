@@ -210,6 +210,30 @@ def test_config_offers_only_open_villages(starting_table):
     assert "Testhalli" in names and "*" not in names and "Notonthelist" not in names
 
 
+def test_any_village_setting_opens_the_district_but_keeps_switched_off_villages_closed(starting_table):
+    sa = P._super()
+    farmer_h, _ = P._user()
+    body = P._booking_body(pickup_village="Unlistedhalli")
+    assert client.post(f"{API}/bookings", headers=farmer_h, json=body).status_code == 422
+    P._gov(sa, "lg_settings", {"any_village_in_open_district": True})
+    try:
+        assert client.get(f"{API}/config").json()["any_village"] is True
+        r = client.post(f"{API}/bookings", headers=farmer_h, json=body)
+        assert r.status_code == 201 and r.json()["prebooking_fee_paise"] == 7000, r.text
+        r = client.post(f"{API}/bookings", headers=farmer_h, json=P._booking_body(pickup_district="Closedistrict"))
+        assert r.json()["detail"]["error"]["code"] == "DISTRICT_NOT_OPEN"      # other districts stay closed
+        with SessionLocal() as db:
+            db.add(LgVillageFee(state=STATE, district=DISTRICT, village="Shuthalli", active=False))
+            db.commit()
+        r = client.post(f"{API}/bookings", headers=farmer_h, json=P._booking_body(pickup_village="Shuthalli"))
+        assert r.json()["detail"]["error"]["code"] == "VILLAGE_NOT_OPEN"
+    finally:
+        with SessionLocal() as db:
+            db.query(LgVillageFee).filter_by(village="Shuthalli").delete()
+            db.commit()
+        P._gov(sa, "lg_settings", {"any_village_in_open_district": False})
+
+
 # ───────────────────────────── receipt, dispatch, refunds ─────────────────────────────
 
 def _ledger(bid):

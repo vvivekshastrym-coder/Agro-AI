@@ -743,7 +743,7 @@ def fee_preview(body: Dict[str, Any], admin: AdminUser = Depends(can_read), db: 
         raise L._err(422, "INVALID_INPUT", "Enter the distance in km.")
     cfg = L.settings(db)
     state, district, village = (str(body.get(k) or "").strip() for k in ("state", "district", "village"))
-    if F.listed_village(db, state, district, village) is None:
+    if not F.village_allowed(db, cfg, state, district, village):
         raise L._err(422, "VILLAGE_NOT_OPEN", "This village is not on the list.")
     info = F.compute_booking_fee(db, cfg, state, district, village, km)
     return {"distance_km_used": info["distance_km_used"], "needs_staff_review": info["needs_staff_review"],
