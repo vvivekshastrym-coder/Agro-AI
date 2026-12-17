@@ -149,7 +149,8 @@ def _norm(s: Optional[str]) -> str:
 
 
 def district_open(cfg: Dict[str, Any], state: str, district: str) -> bool:
-    return any(_norm(d.get("state")) == _norm(state) and _norm(d.get("district")) == _norm(district)
+    # district "*" means the whole state is open
+    return any(_norm(d.get("state")) == _norm(state) and _norm(d.get("district")) in ("*", _norm(district))
                for d in cfg.get("pilot_districts") or [])
 
 

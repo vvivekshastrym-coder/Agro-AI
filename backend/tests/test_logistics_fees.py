@@ -344,3 +344,19 @@ def test_after_pickup_the_farmer_cannot_cancel_and_nothing_is_refunded(starting_
     r = client.post(f"{API}/bookings/{bid}/cancel", headers=farmer_h, json={"reason": "Changed my mind"})
     assert r.status_code == 409
     assert _ledger(bid) == [("receipt", 7000, False)]
+
+
+def test_whole_state_setting_opens_every_karnataka_district_only(starting_table):
+    sa = P._super()
+    farmer_h, _ = P._user()
+    with SessionLocal() as db:
+        before = L.settings(db)
+    P._gov(sa, "lg_settings", {"pilot_districts": [{"state": STATE, "district": "*"}], "any_village_in_open_district": True})
+    try:
+        r = client.post(f"{API}/bookings", headers=farmer_h,
+                        json=P._booking_body(pickup_district="Kolar", pickup_village="Anyplace"))
+        assert r.status_code == 201, r.text
+        r = client.post(f"{API}/bookings", headers=farmer_h, json=P._booking_body(pickup_state="Kerala", pickup_district="Wayanad"))
+        assert r.json()["detail"]["error"]["code"] == "DISTRICT_NOT_OPEN"
+    finally:
+        P._gov(sa, "lg_settings", {k: before[k] for k in ("pilot_districts", "any_village_in_open_district")})

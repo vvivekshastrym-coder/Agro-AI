@@ -59,7 +59,8 @@ def _opened(db: Session, key: str) -> Optional[Dict[str, object]]:
     if key != "logistics":
         return None
     cfg = logistics.settings(db)
-    districts = [d.get("district") for d in cfg.get("pilot_districts") or [] if d.get("district")]
+    districts = [d.get("state") if d.get("district") == "*" else d.get("district")
+                 for d in cfg.get("pilot_districts") or [] if d.get("district")]
     if not cfg.get("booking_enabled") or not districts:
         return None
     return {"key": key, "title": "Transport booking", "districts": districts, "path": "/transport"}

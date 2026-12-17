@@ -21,6 +21,11 @@ type Placed = { id: string; ref: string; status: string };
 const GOODS: LgKey[] = ["vegetables", "fruits", "grain", "other"];
 const UNITS: Record<"kg" | "quintal" | "tonne", number> = { kg: 1, quintal: 100, tonne: 1000 };
 const label = "text-sm font-semibold";
+// Shown when the Super Admin opens the whole state (district "*").
+const KARNATAKA_DISTRICTS = ["Bagalkote", "Ballari", "Belagavi", "Bengaluru Rural", "Bengaluru South", "Bengaluru Urban",
+  "Bidar", "Chamarajanagar", "Chikkaballapura", "Chikkamagaluru", "Chitradurga", "Dakshina Kannada", "Davanagere",
+  "Dharwad", "Gadag", "Hassan", "Haveri", "Kalaburagi", "Kodagu", "Kolar", "Koppal", "Mandya", "Mysuru", "Raichur",
+  "Shivamogga", "Tumakuru", "Udupi", "Uttara Kannada", "Vijayanagara", "Vijayapura", "Yadgir"];
 
 /** The four booking steps: vehicle, details, fare, confirmation. */
 export default function TransportBook() {
@@ -82,6 +87,8 @@ export default function TransportBook() {
   const weight = Math.round(Number(f.amount) * UNITS[f.unit]);
   const goods = f.goods === "other" ? f.other.trim() : f.goods ? t(f.goods) : "";
   // Only listed villages can book, so the farmer picks one instead of guessing its spelling.
+  const districts = (cfg?.open_districts || []).flatMap((d) =>
+    d.district === "*" && d.state === "Karnataka" ? KARNATAKA_DISTRICTS.map((district) => ({ state: d.state, district })) : [d]);
   const villages = (cfg?.open_villages || []).filter((v) => v.district === f.pickup_district && v.state === f.pickup_state);
   const listed = villages.some((v) => v.village === f.pickup_village);
   const anyVillage = !!cfg?.any_village;
@@ -183,7 +190,7 @@ export default function TransportBook() {
           <select aria-label={t("district")} className="field" value={`${f.pickup_state}|${f.pickup_district}`}
             onChange={(e) => { const [s, d] = e.target.value.split("|"); setF((v) => ({ ...v, pickup_state: s, pickup_district: d })); }}>
             <option value="|">{t("district")}: {t("choose")}</option>
-            {cfg.open_districts.map((d) => <option key={d.state + d.district} value={`${d.state}|${d.district}`}>{d.district}, {d.state}</option>)}
+            {districts.map((d) => <option key={d.state + d.district} value={`${d.state}|${d.district}`}>{d.district}, {d.state}</option>)}
           </select>
           {anyVillage ? (
             <>
