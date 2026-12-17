@@ -122,6 +122,15 @@ def listed_village(db: Session, state: str, district: str, village: str) -> Opti
     return None
 
 
+def open_villages(db: Session) -> List[Dict[str, str]]:
+    """Listed, switched-on and already effective villages: what the app offers in the pickup village picker."""
+    now = _now()
+    rows = db.query(LgVillageFee).filter(LgVillageFee.village != "*").order_by(LgVillageFee.village).all()
+    return [{"state": r.state, "district": r.district, "village": r.village, "taluk": r.taluk or ""}
+            for r in rows if (r.active is None or r.active)
+            and (r.effective_from is None or _aware(r.effective_from) <= now)]
+
+
 # ───────────────────────────── the fee ─────────────────────────────
 
 def fee_cap_km(cfg: Dict[str, Any]) -> int:

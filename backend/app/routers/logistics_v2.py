@@ -199,6 +199,7 @@ def config(db: Session = Depends(get_db)):
     return {
         "booking_enabled": is_open,
         "open_districts": cfg["pilot_districts"] if is_open else [],
+        "open_villages": F.open_villages(db) if is_open else [],   # the farmer picks from this list
         "fees_configured": slabs_ok,
         "fee_cap_km": cfg.get("fee_cap_km", 50),
         "cancellation_charge_paise": cfg.get("cancellation_charge_paise", 0),

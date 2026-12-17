@@ -81,7 +81,10 @@ export default function TransportBook() {
     setF((v) => ({ ...v, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value }));
   const weight = Math.round(Number(f.amount) * UNITS[f.unit]);
   const goods = f.goods === "other" ? f.other.trim() : f.goods ? t(f.goods) : "";
-  const ready = !!f.pickup_district && f.pickup_village.trim().length >= 2 && f.drop_name.trim().length >= 2 &&
+  // Only listed villages can book, so the farmer picks one instead of guessing its spelling.
+  const villages = (cfg?.open_villages || []).filter((v) => v.district === f.pickup_district && v.state === f.pickup_state);
+  const listed = villages.some((v) => v.village === f.pickup_village);
+  const ready = !!f.pickup_district && listed && f.pickup_village.trim().length >= 2 && f.drop_name.trim().length >= 2 &&
     goods.length >= 2 && weight >= 1 && Number(f.distance_km) > 0;   // the distance is needed for the booking fee
   const vehicle = cfg?.vehicle_types.find((v) => v.key === f.vehicle_type);
 
@@ -181,8 +184,14 @@ export default function TransportBook() {
             <option value="|">{t("district")}: {t("choose")}</option>
             {cfg.open_districts.map((d) => <option key={d.state + d.district} value={`${d.state}|${d.district}`}>{d.district}, {d.state}</option>)}
           </select>
-          <input className="field" placeholder={t("village")} value={f.pickup_village}
-            onChange={(e) => { set("pickup_village")(e); setTyped(e.target.value); }} />
+          <select aria-label={t("village")} className="field" value={listed ? f.pickup_village : ""}
+            onChange={(e) => {
+              const v = villages.find((x) => x.village === e.target.value);
+              setF((cur) => ({ ...cur, pickup_village: v?.village || "", pickup_taluk: v?.taluk || cur.pickup_taluk }));
+            }}>
+            <option value="">{t("village")}</option>
+            {villages.map((v) => <option key={v.village} value={v.village}>{v.village}{v.taluk ? `, ${v.taluk}` : ""}</option>)}
+          </select>
           {suggestions.length > 0 && (
             <div className="-mt-1 overflow-hidden rounded-[14px] border border-line bg-white">
               {suggestions.map((s) => (

@@ -53,6 +53,7 @@ export type LgConfig = {
   fare_note: string;
   fee_payment: string;
   fee_cap_km?: number;
+  open_villages?: { state: string; district: string; village: string; taluk: string }[];
   cancellation_charge_paise?: number;
   gst_enabled?: boolean;
 };

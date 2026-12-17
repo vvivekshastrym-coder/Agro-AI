@@ -205,6 +205,11 @@ def test_staff_correction_recomputes_the_fee_only_before_it_is_received(starting
     assert after["prebooking_fee_paise"] == 13000          # the fee is locked once received
 
 
+def test_config_offers_only_open_villages(starting_table):
+    names = [v["village"] for v in client.get(f"{API}/config").json()["open_villages"]]
+    assert "Testhalli" in names and "*" not in names and "Notonthelist" not in names
+
+
 # ───────────────────────────── receipt, dispatch, refunds ─────────────────────────────
 
 def _ledger(bid):
