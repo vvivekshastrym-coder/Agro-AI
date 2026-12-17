@@ -17,6 +17,7 @@ from app.services import driver_storage as storage
 from app.services import driver_validators as V
 
 client = TestClient(app)
+APP = {"X-Agro-Client": "android"}   # what the Android app sends on logistics calls
 TODAY = V.today_ist()
 FUTURE = (TODAY + dt.timedelta(days=400)).isoformat()
 
@@ -290,6 +291,8 @@ def test_full_flow_register_submit_review_approve():
     h = H(uid, phone="9876500011")
 
     vid = build_complete_application(h)
+    # the app's driver screens stay closed until the website application is approved
+    assert client.get("/api/logistics/v2/driver/me", headers={**h, **APP}).status_code == 403
     me = client.get("/api/drivers/me", headers=h).json()
     assert me["profile"]["phone_verified"] is True  # signed in with phone OTP
     assert [i for i in me["checklist"] if not i["done"]] == [{"key": "consent", "step": 6,
@@ -375,6 +378,12 @@ def test_full_flow_register_submit_review_approve():
         assert db.query(UserRoleGrant).filter(UserRoleGrant.user_id == user_id, UserRoleGrant.role == "driver").first()
     finally:
         db.close()
+    # website-approved driver, same account, signing in again: the app gets this driver's real details
+    app_view = client.get("/api/logistics/v2/driver/me", headers={**H(uid, phone="9876500011"), **APP})
+    assert app_view.status_code == 200, app_view.text
+    assert app_view.json()["driver_profile_id"] == pid and app_view.json()["name"] == "Ravi Kumar"
+    assert [v["registration"] for v in app_view.json()["vehicles"]] == ["KA11AB1234"]
+    assert client.get("/api/logistics/v2/driver/me", headers={**other, **APP}).status_code == 403
     notes = client.get("/api/drivers/me/notifications", headers=h).json()["notifications"]
     assert any(n["title"] == "You're approved" for n in notes)
     timeline = client.get(f"/api/admin/drivers/{pid}", headers=admin).json()["timeline"]
@@ -387,6 +396,7 @@ def test_full_flow_register_submit_review_approve():
                        json={"decision": "suspend", "reason": "Customer safety complaint"}).json()["status"] == "suspended"
     assert client.post(f"/api/admin/drivers/{pid}/decision", headers=admin,
                        json={"decision": "reinstate"}).json()["status"] == "approved"
+    assert client.get("/api/logistics/v2/driver/me", headers={**h, **APP}).status_code == 200
 
 
 def test_duplicates_block_submit_and_flag_for_admin():
