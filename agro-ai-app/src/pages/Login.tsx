@@ -122,7 +122,8 @@ export default function Login() {
 
   async function completePostVerifyNavigation(userId: string, isNewUser?: boolean) {
     if (roleIntent === "driver") {
-      window.location.assign("/logistics/register/driver");
+      // Registration is on the website; the app opens the driver screens, which say so if not yet approved.
+      navigate("/driver", { replace: true });
       return;
     }
     const returnTo = sessionStorage.getItem("agro_return_to");

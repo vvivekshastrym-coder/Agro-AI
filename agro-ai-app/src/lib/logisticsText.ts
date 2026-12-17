@@ -26,6 +26,7 @@ const T = {
   bookAgain: ["Your trips", "ನಿಮ್ಮ ಪ್ರಯಾಣಗಳು"],
   noTrips: ["You have no bookings yet.", "ಇನ್ನೂ ಯಾವುದೇ ಬುಕಿಂಗ್ ಇಲ್ಲ."],
   driverMode: ["Driver mode", "ಚಾಲಕ ವಿಧಾನ"],
+  driverModeHint: ["Your driver registration is approved. See trips and job offers.", "ನಿಮ್ಮ ಚಾಲಕ ನೋಂದಣಿ ಅನುಮೋದನೆಯಾಗಿದೆ. ಪ್ರಯಾಣ ಮತ್ತು ಕೆಲಸದ ಆಫರ್‌ಗಳನ್ನು ನೋಡಿ."],
   help: ["Help and support", "ಸಹಾಯ ಮತ್ತು ಬೆಂಬಲ"],
   loadFail: ["Could not load. Try again.", "ಲೋಡ್ ಆಗಲಿಲ್ಲ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ."],
   saveFail: ["Could not save. Try again.", "ಉಳಿಸಲಾಗಲಿಲ್ಲ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ."],

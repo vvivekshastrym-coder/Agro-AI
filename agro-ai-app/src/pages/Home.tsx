@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import OpenedNotice from "../components/OpenedNotice";
 import { useApp } from "../lib/AppContext";
+import { lg } from "../lib/logisticsApi";
+import { useLg } from "../lib/logisticsText";
 import { AgroLogo } from "../components/AgroLogo";
 import { Icon, type IconName } from "../components/Icon";
 import { getDiagnosisQuota, type DiagnosisQuota } from "../lib/ai";
@@ -29,10 +31,13 @@ function greeting() {
 export default function Home() {
   const { profile, farms } = useApp();
   const navigate = useNavigate();
+  const { t } = useLg();
+  const [isDriver, setIsDriver] = useState(false);   // the server says yes only for an approved driver account
   const [quota, setQuota] = useState<DiagnosisQuota | null>(null);
   const [reports, setReports] = useState<DiagnosisHistoryItem[] | null>(null);
 
   useEffect(() => {
+    lg.get("/driver/me").then(() => setIsDriver(true)).catch(() => setIsDriver(false));
     getDiagnosisQuota().then(setQuota).catch(() => setQuota(null));
     getDiagnosisHistory().then((r) => setReports(r.items)).catch(() => setReports(null));
   }, []);
@@ -57,6 +62,16 @@ export default function Home() {
 
       <div className="flex flex-col gap-3.5 px-4">
         <OpenedNotice />
+
+        {isDriver && (
+          <button onClick={() => navigate("/driver")} className="card flex items-center justify-between gap-3 !border-forest text-left">
+            <span>
+              <span className="block text-sm font-semibold">{t("driverMode")}</span>
+              <span className="text-xs text-ink-soft">{t("driverModeHint")}</span>
+            </span>
+            <Icon name="chevron" size={18} />
+          </button>
+        )}
 
         {isProfileIncomplete && (
           <button onClick={() => navigate("/onboarding")} className="card flex items-center justify-between gap-3 !bg-saffron-pale text-left">
