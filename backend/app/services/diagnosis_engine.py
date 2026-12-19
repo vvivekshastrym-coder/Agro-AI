@@ -31,10 +31,12 @@ ENGINE_VERSION = "3.0-two-stage"
 # Vision models usually answer in 4-15s; the old 3s/5s limits made every cloud call time out.
 VISION_TIMEOUT_SECONDS = float(os.getenv("VISION_TIMEOUT_SECONDS", "25"))
 CLOUD_VISION_MAX_BUDGET_SECONDS = float(os.getenv("CLOUD_VISION_MAX_BUDGET_SECONDS", "45"))
+# Order matters: the 45s budget is shared. flash-latest / 3.5-flash were measured hanging (25s+ timeouts or 503)
+# while flash-lite answers in 1-2s, so the fast model goes first and the slow ones are only a fallback.
 # "-latest" aliases follow Google's current Flash models, so retirements don't silently break diagnosis.
 GEMINI_VISION_MODELS = tuple(
     m.strip() for m in os.getenv(
-        "GEMINI_VISION_MODELS", "gemini-flash-latest,gemini-3.5-flash,gemini-flash-lite-latest"
+        "GEMINI_VISION_MODELS", "gemini-flash-lite-latest,gemini-flash-latest,gemini-3.5-flash"
     ).split(",") if m.strip()
 )
 CLAUDE_VISION_MODEL = os.getenv("CLAUDE_VISION_MODEL", "claude-haiku-5-5")

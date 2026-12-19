@@ -55,7 +55,7 @@ function CartScreen() {
 
   const load = useCallback(() => {
     setError(null);
-    Promise.all([fetchCart(), fetchAddresses()]).then(([c, a]) => { setCart(c); setAddresses(a.addresses); }).catch(setError);
+    Promise.all([fetchCart(), fetchAddresses()]).then(([c, a]) => { setCart(c && Array.isArray((c as any).items) ? c : null); setAddresses(Array.isArray(a?.addresses) ? a.addresses : []); }).catch(setError);
   }, []);
   useEffect(load, [load]);
 
@@ -141,7 +141,7 @@ function CartScreen() {
 function OrdersScreen() {
   const [orders, setOrders] = useState<Order[] | null>(null);
   const [error, setError] = useState<unknown>(null);
-  useEffect(() => { fetchOrders().then(r => setOrders(r.orders)).catch(setError); }, []);
+  useEffect(() => { fetchOrders().then(r => setOrders(Array.isArray(r?.orders) ? r.orders : [])).catch(setError); }, []);
   return <div className="flex flex-col gap-3 p-4 lg:p-8"><Nav /><h1 className="text-xl font-semibold text-forest">My orders</h1>
     <Problem error={error} />
     {orders?.length === 0 && <div className={box}><p className="text-sm text-ink-soft">You have not placed any orders yet.</p></div>}
@@ -155,12 +155,12 @@ function OrderScreen() {
   const { id = "" } = useParams();
   const [o, setO] = useState<Order | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const load = useCallback(() => { fetchOrder(id).then(r => setO(r.order)).catch(setError); }, [id]);
+  const load = useCallback(() => { fetchOrder(id).then(r => setO(r?.order ? { ...r.order, timeline: r.order.timeline || [], items: r.order.items || [], refunds: r.order.refunds || [] } : null)).catch(setError); }, [id]);
   useEffect(load, [load]);
   const act = (fn: (id: string, reason: string) => Promise<{ order: Order }>, label: string) => {
     const reason = window.prompt(label)?.trim();
     if (!reason || reason.length < 3) return;
-    fn(id, reason).then(r => setO(r.order)).catch(setError);
+    fn(id, reason).then(r => setO(r?.order ? { ...r.order, timeline: r.order.timeline || [], items: r.order.items || [], refunds: r.order.refunds || [] } : null)).catch(setError);
   };
   if (!o) return <div className="flex flex-col gap-3 p-4"><Nav /><Problem error={error} /></div>;
   return <div className="flex flex-col gap-3 p-4 lg:p-8"><Nav />
@@ -193,7 +193,7 @@ function HelpScreen() {
   const [form, setForm] = useState({ topic: "order", subject: "", message: "" });
   const [reply, setReply] = useState("");
   const [error, setError] = useState<unknown>(null);
-  const load = useCallback(() => { fetchTickets().then(r => setTickets(r.tickets)).catch(setError); }, []);
+  const load = useCallback(() => { fetchTickets().then(r => setTickets(Array.isArray(r?.tickets) ? r.tickets : [])).catch(setError); }, []);
   useEffect(load, [load]);
   const send = () => createTicket({ ...form, ...(orderId ? { order_id: orderId } : {}) })
     .then(r => { setOpen(r.ticket); setForm({ topic: "order", subject: "", message: "" }); load(); }).catch(setError);
