@@ -4042,13 +4042,17 @@ async function maybeRouteDriverAfterLogin(){
   // based on the stored application status, is the sole source of the destination.
   let target = '/logistics/register/driver';
   try {
-    const r = await _origFetch(_resolveBackendUrl('/api/drivers/me/next'), { headers: { 'Authorization': 'Bearer ' + session.token }, cache: 'no-store' });
+    // window.fetch (not _origFetch): on a 401 it first tries to refresh the session token once.
+    const r = await window.fetch(_resolveBackendUrl('/api/drivers/me/next'), { headers: { 'Authorization': 'Bearer ' + session.token }, cache: 'no-store' });
     if(r.status === 401){
-      // Keep an invalid/stale driver session out of farmer onboarding and clear it for a fresh sign-in.
+      // The session is really dead (expired / not a real account). Keep it out of farmer onboarding and sign it
+      // out completely, including the saved agroAiSession. Clearing only the three token keys and reloading
+      // restored the dead session on every load and bounced the driver between this page and /login forever.
       try { ['agro_access_token', 'sb-access-token', 'agroToken'].forEach((k) => localStorage.removeItem(k)); } catch(_) {}
-      session.signedIn = false;
-      session.token = null;
-      window.location.replace('/login?as=driver&reason=signin');
+      resetLocalSession();
+      document.body.classList.add('authing');
+      goAuth('auth-welcome');
+      showToast(loginDict(getDriverLoginLanguage())('drv_signin_first'));
       return true;
     }
     if(r.ok){ const d = await r.json(); if(d && LOGISTICS_PATH_RE.test(d.route || '')) target = d.route; }
