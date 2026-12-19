@@ -453,7 +453,9 @@ async def health_check():
         'supabase_configured': bool(os.getenv('SUPABASE_URL') and os.getenv('SUPABASE_PUBLISHABLE_KEY')),
         'razorpay_configured': bool(os.getenv('RAZORPAY_KEY_ID') and os.getenv('RAZORPAY_KEY_SECRET')),
         'openweather_configured': bool(os.getenv('OPENWEATHER_API_KEY')),
-        'gemini_configured': bool(os.getenv('GEMINI_API_KEY'))
+        'gemini_configured': bool(os.getenv('GEMINI_API_KEY')),
+        'google_maps_configured': bool(os.getenv('GOOGLE_MAPS_SERVER_KEY') or os.getenv('GOOGLE_MAPS_API_KEY')),
+        'whatsapp_configured': bool(os.getenv('WHATSAPP_ACCESS_TOKEN') and os.getenv('WHATSAPP_PHONE_NUMBER_ID')),
     }
 
 @app.get('/api/base-url', tags=['Configuration'])
