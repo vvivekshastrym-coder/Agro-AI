@@ -13,7 +13,7 @@ export default function Schemes() {
   const [sent, setSent] = useState<Record<string, string>>({});
 
   useEffect(() => {
-    listSchemes(profile?.state || undefined).then(setItems).catch((e) => setError(e.message));
+    listSchemes(profile?.state || undefined).then((r) => setItems(Array.isArray(r) ? r.map((x) => ({ ...x, key_highlights: x.key_highlights || [], required_documents: x.required_documents || [] })) : [])).catch((e) => setError(e.message));
   }, [profile?.state]);
 
   const [level, setLevel] = useState<"all" | "central" | "state">("all");

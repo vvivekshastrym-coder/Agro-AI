@@ -7,6 +7,8 @@ import Login from "./pages/Login";
 import Home from "./pages/Home";
 import Welcome from "./pages/Welcome";
 
+import ErrorBoundary from "./components/ErrorBoundary";
+
 const AuthCallback = lazy(() => import("./pages/AuthCallback"));
 const Onboarding = lazy(() => import("./pages/Onboarding"));
 const FarmerProfile = lazy(() => import("./pages/FarmerProfile"));
@@ -67,6 +69,7 @@ function hasOAuthUrlParams(): boolean {
 }
 
 function MainLayout() {
+  const location = useLocation();
   return (
     <div className="min-h-screen bg-cream lg:grid lg:grid-cols-[260px_minmax(0,1fr)]">
       <Sidebar />
@@ -76,6 +79,7 @@ function MainLayout() {
         </div>
         <DesktopHeader />
         <main className="mx-auto w-full max-w-[720px] pb-24 lg:max-w-[1180px] lg:px-8 lg:pb-12">
+          <ErrorBoundary resetKey={location.pathname}>
           <Suspense fallback={<RouteLoading />}>
             <Routes>
               <Route path="/" element={<Home />} />
@@ -105,6 +109,7 @@ function MainLayout() {
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </Suspense>
+          </ErrorBoundary>
         </main>
       </div>
       <div className="fixed inset-x-0 bottom-0 z-20 lg:hidden">

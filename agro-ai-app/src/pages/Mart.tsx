@@ -111,7 +111,7 @@ export default function Mart() {
   useEffect(() => {
     const ctrl = new AbortController();
     Promise.all([fetchMartConfig(ctrl.signal), fetchMartCategories(ctrl.signal)])
-      .then(([cfg, cats]) => { setConfig(cfg); setCategories(cats.categories); })
+      .then(([cfg, cats]) => { setConfig(cfg); setCategories(Array.isArray(cats?.categories) ? cats.categories : []); })
       .catch(e => { if (!ctrl.signal.aborted) setError((e as Error).message); });
     return () => ctrl.abort();
   }, []);
@@ -131,7 +131,7 @@ export default function Mart() {
       min_price_paise: applied.minPrice ? Math.round(Number(applied.minPrice) * 100) : undefined,
       max_price_paise: applied.maxPrice ? Math.round(Number(applied.maxPrice) * 100) : undefined,
       seller_type: sellerType || undefined, page, page_size: 24 }, ctrl.signal)
-      .then(r => { setItems(cur => (page === 1 ? r.items : [...cur, ...r.items])); setTotal(r.total); setAccess(r.access); })
+      .then(r => { const got = Array.isArray(r?.items) ? r.items : []; setItems(cur => (page === 1 ? got : [...cur, ...got])); setTotal(Number(r?.total) || 0); setAccess(r?.access); })
       .catch(e => { if (!ctrl.signal.aborted) setError((e as Error).message); })
       .finally(() => { if (!ctrl.signal.aborted) setLoading(false); });
     return () => ctrl.abort();

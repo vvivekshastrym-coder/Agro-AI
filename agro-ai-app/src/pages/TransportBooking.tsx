@@ -49,7 +49,9 @@ export default function TransportBooking() {
 
   const load = useCallback(async () => {
     try {
-      setV(await lg.get<View>(`/bookings/${id}`));
+      const data = await lg.get<View>(`/bookings/${id}`);
+      if (!data || !data.pickup || !data.drop) throw new Error(t("loadFail"));
+      setV(data);
       setError("");
     } catch (e: any) {
       setError(e?.message || t("loadFail"));
