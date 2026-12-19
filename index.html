@@ -164,7 +164,8 @@
 <!-- Fonts (self-hosted locally; zero external Google Fonts requests) -->
 <link rel="preload" href="/fonts/font-3.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/font-10.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/css/fonts.css">
+<link rel="stylesheet" href="/css/fonts.css" media="print" onload="this.media='all'">
+<noscript><link rel="stylesheet" href="/css/fonts.css"></noscript>
 
 <!-- Supabase Client -->
 <script defer src="/js/vendor/supabase.js"></script>
@@ -763,10 +764,9 @@
   }
   .mart-tab-item.active{ color:#166534; border-bottom-color:#166534; font-weight:700; }
 </style>
-<script src="/js/engine/otp-widget.js"></script>
+<script defer src="/js/engine/otp-widget.js"></script>
 </head>
 <body class="authing">
-  <script src="/js/engine/privacy-consent.js"></script>
 
   <!-- ================= SPLASH SCREEN & APP LOGO FLOW ================= -->
   <!-- Official Agro AI emblem -->
@@ -783,6 +783,8 @@
       <div style="font-size:11px;opacity:0.6;margin-top:16px;" id="splashTapHint">Tap anywhere to continue</div>
     </div>
   </div>
+  <!-- Cookie/consent UI: kept synchronous but placed after the splash so the splash can paint before this script runs. -->
+  <script src="/js/engine/privacy-consent.js"></script>
   <script>
     /* Show splash only once per browser session for signed-out visitors; skip immediately for OAuth callbacks and authenticated sessions. */
     (function(){
