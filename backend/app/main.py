@@ -123,6 +123,12 @@ else:
     except Exception as _p2_err:
         logger.warning("Phase 2 PostgreSQL migration notice: %s", _p2_err)
     try:
+        if "file20_mandi_live_v1" not in _applied_migrations:
+            from .database.file20_mandi_migration import apply_file20_mandi_migration
+            apply_file20_mandi_migration(engine)
+    except Exception as _f20_err:
+        logger.warning("File 20 Mandi PostgreSQL migration notice: %s", _f20_err)
+    try:
         if "farm_boundaries_v1" not in _applied_migrations:
             from .database.farm_boundary_migration import apply_farm_boundary_migration
             apply_farm_boundary_migration(engine)
