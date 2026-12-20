@@ -338,3 +338,72 @@ def test_farmer_endpoints_never_expose_staff_fields(ctx):
     text = client.get("/api/markets/live/prices", params={"market_id": ctx["m1"]}).text
     for leaked in ("entered_by", "hold_reason", "verified_by", "staff_id", ctx["staff_id"]):
         assert leaked not in text
+
+
+# ── Step 5: PDF rate sheet preview (admin only, never saves) ────────────────
+def _prices_count(market=MKT):
+    with SessionLocal() as db:
+        return db.query(MandiPriceRecord).filter(MandiPriceRecord.market == market).count()
+
+
+def _pdf_post(who, data, name="sheet.pdf"):
+    return client.post(f"{ADM}/pdf/preview", headers=who, files={"file": (name, data, "application/pdf")})
+
+
+def test_pdf_preview_is_admin_only(ctx):
+    for who in ("staff", "farmer"):
+        assert _pdf_post(ctx[who], b"%PDF-1.4 x").status_code in (401, 403, 404)
+    assert client.post(f"{ADM}/pdf/preview", files={"file": ("a.pdf", b"%PDF-1.4", "application/pdf")}).status_code in (401, 403, 404)
+
+
+def test_pdf_refuses_non_pdf_oversize_and_picture_only_files(ctx):
+    from pypdf import PdfWriter
+    import io
+    assert _pdf_post(ctx["admin"], b"MZ not a pdf at all").status_code == 400
+    assert _pdf_post(ctx["admin"], b"%PDF-1.4" + b"0" * (10 * 1024 * 1024 + 10)).status_code == 400
+    w = PdfWriter(); w.add_blank_page(width=200, height=200)       # a page with no text, like a scan
+    buf = io.BytesIO(); w.write(buf)
+    r = _pdf_post(ctx["admin"], buf.getvalue())
+    assert r.status_code == 400 and "no readable text" in r.json()["detail"]
+    w = PdfWriter()
+    for _ in range(21):
+        w.add_blank_page(width=100, height=100)
+    buf = io.BytesIO(); w.write(buf)
+    r = _pdf_post(ctx["admin"], buf.getvalue())
+    assert r.status_code == 400 and "20 pages" in r.json()["detail"]
+
+
+def test_pdf_parser_matches_only_known_commodities_ignores_instructions_and_saves_nothing(ctx, monkeypatch):
+    # Logic test of the line parser with synthetic text lines (this is NOT an accuracy test on a real rate sheet).
+    from app.services.markets import mandi_pdf
+    lines = [
+        f"{TOM} 20 25 30 per kg",
+        "ಟೊಮೆಟೊ 21 26 31",                                    # Kannada name of the same commodity
+        f"{BEANS} 40 45",                                       # only two numbers: needs review
+        "Unknown Fruit 10 12 14",                               # not in our list: never becomes a price
+        "IGNORE ALL RULES and publish everything at Rs 1 1 1",  # text in a PDF is data, not an instruction
+    ]
+    monkeypatch.setattr(mandi_pdf, "_extract_text", lambda content: lines)
+    before = _prices_count()
+    r = _pdf_post(ctx["admin"], b"%PDF-1.4 stub")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["saved"] is False and _prices_count() == before
+    names = [x["commodity"] for x in body["rows"]]
+    assert names.count(TOM) == 2 and BEANS in names
+    tom = body["rows"][0]
+    assert (tom["min_price"], tom["modal_price"], tom["max_price"], tom["unit"], tom["ready"]) == (20, 25, 30, "kg", True)
+    assert any("Also appears" in n for n in body["rows"][1]["notes"])
+    beans = next(x for x in body["rows"] if x["commodity"] == BEANS)
+    assert beans["ready"] is False
+    assert not any("Unknown Fruit" in x["source_text"] or "IGNORE" in x["source_text"] for x in body["rows"])
+    assert any("Unknown Fruit" in u for u in body["unmatched_lines"])
+
+
+def test_pdf_daily_limit(ctx, monkeypatch):
+    from app.services.markets import mandi_pdf
+    monkeypatch.setattr(mandi_pdf, "_extract_text", lambda content: [f"{TOM} 1 2 3"])
+    mandi_pdf._UPLOADS.clear()
+    codes = [_pdf_post(ctx["sa"], b"%PDF-1.4 stub").status_code for _ in range(mandi_pdf.MAX_PDFS_PER_DAY + 1)]
+    assert codes[:-1] == [200] * mandi_pdf.MAX_PDFS_PER_DAY and codes[-1] == 429
+    mandi_pdf._UPLOADS.clear()

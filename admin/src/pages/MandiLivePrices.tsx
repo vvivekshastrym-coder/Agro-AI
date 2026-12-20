@@ -472,13 +472,105 @@ function CommodityRow({ c, onSaved, onError }: { c: any; onSaved: () => void; on
   );
 }
 
+// ───────────────────────────── PDF rate sheet (admin only, preview first) ─────────────────────────────
+type PdfRow = { line: number; source_text: string; commodity_id: string; commodity: string; name_kn: string | null; unit: string; min_price: number | null; modal_price: number | null; max_price: number | null; ready: boolean; notes: string[]; use: boolean; confirm: boolean; result?: RowResult };
+
+function PdfImport({ date, setDate }: { date: string; setDate: (d: string) => void }) {
+  const [markets, setMarkets] = useState<BoardMarket[]>([]);
+  const [marketId, setMarketId] = useState('');
+  const [rows, setRows] = useState<PdfRow[]>([]);
+  const [unmatched, setUnmatched] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => { api(`/status-board?price_date=${date}`).then((d) => setMarkets(d.markets.filter((m: BoardMarket) => m.can_edit))).catch(() => undefined); }, [date]);
+
+  async function upload(file: File | undefined) {
+    if (!file) return;
+    setBusy(true); setMsg(null); setRows([]); setUnmatched([]);
+    try {
+      const fd = new FormData(); fd.append('file', file);
+      const d = await api('/pdf/preview', { method: 'POST', body: fd });
+      setRows(d.rows.map((r: any) => ({ ...r, use: r.ready, confirm: false })));
+      setUnmatched(d.unmatched_lines || []);
+      setMsg({ ok: true, text: `${d.rows.length} crops matched (${d.ready} look complete, ${d.needs_review} need a look). Nothing is saved yet. ಇನ್ನೂ ಏನೂ ಉಳಿಸಿಲ್ಲ.` });
+    } catch (e: any) { setMsg({ ok: false, text: e.message }); } finally { setBusy(false); }
+  }
+  const edit = (i: number, k: 'min_price' | 'modal_price' | 'max_price', v: string) => setRows((rs) => rs.map((r, j) => j === i ? { ...r, [k]: v === '' ? null : Number(v), use: true } : r));
+
+  async function publish() {
+    const chosen = rows.filter((r) => r.use);
+    if (!marketId) { setMsg({ ok: false, text: 'Choose the market first. ಮೊದಲು ಮಾರುಕಟ್ಟೆ ಆಯ್ಕೆಮಾಡಿ.' }); return; }
+    if (!chosen.length) { setMsg({ ok: false, text: 'Tick at least one row. ಕನಿಷ್ಠ ಒಂದು ಸಾಲನ್ನು ಟಿಕ್ ಮಾಡಿ.' }); return; }
+    setBusy(true); setMsg(null);
+    try {
+      const body = { market_id: marketId, price_date: date, source_name: 'PDF rate sheet', source_screen: 'pdf',
+        rows: chosen.map((r) => ({ commodity_id: r.commodity_id, unit: r.unit, min_price: r.min_price, modal_price: r.modal_price, max_price: r.max_price, confirm: r.confirm })) };
+      const r = await post('/prices/publish', body);
+      const byId = new Map<string, RowResult>(r.results.map((x: RowResult) => [x.commodity_id, x]));
+      setRows((rs) => rs.map((x) => (byId.has(x.commodity_id) && x.use ? { ...x, result: byId.get(x.commodity_id) } : x)));
+      const waiting = r.results.filter((x: RowResult) => x.status === 'needs_confirmation').length;
+      setMsg({ ok: r.errors === 0 && waiting === 0, text: `${r.saved} saved and live · ${waiting} need your confirmation (tick Confirm, then publish again) · ${r.errors} with errors (not saved)` });
+    } catch (e: any) { setMsg({ ok: false, text: e.message }); } finally { setBusy(false); }
+  }
+
+  return (
+    <div className={box}>
+      <h3 className="font-bold text-[#1B4332]">PDF rate sheet · PDF ದರ ಪಟ್ಟಿ</h3>
+      <p className="text-xs text-gray-600">Admin only. The PDF is read into a preview and is not stored. Only crops already in your list are matched; nothing is published until you check the rows and press Publish. Picture-only (scanned) PDFs cannot be read. ನೀವು ಪರಿಶೀಲಿಸಿ ಪ್ರಕಟಿಸುವವರೆಗೆ ಏನೂ ಪ್ರಕಟವಾಗುವುದಿಲ್ಲ.</p>
+      <div className="grid sm:grid-cols-3 gap-2">
+        <select className={input} value={marketId} onChange={(e) => setMarketId(e.target.value)} aria-label="Market">
+          <option value="">Choose market · ಮಾರುಕಟ್ಟೆ</option>
+          {markets.map((m) => <option key={m.market_id} value={m.market_id}>{m.market} ({m.district})</option>)}
+        </select>
+        <input type="date" className={input} value={date} max={today()} onChange={(e) => setDate(e.target.value)} aria-label="Price date" />
+        <input type="file" accept="application/pdf,.pdf" className={input} disabled={busy} onChange={(e) => upload(e.target.files?.[0])} aria-label="PDF file" />
+      </div>
+      <Msg m={msg} />
+      {rows.length > 0 && (
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs">
+            <thead><tr className="text-left text-gray-500"><th className="p-1">Use</th><th className="p-1">Crop</th><th className="p-1">Min</th><th className="p-1">Modal</th><th className="p-1">Max</th><th className="p-1">Unit</th><th className="p-1">Check</th></tr></thead>
+            <tbody>
+              {rows.map((r, i) => (
+                <tr key={`${r.commodity_id}-${r.line}`} className="border-t align-top">
+                  <td className="p-1"><input type="checkbox" checked={r.use} onChange={(e) => setRows((rs) => rs.map((x, j) => j === i ? { ...x, use: e.target.checked } : x))} aria-label={`Use ${r.commodity}`} /></td>
+                  <td className="p-1 min-w-[120px]"><div className="font-semibold">{r.commodity}</div><div className="text-gray-500">{r.name_kn}</div><div className="text-[10px] text-gray-400 truncate max-w-[220px]" title={r.source_text}>line {r.line}: {r.source_text}</div></td>
+                  {(['min_price', 'modal_price', 'max_price'] as const).map((k) => (
+                    <td key={k} className="p-1"><input inputMode="decimal" className={`${input} w-20`} value={r[k] ?? ''} onChange={(e) => edit(i, k, e.target.value)} aria-label={`${r.commodity} ${k}`} /></td>
+                  ))}
+                  <td className="p-1">{r.unit}</td>
+                  <td className="p-1 min-w-[160px] space-y-1">
+                    {r.notes.map((n) => <div key={n} className="text-amber-700">{n}</div>)}
+                    {r.result?.status === 'saved' && <div className="text-emerald-700 font-semibold">Saved and live</div>}
+                    {r.result?.errors.map((e) => <div key={e} className="text-red-700">{e}</div>)}
+                    {r.result?.status === 'needs_confirmation' && (
+                      <label className="block text-amber-800">{r.result.warnings.map((w) => <div key={w.code}>{w.message}<br />{w.message_kn}</div>)}
+                        <input type="checkbox" checked={r.confirm} onChange={(e) => setRows((rs) => rs.map((x, j) => j === i ? { ...x, confirm: e.target.checked } : x))} /> I checked this price · ನಾನು ಪರಿಶೀಲಿಸಿದ್ದೇನೆ</label>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <button disabled={busy} onClick={publish} className={`${btnPrimary} mt-3`}>Publish ticked rows · ಟಿಕ್ ಮಾಡಿದ ಸಾಲುಗಳನ್ನು ಪ್ರಕಟಿಸಿ</button>
+        </div>
+      )}
+      {unmatched.length > 0 && (
+        <details className="text-xs text-gray-600"><summary>{unmatched.length} lines with numbers did not match any crop in your list (ignored)</summary>
+          <ul className="list-disc ml-5">{unmatched.map((u, i) => <li key={i}>{u}</li>)}</ul>
+          <p>If a crop is missing, ask the Super Admin to add it, then upload again.</p></details>
+      )}
+    </div>
+  );
+}
+
 // ───────────────────────────── page ─────────────────────────────
 
 export const MandiLivePrices: React.FC<{ role: string }> = ({ role }) => {
-  const [view, setView] = useState<'board' | 'entry' | 'requests' | 'structure'>('board');
+  const [view, setView] = useState<'board' | 'entry' | 'pdf' | 'requests' | 'structure'>('board');
   const [date, setDate] = useState(today());
   const [marketId, setMarketId] = useState('');
-  const tabs: [typeof view, string][] = [['board', 'Status board · ಸ್ಥಿತಿ'], ['entry', 'Quick entry · ತ್ವರಿತ ಪ್ರವೇಶ'], ['requests', 'New crop requests'], ...(role === 'super_admin' ? [['structure', 'Structure & staff limits'] as [typeof view, string]] : [])];
+  const tabs: [typeof view, string][] = [['board', 'Status board · ಸ್ಥಿತಿ'], ['entry', 'Quick entry · ತ್ವರಿತ ಪ್ರವೇಶ'], ['requests', 'New crop requests'], ...(role === 'super_admin' || role === 'admin' ? [['pdf', 'PDF upload · PDF'] as [typeof view, string]] : []), ...(role === 'super_admin' ? [['structure', 'Structure & staff limits'] as [typeof view, string]] : [])];
   return (
     <div className="space-y-4">
       <div>
@@ -492,6 +584,7 @@ export const MandiLivePrices: React.FC<{ role: string }> = ({ role }) => {
       </div>
       {view === 'board' && <StatusBoard date={date} setDate={setDate} onEnter={(m) => { setMarketId(m.market_id); setView('entry'); }} />}
       {view === 'entry' && <QuickEntry role={role} date={date} setDate={setDate} marketId={marketId} setMarketId={setMarketId} />}
+      {view === 'pdf' && (role === 'super_admin' || role === 'admin') && <PdfImport date={date} setDate={setDate} />}
       {view === 'requests' && <Requests role={role} />}
       {view === 'structure' && role === 'super_admin' && <Structure />}
     </div>

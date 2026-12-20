@@ -777,6 +777,26 @@ async def bulk_upload_commit(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 
 
+@router.post("/pdf/preview")
+async def pdf_rate_sheet_preview(
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    admin_ctx=Depends(require_admin(AdminUserRole.super_admin, AdminUserRole.admin)),
+):
+    """File 20: reads a rate-sheet PDF into a preview. Admin and Super Admin only. Saves and publishes nothing; the
+    PDF is not stored. Rows are matched only to the existing commodity list."""
+    from ..services.markets.mandi_pdf import MAX_BYTES, parse_pdf_preview
+
+    actor_id, _ = _actor_info(admin_ctx)
+    content = await file.read(MAX_BYTES + 1)
+    try:
+        return parse_pdf_preview(db, content, actor_id=actor_id)
+    except PermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+
 @router.get("/publish-settings")
 async def get_mandi_publish_settings(
     db: Session = Depends(get_db),
@@ -824,6 +844,7 @@ class PublishBody(BaseModel):
     price_date: str = Field(..., min_length=10, max_length=10)
     rows: List[GridRow] = Field(..., min_length=1, max_length=400)
     source_name: str = Field("Staff visit", min_length=1, max_length=100)
+    source_screen: str = Field("grid", pattern="^(grid|pdf)$")
     dry_run: bool = False
 
 
@@ -890,7 +911,7 @@ async def publish_prices(body: PublishBody, db: Session = Depends(get_db), admin
     unconfirmed warnings are not saved and come back with the reason."""
     actor_id, actor_role = _actor_info(admin_ctx)
     return _live_call(live.publish_rows, db=db, market_id=body.market_id, price_date=body.price_date, rows=[r.model_dump() for r in body.rows],
-                      actor_id=actor_id, actor_role=actor_role, source_name=body.source_name, source_screen="grid", dry_run=body.dry_run)
+                      actor_id=actor_id, actor_role=actor_role, source_name=body.source_name, source_screen=("pdf" if body.source_screen == "pdf" and actor_role in ("super_admin", "admin") else "grid"), dry_run=body.dry_run)
 
 
 @router.get("/grid")
