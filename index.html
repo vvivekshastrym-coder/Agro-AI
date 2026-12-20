@@ -7988,7 +7988,7 @@ function selectMandiMarket(marketName) {
   fetchMandiPrice(marketName, mandiCurrentCommodity);
 }
 
-async function fetchMandiPrice(marketName, commodity) {
+async function fetchMandiPriceLegacy(marketName, commodity) {
   const area = document.getElementById('marketResultArea');
   if (!area) return;
   const dict = I18N[currentLang] || I18N.en;
@@ -8134,6 +8134,176 @@ async function fetchMandiPrice(marketName, commodity) {
         </div>
       </div>`;
   }
+}
+
+/* File 20: live prices for one market, the same data the app shows (/api/markets/live/*).
+   Every crop of the market is listed; a crop with no price says "Not updated yet" (never a guess).
+   Trend and chart appear only when at least two real days are saved. The list reloads by itself when a
+   price changes (a tiny change-token is checked every 30 s) and the last loaded prices stay for offline use. */
+const MANDI_LIVE_CAT_KN = { vegetable: 'ತರಕಾರಿ', fruit: 'ಹಣ್ಣು', cereal: 'ಧಾನ್ಯ', pulse: 'ಬೇಳೆ', oilseed: 'ಎಣ್ಣೆಬೀಜ', flower: 'ಹೂವು', other: 'ಇತರೆ' };
+const MANDI_LIVE_T = {
+  en: { search: 'Search crop in Kannada or English', all: 'All', notUpdated: 'Not updated yet', old: 'Old price', offline: 'Offline', min: 'Min', max: 'Max', modal: 'Most common',
+        updated: 'Updated', ago: 'ago', justNow: 'just now', empty: 'No crops to show.', live: 'Updates by itself', loadFail: 'Could not load prices.', lastLoaded: 'Last loaded',
+        priceDate: 'Price date', up: 'Rising', down: 'Falling', flat: 'Steady', wrong: 'Price looks wrong?', monthly: 'Monthly summary', min_: 'min', h: 'h', d: 'd',
+        note: 'Prices are collected by Agro AI staff and may differ from the actual market. Confirm before you sell.' },
+  kn: { search: 'ಬೆಳೆ ಹುಡುಕಿ (ಕನ್ನಡ ಅಥವಾ English)', all: 'ಎಲ್ಲಾ', notUpdated: 'ಇನ್ನೂ ನವೀಕರಿಸಿಲ್ಲ', old: 'ಹಳೆಯ ಬೆಲೆ', offline: 'ಆಫ್‌ಲೈನ್', min: 'ಕನಿಷ್ಠ', max: 'ಗರಿಷ್ಠ', modal: 'ಸಾಮಾನ್ಯ',
+        updated: 'ನವೀಕರಿಸಲಾಗಿದೆ', ago: 'ಹಿಂದೆ', justNow: 'ಈಗಷ್ಟೇ', empty: 'ತೋರಿಸಲು ಬೆಳೆಗಳಿಲ್ಲ.', live: 'ತಾನಾಗಿ ನವೀಕರಿಸುತ್ತದೆ', loadFail: 'ಬೆಲೆಗಳನ್ನು ಲೋಡ್ ಮಾಡಲಾಗಲಿಲ್ಲ.', lastLoaded: 'ಕೊನೆಯ ಬಾರಿ ಲೋಡ್',
+        priceDate: 'ಬೆಲೆಯ ದಿನಾಂಕ', up: 'ಏರಿಕೆ', down: 'ಇಳಿಕೆ', flat: 'ಸ್ಥಿರ', wrong: 'ಈ ಬೆಲೆ ತಪ್ಪಾಗಿದೆಯೇ?', monthly: 'ತಿಂಗಳ ಸಾರಾಂಶ', min_: 'ನಿಮಿಷ', h: 'ಗಂಟೆ', d: 'ದಿನ',
+        note: 'ಬೆಲೆಗಳನ್ನು ಆಗ್ರೋ AI ಸಿಬ್ಬಂದಿ ಸಂಗ್ರಹಿಸುತ್ತಾರೆ; ನಿಜವಾದ ಮಾರುಕಟ್ಟೆ ಬೆಲೆಗಿಂತ ಭಿನ್ನವಾಗಿರಬಹುದು. ಮಾರುವ ಮೊದಲು ಖಚಿತಪಡಿಸಿಕೊಳ್ಳಿ.' },
+};
+const mandiLive = { marketId: '', commodity: '', data: null, version: '', q: '', cat: '', offline: false, timer: null };
+const mandiLT = () => (currentLang === 'kn' ? MANDI_LIVE_T.kn : MANDI_LIVE_T.en);
+
+function mandiLiveAgo(iso) {
+  const t = mandiLT();
+  if (!iso) return '';
+  const mins = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  if (mins < 1) return t.justNow;
+  const span = mins < 60 ? `${mins} ${t.min_}` : (mins < 1440 ? `${Math.round(mins / 60)} ${t.h}` : `${Math.round(mins / 1440)} ${t.d}`);
+  return `${span} ${t.ago}`;
+}
+
+function mandiLiveSpark(series, trend) {
+  const vals = series.map(s => s.modal);
+  const lo = Math.min(...vals), hi = Math.max(...vals), span = (hi - lo) || 1;
+  const pts = vals.map((v, i) => `${(i / (vals.length - 1)) * 60},${18 - ((v - lo) / span) * 16}`).join(' ');
+  const color = trend === 'up' ? '#1F4D2B' : (trend === 'down' ? '#B3261E' : '#6b7280');
+  return `<svg width="64" height="20" viewBox="0 0 60 20" role="img" aria-label="Price history chart"><polyline fill="none" stroke="${color}" stroke-width="2" points="${pts}"/></svg>`;
+}
+
+async function mandiLiveLoad() {
+  const area = document.getElementById('marketResultArea');
+  if (!area || !mandiLive.marketId) return;
+  const t = mandiLT();
+  const key = 'agro_mandi_prices_v1:' + mandiLive.marketId;
+  try {
+    const res = await fetch(`/api/markets/live/prices?market_id=${encodeURIComponent(mandiLive.marketId)}`, { cache: 'no-store' });
+    if (res.status === 429) throw new Error('rate');
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    mandiLive.data = await res.json();
+    mandiLive.version = mandiLive.data.version;
+    mandiLive.offline = false;
+    try { localStorage.setItem(key, JSON.stringify(mandiLive.data)); } catch (e) { /* storage full: live data still shows */ }
+  } catch (e) {
+    let cached = null;
+    try { cached = JSON.parse(localStorage.getItem(key) || 'null'); } catch (e2) { cached = null; }
+    mandiLive.offline = true;
+    if (cached) mandiLive.data = cached;
+    else { area.innerHTML = `<div class="card" style="margin-top:14px;border-color:var(--danger);"><div style="font-weight:700;color:var(--danger);">${t.loadFail}</div></div>`; return; }
+  }
+  mandiLiveRenderShell();
+}
+
+function mandiLiveRenderShell() {
+  const area = document.getElementById('marketResultArea');
+  const d = mandiLive.data;
+  if (!area || !d) return;
+  const t = mandiLT();
+  const kn = currentLang === 'kn';
+  const cats = Array.from(new Set(d.items.map(i => i.category).filter(Boolean)));
+  const mName = kn && d.market.name_kn ? d.market.name_kn : d.market.name;
+  const status = mandiLive.offline
+    ? `<span class="pill" style="font-size:11px;font-weight:700;background:#FDF0DC;">${t.offline} · ${t.lastLoaded} ${escHtml(new Date(d.generated_at).toLocaleString())}</span>`
+    : `<span class="pill" style="font-size:11px;font-weight:600;background:#E8F5E9;color:var(--forest);">● ${t.live}</span>`;
+  area.innerHTML = `
+    <div class="card" style="margin-top:14px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+        <div style="font-weight:700;font-size:17px;color:var(--forest);">${escHtml(mName)}</div>
+        <div>${status}</div>
+      </div>
+      <input type="search" id="mandiLiveSearch" value="${escHtml(mandiLive.q)}" placeholder="${escHtml(t.search)}" aria-label="${escHtml(t.search)}"
+             oninput="mandiLive.q=this.value;mandiLiveRenderList()" style="width:100%;padding:10px 12px;border:1.5px solid var(--line);border-radius:10px;font-size:13px;outline:none;margin-bottom:8px;">
+      ${cats.length > 1 ? `<div style="display:flex;gap:6px;overflow-x:auto;padding-bottom:6px;" role="group" aria-label="Category">
+        ${['', ...cats].map(c => `<button type="button" class="btn btn-outline" aria-pressed="${mandiLive.cat === c}" onclick="mandiLive.cat='${escHtml(c)}';mandiLiveRenderShell()"
+            style="padding:6px 12px;font-size:12px;white-space:nowrap;${mandiLive.cat === c ? 'border-color:var(--forest);background:#E8F5E9;color:var(--forest);' : ''}">${escHtml(c ? (kn ? (MANDI_LIVE_CAT_KN[c] || c) : c) : t.all)}</button>`).join('')}
+      </div>` : ''}
+      <div id="mandiLiveList" style="display:flex;flex-direction:column;gap:8px;margin-top:6px;"></div>
+      <div id="mandiMonthlyArea" style="margin-top:8px;"></div>
+      <div class="muted" style="font-size:11.5px;margin-top:10px;padding:8px 10px;background:#F4F1EA;border-radius:8px;">${escHtml(t.note)}</div>
+    </div>`;
+  mandiLiveRenderList();
+}
+
+function mandiLiveRenderList() {
+  const box = document.getElementById('mandiLiveList');
+  const d = mandiLive.data;
+  if (!box || !d) return;
+  const t = mandiLT();
+  const kn = currentLang === 'kn';
+  const needle = (mandiLive.q || '').trim().toLowerCase();
+  const items = d.items.filter(i =>
+    (!mandiLive.cat || i.category === mandiLive.cat) &&
+    (!mandiLive.commodity || i.name === mandiLive.commodity) &&
+    (!needle || i.name.toLowerCase().includes(needle) || (i.name_kn || '').toLowerCase().includes(needle)));
+  if (!items.length) { box.innerHTML = `<div class="muted" style="font-size:13px;">${t.empty}</div>`; return; }
+  box.innerHTML = items.map(i => {
+    const p = i.price;
+    const title = kn && i.name_kn ? i.name_kn : i.name;
+    const sub = kn && i.name_kn ? `<div class="muted" style="font-size:12px;">${escHtml(i.name)}</div>` : '';
+    if (!p) {
+      return `<div style="border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:#fff;">
+        <div style="font-weight:700;color:var(--forest);">${escHtml(title)}</div>${sub}
+        <div class="muted" style="font-size:13px;font-weight:600;margin-top:4px;">${t.notUpdated}</div></div>`;
+    }
+    const trend = (i.series.length >= 2 && i.trend)
+      ? `<div style="text-align:right;font-size:11px;font-weight:600;">${mandiLiveSpark(i.series, i.trend)}
+           <div style="color:${i.trend === 'up' ? 'var(--forest)' : (i.trend === 'down' ? '#B3261E' : 'var(--ink-soft)')};">${i.trend === 'up' ? '▲' : (i.trend === 'down' ? '▼' : '▬')} ${t[i.trend]}${i.trend !== 'flat' && i.trend_pct != null ? ' ' + Math.abs(i.trend_pct) + '%' : ''}</div></div>` : '';
+    return `<div style="border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:#fff;${i.old ? 'opacity:.85;' : ''}">
+      <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;">
+        <div><div style="font-weight:700;color:var(--forest);">${escHtml(title)}</div>${sub}</div>
+        ${i.old ? `<span class="pill" style="font-size:11px;font-weight:700;background:#FDF0DC;">${t.old}</span>` : ''}
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:8px;margin-top:6px;">
+        <div><div class="muted" style="font-size:11.5px;">${t.modal}</div>
+          <div class="price-big" style="font-size:24px;font-weight:800;color:var(--saffron);">₹${Number(p.modal).toLocaleString('en-IN')} <span style="font-size:13px;color:var(--ink-soft);font-weight:600;">/ ${escHtml(p.unit)}</span></div></div>
+        ${trend}
+      </div>
+      <div class="muted" style="font-size:12px;margin-top:4px;">${t.min} ₹${Number(p.min).toLocaleString('en-IN')} · ${t.max} ₹${Number(p.max).toLocaleString('en-IN')}</div>
+      <div class="muted" style="font-size:11.5px;">${t.priceDate}: ${escHtml(p.date)} · ${t.updated} ${escHtml(mandiLiveAgo(p.updated_at))}</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
+        <button type="button" class="btn btn-outline" style="font-size:11.5px;padding:5px 10px;" onclick="mandiShowMonthly(${escHtml(JSON.stringify(d.market.name))}, ${escHtml(JSON.stringify(i.name))})">${t.monthly}</button>
+        <button type="button" class="btn btn-outline" style="font-size:11.5px;padding:5px 10px;" onclick="mandiReportWrong(${escHtml(JSON.stringify(p.id))}, this)">${t.wrong}</button>
+      </div></div>`;
+  }).join('');
+}
+
+function mandiLiveStartPolling() {
+  if (mandiLive.timer) clearInterval(mandiLive.timer);
+  mandiLive.timer = setInterval(async () => {
+    const area = document.getElementById('marketResultArea');
+    // Stop when the Mandi screen is gone or hidden, or the tab is in the background.
+    if (!area || area.offsetParent === null || document.visibilityState !== 'visible' || !mandiLive.marketId) return;
+    try {
+      const res = await fetch(`/api/markets/live/version?market_id=${encodeURIComponent(mandiLive.marketId)}`, { cache: 'no-store' });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const v = (await res.json()).version;
+      const wasOffline = mandiLive.offline;
+      mandiLive.offline = false;
+      if (wasOffline || (mandiLive.version && v !== mandiLive.version)) await mandiLiveLoad();
+      else {
+        if (!mandiLive.version) mandiLive.version = v;
+        mandiLiveRenderList();   // keeps "Updated 5 min ago" fresh
+      }
+    } catch (e) {
+      if (!mandiLive.offline) { mandiLive.offline = true; mandiLiveRenderShell(); }
+    }
+  }, 30000);
+}
+window.addEventListener('online', () => { if (mandiLive.marketId && document.getElementById('marketResultArea')) mandiLiveLoad(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && mandiLive.marketId && document.getElementById('marketResultArea')?.offsetParent) mandiLiveLoad(); });
+
+async function fetchMandiPrice(marketName, commodity) {
+  // A chosen past date still uses the dated lookup; "today" (no date) shows the live list for the market.
+  const m = (mandiLoadedMarkets || []).find(x => x.market_name === marketName);
+  if (mandiCurrentDate || !m || !m.id) return fetchMandiPriceLegacy(marketName, commodity);
+  const area = document.getElementById('marketResultArea');
+  if (area && mandiLive.marketId !== m.id) {
+    area.innerHTML = '<div class="card" style="margin-top:14px;"><div class="skeleton" style="width:40%;height:24px;margin-bottom:8px;"></div><div class="skeleton" style="width:100%;height:36px;"></div></div>';
+  }
+  mandiLive.marketId = m.id;
+  mandiLive.commodity = commodity || '';
+  await mandiLiveLoad();
+  mandiLiveStartPolling();
 }
 
 /* Phase 2: monthly summary and "price looks wrong" report (same backend as the app). */
