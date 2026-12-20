@@ -18,9 +18,13 @@
   const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
   const announce = (msg) => { live.textContent = ''; setTimeout(() => { live.textContent = msg; }, 30); };
   // Same session as the main site (agroToken is set by agroai.live sign-in, Google or phone OTP).
-  const token = () => { try { return localStorage.getItem('agro_access_token') || localStorage.getItem('agroToken') || localStorage.getItem('sb-access-token') || ''; } catch (_) { return ''; } };
+  // A farmer signed in on the main site keeps the token in the saved session (agroAiSession); read it too so the form opens
+  // directly instead of detouring through /login. Ignored once the server has rejected the token on this page.
+  let rejected = false;
+  const mainSiteToken = () => { try { if (rejected) return ''; const s = JSON.parse(localStorage.getItem('agroAiSession') || 'null'); return (s && s.signedIn && !s.isGuest && s.token) ? s.token : ''; } catch (_) { return ''; } };
+  const token = () => { try { return localStorage.getItem('agro_access_token') || localStorage.getItem('agroToken') || localStorage.getItem('sb-access-token') || mainSiteToken(); } catch (_) { return ''; } };
   const setToken = (v) => { try { localStorage.setItem('agro_access_token', v); } catch (_) {} };
-  const clearToken = () => { try { ['agro_access_token', 'sb-access-token', 'agroToken'].forEach((k) => localStorage.removeItem(k)); } catch (_) {} };
+  const clearToken = () => { rejected = true; try { ['agro_access_token', 'sb-access-token', 'agroToken'].forEach((k) => localStorage.removeItem(k)); } catch (_) {} };
   try { const lang = localStorage.getItem('agroAiLang'); if (lang) window.AgroDriverI18n.use(lang); } catch (_) {}
   // Served at /logistics/register/driver too: open the wizard there.
   if (!location.hash && /^\/logistics\/register\/driver\/?$/.test(location.pathname)) history.replaceState(null, '', location.pathname + '#/apply');
@@ -76,7 +80,7 @@
     const nav = document.getElementById('topNav');
     if (!token()) { nav.innerHTML = '<a href="#/signin">' + esc(t('nav.signin')) + '</a>'; return; }
     nav.innerHTML = '<a href="#/status">' + esc(t('nav.status')) + '</a> <button type="button" id="signOut">' + esc(t('nav.signout')) + '</button>';
-    $('#signOut').addEventListener('click', () => { clearToken(); S.data = null; go('#/'); });
+    $('#signOut').addEventListener('click', () => { clearToken(); try { localStorage.removeItem('agroAiSession'); } catch (_) {} S.data = null; go('#/'); });
   }
 
   async function ensureConfig() { if (!S.config) S.config = await api('/drivers/config'); return S.config; }
