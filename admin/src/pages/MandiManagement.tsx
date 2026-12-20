@@ -15,6 +15,7 @@ async function apiJson<T = any>(url: string, init?: RequestInit): Promise<T> {
 }
 import { useAdminAuth } from '../context/AdminAuthContext';
 import { MandiPublishPanel } from './MandiPublishPanel';
+import { MandiLivePrices } from './MandiLivePrices';
 import {
   TrendingUp,
   PlusCircle,
@@ -30,6 +31,7 @@ import {
 } from 'lucide-react';
 
 type SubTab =
+  | 'live'
   | 'overview'
   | 'manual_entry'
   | 'issues_queue'
@@ -61,7 +63,7 @@ export const MandiManagement: React.FC = () => {
   const isSuperAdmin = role === 'super_admin';
   const canVerify = role === 'super_admin' || role === 'admin' || role === 'supervisor';
 
-  const [subTab, setSubTab] = useState<SubTab>('overview');
+  const [subTab, setSubTab] = useState<SubTab>('live');
   const [statusMsg, setStatusMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   // Overview
@@ -318,6 +320,7 @@ export const MandiManagement: React.FC = () => {
   };
 
   const TABS: { id: SubTab; label: string; icon: React.ReactNode }[] = [
+    { id: 'live', label: 'Live Prices · ಲೈವ್ ಬೆಲೆ', icon: <TrendingUp size={15} /> },
     { id: 'overview', label: 'A. Overview', icon: <TrendingUp size={15} /> },
     { id: 'manual_entry', label: 'B. Manual Price Update', icon: <PlusCircle size={15} /> },
     { id: 'issues_queue', label: 'C. Missing / Stale Queue', icon: <AlertTriangle size={15} /> },
@@ -367,6 +370,8 @@ export const MandiManagement: React.FC = () => {
           {statusMsg.text}
         </div>
       )}
+
+      {subTab === 'live' && <MandiLivePrices role={role} />}
 
       {/* A. OVERVIEW */}
       {subTab === 'overview' && (

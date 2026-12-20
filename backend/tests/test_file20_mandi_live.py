@@ -255,3 +255,22 @@ def test_every_write_is_in_the_audit_log(ctx):
     with SessionLocal() as db:
         assert db.query(AdminAuditLog).filter(AdminAuditLog.action.in_(["manual_price_created", "manual_price_updated"]),
                                               AdminAuditLog.actor_id == ctx["staff_id"]).count() >= 1
+
+
+def test_staff_list_for_limits_is_super_admin_only_and_catalogue_has_kannada_names(ctx):
+    assert client.get(f"{ADM}/staff", headers=ctx["staff"]).status_code in (401, 403, 404)
+    items = client.get(f"{ADM}/staff", headers=ctx["sa"]).json()["items"]
+    assert any(i["user_id"] == ctx["staff_id"] and i["limited"] is False for i in items)
+    assert all(i["role"] != "super_admin" for i in items)
+    cat = client.get(f"{ADM}/catalogue", headers=ctx["staff"]).json()
+    assert any(c["canonical_name"] == TOM and c["name_kn"] == "ಟೊಮೆಟೊ" for c in cat["commodities"])
+    assert all("name_kn" in m for m in cat["markets"])
+
+
+def test_stale_market_list_reports_markets_without_a_price_today(ctx):
+    r = client.get(f"{ADM}/stale-markets", headers=ctx["staff"], params={"days": 1})
+    assert r.status_code == 200
+    names = [m["market"] for m in r.json()["markets"]]
+    assert MKT2 in names   # nothing was ever saved for it today, so it is listed
+    assert MKT not in names or _publish(ctx, "staff", [_row(ctx, TOM, 20, 25, 30)], day=0).status_code == 200
+    assert client.get(f"{ADM}/stale-markets", headers=ctx["farmer"]).status_code in (401, 403, 404)

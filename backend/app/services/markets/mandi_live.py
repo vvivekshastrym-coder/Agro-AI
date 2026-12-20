@@ -300,6 +300,24 @@ def list_scopes(db: Session) -> List[Dict[str, Any]]:
     return out
 
 
+def list_staff(db: Session) -> List[Dict[str, Any]]:
+    """Active admin and staff accounts the Super Admin can limit, with their current limit."""
+    from ...database.models import User
+
+    out = []
+    for a in db.query(AdminUser).filter(AdminUser.is_active == True).all():  # noqa: E712
+        role = a.role.value if hasattr(a.role, "value") else str(a.role)
+        if role == "super_admin":
+            continue
+        u = db.query(User).filter(User.id == a.user_id).first()
+        sc = _scope_row(db, a.user_id)
+        out.append({"user_id": a.user_id, "role": role, "name": (u.full_name if u else None) or (u.email if u else None) or a.user_id,
+                    "email": u.email if u else None, "limited": _is_limited(sc),
+                    "states": (sc.assigned_states if sc else None) or [], "districts": (getattr(sc, "assigned_districts", None) if sc else None) or [],
+                    "market_ids": (sc.assigned_market_ids if sc else None) or []})
+    return sorted(out, key=lambda x: (x["role"], x["name"] or ""))
+
+
 def set_scope(db: Session, *, user_id: str, states: List[str], districts: List[str], market_ids: List[str], actor_id: str, actor_role: str) -> Dict[str, Any]:
     _require_super(actor_role, "limit staff to certain markets")
     if not db.query(AdminUser).filter(AdminUser.user_id == user_id).first():

@@ -176,11 +176,11 @@ async def get_mandi_catalogue(
     if district:
         mkt_q = mkt_q.filter(MandiMarket.district == district)
     markets = [
-        {"id": m.id, "market_name": m.market_name, "district": m.district, "state": m.state, "taluk": m.taluk}
+        {"id": m.id, "market_name": m.market_name, "name_kn": m.name_kn, "district": m.district, "state": m.state, "taluk": m.taluk}
         for m in mkt_q.order_by(MandiMarket.market_name.asc()).all()
     ]
     commodities = [
-        {"id": c.id, "canonical_name": c.canonical_name, "category": c.category, "default_unit": c.default_unit}
+        {"id": c.id, "canonical_name": c.canonical_name, "name_kn": c.name_kn, "category": c.category, "default_unit": c.default_unit}
         for c in db.query(MandiCommodity).filter(MandiCommodity.is_active == True).order_by(MandiCommodity.canonical_name.asc()).all()
     ]
     return {"states": states, "districts": districts, "markets": markets, "commodities": commodities}
@@ -981,6 +981,11 @@ async def change_market(market_id: str, body: MarketBody, db: Session = Depends(
 @router.get("/scopes")
 async def staff_scope_list(db: Session = Depends(get_db), admin_ctx=Depends(require_admin(*_SA))):
     return {"items": live.list_scopes(db)}
+
+
+@router.get("/staff")
+async def staff_for_scope(db: Session = Depends(get_db), admin_ctx=Depends(require_admin(*_SA))):
+    return {"items": live.list_staff(db)}
 
 
 @router.put("/scopes/{user_id}")

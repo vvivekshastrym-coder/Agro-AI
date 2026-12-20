@@ -254,6 +254,7 @@ export const DashboardOverview: React.FC = () => {
               </span>
             </div>
           </div>
+          <StaleMandiAlert />
 
           {metrics?.recent_audit_activity && metrics.recent_audit_activity.length > 0 && (
             <div className="mt-5 pt-4 border-t border-[#E5DFD3]">
@@ -305,3 +306,22 @@ export const DashboardOverview: React.FC = () => {
     </div>
   );
 };
+
+
+/** File 20: markets with no price today or for two days, so staff know where to enter prices. */
+function StaleMandiAlert() {
+  const [today, setToday] = useState<any[] | null>(null);
+  const [two, setTwo] = useState<any[]>([]);
+  useEffect(() => {
+    adminFetch('/api/admin/mandi/stale-markets?days=1').then((r) => (r.ok ? r.json() : null)).then((d) => d && setToday(d.markets)).catch(() => undefined);
+    adminFetch('/api/admin/mandi/stale-markets?days=2').then((r) => (r.ok ? r.json() : null)).then((d) => d && setTwo(d.markets)).catch(() => undefined);
+  }, []);
+  if (today === null) return null;
+  return (
+    <div className="mt-4 p-3 rounded-xl border border-amber-200 bg-amber-50 text-xs">
+      <span className="font-semibold text-amber-900 block">Mandi prices not updated · ಬೆಲೆ ನವೀಕರಿಸಿಲ್ಲ</span>
+      <span className="text-amber-900">{today.length} markets have no price today; {two.length} have none for two days or more.</span>
+      {two.length > 0 && <ul className="mt-1 list-disc pl-5 text-amber-900">{two.slice(0, 8).map((m) => <li key={m.market_id}>{m.market} ({m.district}) · {m.last_updated_on ? `last ${m.last_updated_on}` : 'never'}</li>)}</ul>}
+    </div>
+  );
+}
