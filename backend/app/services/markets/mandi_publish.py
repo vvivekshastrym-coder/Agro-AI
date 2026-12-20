@@ -42,6 +42,7 @@ SETTING_LIMITS: Dict[str, Tuple[float, float]] = {
     "bulk_outlier_share_pct": (1.0, 100.0),
     "undo_window_minutes": (1, 1440),
     "stale_days": (1, 60),
+    "old_price_days": (1, 30),
     "anon_reads_per_minute": (5, 600),
 }
 UNDOABLE_ACTIONS = ("manual_price_created", "manual_price_updated")
@@ -61,7 +62,7 @@ def get_publish_settings(db: Session) -> MandiPublishSettings:
     if not row:
         row = MandiPublishSettings(
             id=SETTINGS_ID, hold_change_pct=30.0, average_window_days=30, max_backdate_days=7,
-            bulk_outlier_share_pct=20.0, undo_window_minutes=30, stale_days=7, anon_reads_per_minute=60,
+            bulk_outlier_share_pct=20.0, undo_window_minutes=30, stale_days=7, old_price_days=2, anon_reads_per_minute=60,
         )
         db.add(row)
         db.flush()
@@ -147,6 +148,50 @@ def compute_hold_reasons(
     if (date.today() - rep_date).days > int(s.max_backdate_days):
         reasons.append(f"reporting_date_older_than_{int(s.max_backdate_days)}_days")
     return reasons
+
+
+def compute_warnings(
+    db: Session,
+    *,
+    market: MandiMarket,
+    commodity: MandiCommodity,
+    unit: str,
+    modal_price: float,
+    rep_date: date,
+    exclude_id: Optional[str] = None,
+    settings: Optional[MandiPublishSettings] = None,
+) -> List[Dict[str, Any]]:
+    """File 20: warnings the staff member must confirm before saving. Nothing is blocked here and nothing
+    waits for a second person. `change_pct` compares with the LAST price for this market and commodity;
+    the limit is the Super Admin's `hold_change_pct` setting (30% by default)."""
+    from .manual_mandi_service import normalise_price_units
+
+    s = settings or get_publish_settings(db)
+    out: List[Dict[str, Any]] = []
+    _, _, _, new_norm = normalise_price_units(unit, modal_price, modal_price, modal_price)
+    last = (
+        _visible_verified(db, market.market_name, commodity.canonical_name, False, exclude_id)
+        .filter(MandiPriceRecord.modal_price_normalised.isnot(None))
+        .order_by(desc(func.coalesce(MandiPriceRecord.reporting_date, MandiPriceRecord.market_date)), desc(MandiPriceRecord.retrieved_at))
+        .first()
+    )
+    if last is not None and new_norm and last.modal_price_normalised:
+        pct = abs(new_norm - last.modal_price_normalised) / last.modal_price_normalised * 100.0
+        if pct > float(s.hold_change_pct):
+            out.append({
+                "code": "change_pct", "pct": round(pct),
+                "last_price": last.modal_price_original or last.modal_price, "last_unit": last.unit_original or last.unit,
+                "last_date": last.reporting_date or last.market_date,
+                "message": f"Modal price is {round(pct)}% away from the last price (limit {float(s.hold_change_pct):g}%).",
+                "message_kn": f"ಕೊನೆಯ ಬೆಲೆಗಿಂತ {round(pct)}% ವ್ಯತ್ಯಾಸ (ಮಿತಿ {float(s.hold_change_pct):g}%).",
+            })
+    if (date.today() - rep_date).days > int(s.max_backdate_days):
+        out.append({
+            "code": "old_date",
+            "message": f"The price date is more than {int(s.max_backdate_days)} days ago.",
+            "message_kn": f"ಬೆಲೆಯ ದಿನಾಂಕ {int(s.max_backdate_days)} ದಿನಗಳಿಗಿಂತ ಹಳೆಯದು.",
+        })
+    return out
 
 
 def describe_hold(reason_csv: Optional[str]) -> List[str]:
@@ -301,9 +346,11 @@ def _check_row(db: Session, row: Dict[str, str], settings: MandiPublishSettings)
     if not row.get("source_name"):
         out["errors"].append("source_name is required")
     if not out["errors"]:
-        out["hold_reasons"] = compute_hold_reasons(
-            db, market=market, commodity=commodity, modal_price=prices["modal_price"], rep_date=rep, settings=settings
+        out["warnings"] = compute_warnings(
+            db, market=market, commodity=commodity, unit=row.get("unit", ""), modal_price=prices["modal_price"],
+            rep_date=rep, settings=settings,
         )
+        out["hold_reasons"] = [w["code"] for w in out["warnings"]]
         out["market"] = market.market_name
         out["commodity"] = commodity.canonical_name
     return out
@@ -318,11 +365,11 @@ def bulk_preview(db: Session, content: bytes) -> Dict[str, Any]:
     checked = [_check_row(db, r, s) for r in rows]
     valid = [c for c in checked if not c["errors"]]
     held = [c for c in valid if c["hold_reasons"]]
-    share = (len(held) / len(valid) * 100.0) if valid else 0.0
-    file_hold = bool(valid) and share > float(s.bulk_outlier_share_pct)
+    file_hold = False  # File 20: no whole-file hold; flagged rows wait for the staff member's confirmation
+    share = 0.0
     return {
         "rows": [
-            {"line": i + 2, "errors": c["errors"], "hold": describe_hold(";".join(c["hold_reasons"])),
+            {"line": i + 2, "errors": c["errors"], "hold": [w["message"] for w in c.get("warnings", [])], "flagged": bool(c.get("warnings")),
              "market": c.get("market") or c["input"].get("market"), "commodity": c.get("commodity") or c["input"].get("commodity"),
              "modal_price": c["input"].get("modal_price"), "reporting_date": c["input"].get("reporting_date")}
             for i, c in enumerate(checked)
@@ -330,13 +377,11 @@ def bulk_preview(db: Session, content: bytes) -> Dict[str, Any]:
         "total": len(checked),
         "valid": len(valid),
         "errors": len(checked) - len(valid),
-        "would_hold": len(valid) if file_hold else len(held),
-        "would_publish": 0 if file_hold else len(valid) - len(held),
-        "file_hold": file_hold,
-        "file_hold_reason": (
-            f"{round(share)}% of rows look unusual (limit {s.bulk_outlier_share_pct:g}%), so every row will be held"
-            if file_hold else None
-        ),
+        "flagged": len(held),
+        "would_hold": len(held),  # kept for older screens: rows that need confirmation
+        "would_publish": len(valid) - len(held),
+        "file_hold": False,
+        "file_hold_reason": None,
         "error_csv": _error_csv(checked),
     }
 
@@ -353,20 +398,23 @@ def _error_csv(checked: List[Dict[str, Any]]) -> Optional[str]:
     return buf.getvalue()
 
 
-def bulk_commit(db: Session, content: bytes, *, actor_id: str, actor_role: str) -> Dict[str, Any]:
-    """Saves every valid row; invalid rows are skipped and returned in error_csv for fixing."""
+def bulk_commit(db: Session, content: bytes, *, actor_id: str, actor_role: str, confirm_flagged: bool = False) -> Dict[str, Any]:
+    """Saves every valid row and publishes it at once. Rows with a warning (big change, old date) are saved
+    only when the staff member confirmed them (`confirm_flagged`); invalid rows are skipped and returned in
+    error_csv for fixing."""
     from .manual_mandi_service import ManualMandiService
 
     preview = bulk_preview(db, content)
     rows = _parse_csv(content)
     batch_id = "bulk-" + uuid.uuid4().hex[:12]
-    force = None
-    if preview["file_hold"]:
-        force = "bulk_file_outliers"
     results = []
+    skipped_flagged = 0
     extra_errors: List[Tuple[int, Dict[str, str], str]] = []
     for i, (row, pr) in enumerate(zip(rows, preview["rows"])):
         if pr["errors"]:
+            continue
+        if pr.get("flagged") and not confirm_flagged:
+            skipped_flagged += 1
             continue
         try:
             res = ManualMandiService.submit_manual_price(
@@ -385,7 +433,8 @@ def bulk_commit(db: Session, content: bytes, *, actor_id: str, actor_role: str) 
                 remarks=row.get("remarks") or None,
                 actor_id=actor_id,
                 actor_role=actor_role,
-                force_hold_reason=force,
+                skip_holds=True,
+                source_screen="bulk_csv",
                 bulk_batch_id=batch_id,
             )
             results.append({"line": i + 2, "id": res["id"], "verification_status": res["verification_status"]})
@@ -409,7 +458,8 @@ def bulk_commit(db: Session, content: bytes, *, actor_id: str, actor_role: str) 
         "published": sum(1 for r in results if r["verification_status"] == "verified"),
         "held": sum(1 for r in results if r["verification_status"] == "pending_verification"),
         "errors": preview["errors"] + len(extra_errors),
-        "file_hold": preview["file_hold"],
+        "file_hold": False,
+        "flagged_not_saved": skipped_flagged,
         "results": results,
         "error_csv": error_csv,
     }

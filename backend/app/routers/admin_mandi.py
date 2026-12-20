@@ -31,14 +31,17 @@ from ..database.models import (
     MandiSyncRun,
 )
 from .admin import require_admin
+from ..services.markets import mandi_live as live
 from ..services.markets.manual_mandi_service import (
     ManualMandiService,
+    resolve_canonical_commodity,
     compute_freshness_badge,
     ensure_mandi_manual_schema,
     get_effective_freshness_rule,
 )
 from ..services.markets.market_service import MandiMarketService
 from ..services.markets.mandi_publish import (
+    compute_warnings,
     bulk_commit,
     bulk_preview,
     describe_hold,
@@ -71,6 +74,7 @@ class ManualPriceSubmitBody(BaseModel):
     save_as_draft: bool = False
     record_type: str = "actual"
     override_reason: Optional[str] = None
+    confirm_warnings: bool = False  # File 20: true once the staff member accepted the warnings shown
 
 
 class ReviewPriceBody(BaseModel):
@@ -190,6 +194,21 @@ async def submit_manual_price(
 ):
     actor_id, actor_role = _actor_info(admin_ctx)
     try:
+        # File 20: a staff price goes live at once. Unusual prices (big change, old date) must be confirmed
+        # first; nothing waits for a second person. Drafts and forecasts keep their old paths.
+        direct = not body.save_as_draft and body.record_type == "actual"
+        if direct and not body.confirm_warnings:
+            mkt = ManualMandiService._resolve_market(db, body.market_id, body.market_name)
+            comm = resolve_canonical_commodity(db, body.commodity_name)
+            try:
+                rep = datetime.strptime(body.reporting_date.strip()[:10], "%Y-%m-%d").date()
+            except ValueError:
+                rep = None
+            if comm and rep and rep <= date.today():
+                warnings = compute_warnings(db, market=mkt, commodity=comm, unit=body.unit, modal_price=body.modal_price, rep_date=rep)
+                if warnings:
+                    raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail={
+                        "error": {"code": "NEEDS_CONFIRMATION", "message": " ".join(w["message"] for w in warnings), "warnings": warnings}})
         return ManualMandiService.submit_manual_price(
             db,
             market_id=body.market_id,
@@ -212,6 +231,8 @@ async def submit_manual_price(
             actor_id=actor_id,
             actor_role=actor_role,
             override_reason=body.override_reason,
+            skip_holds=direct,
+            source_screen="single",
         )
     except PermissionError as exc:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
@@ -676,6 +697,7 @@ class PublishSettingsBody(BaseModel):
     bulk_outlier_share_pct: Optional[float] = None
     undo_window_minutes: Optional[int] = None
     stale_days: Optional[int] = None
+    old_price_days: Optional[int] = None
     anon_reads_per_minute: Optional[int] = None
 
 
@@ -741,6 +763,7 @@ async def bulk_upload_preview(
 @router.post("/bulk/commit")
 async def bulk_upload_commit(
     file: UploadFile = File(...),
+    confirm_flagged: bool = Query(False),
     db: Session = Depends(get_db),
     admin_ctx=Depends(require_admin(*_ENTRY_ROLES)),
 ):
@@ -749,7 +772,7 @@ async def bulk_upload_commit(
     actor_id, actor_role = _actor_info(admin_ctx)
     content = await file.read()
     try:
-        return bulk_commit(db, content, actor_id=actor_id, actor_role=actor_role)
+        return bulk_commit(db, content, actor_id=actor_id, actor_role=actor_role, confirm_flagged=confirm_flagged)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 
@@ -779,3 +802,189 @@ async def put_mandi_publish_settings(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+
+# ── File 20: live prices (grid, status board, versions, structure, requests) ─────────────────────
+
+class GridRow(BaseModel):
+    commodity_id: Optional[str] = None
+    commodity: Optional[str] = None
+    variety: str = ""
+    unit: Optional[str] = None
+    min_price: Optional[float] = None
+    modal_price: Optional[float] = None
+    max_price: Optional[float] = None
+    arrival_quantity: Optional[float] = None
+    remarks: Optional[str] = Field(None, max_length=500)
+    confirm: bool = False
+
+
+class PublishBody(BaseModel):
+    market_id: str
+    price_date: str = Field(..., min_length=10, max_length=10)
+    rows: List[GridRow] = Field(..., min_length=1, max_length=400)
+    source_name: str = Field("Staff visit", min_length=1, max_length=100)
+    dry_run: bool = False
+
+
+class ReasonBody(BaseModel):
+    reason: str = Field(..., min_length=3, max_length=500)
+
+
+class RestoreBody(ReasonBody):
+    version_no: int = Field(..., ge=1)
+
+
+class CommodityRequestBody(BaseModel):
+    name_en: str = Field(..., min_length=2, max_length=100)
+    name_kn: Optional[str] = Field(None, max_length=150)
+    category: Optional[str] = None
+    default_unit: str = "kg"
+    note: Optional[str] = Field(None, max_length=500)
+
+
+class DecideBody(BaseModel):
+    approve: bool
+    note: Optional[str] = Field(None, max_length=500)
+    name_kn: Optional[str] = Field(None, max_length=150)
+
+
+class CommodityBody(BaseModel):
+    name: Optional[str] = Field(None, min_length=2, max_length=100)
+    name_kn: Optional[str] = Field(None, max_length=150)
+    category: Optional[str] = None
+    default_unit: Optional[str] = None
+    is_active: Optional[bool] = None
+
+
+class MarketBody(BaseModel):
+    name: Optional[str] = Field(None, min_length=2, max_length=150)
+    name_kn: Optional[str] = Field(None, max_length=150)
+    state: Optional[str] = Field(None, max_length=100)
+    district: Optional[str] = Field(None, max_length=100)
+    taluk: Optional[str] = Field(None, max_length=100)
+    is_active: Optional[bool] = None
+
+
+class ScopeBody(BaseModel):
+    states: List[str] = Field(default_factory=list, max_length=40)
+    districts: List[str] = Field(default_factory=list, max_length=100)
+    market_ids: List[str] = Field(default_factory=list, max_length=300)
+
+
+def _live_call(fn, **kw):
+    try:
+        return fn(**kw)
+    except PermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+
+_SA = (AdminUserRole.super_admin,)
+
+
+@router.post("/prices/publish")
+async def publish_prices(body: PublishBody, db: Session = Depends(get_db), admin_ctx=Depends(require_admin(*_ENTRY_ROLES))):
+    """Saves and publishes the changed rows for one market and date in one transaction. Rows with errors or
+    unconfirmed warnings are not saved and come back with the reason."""
+    actor_id, actor_role = _actor_info(admin_ctx)
+    return _live_call(live.publish_rows, db=db, market_id=body.market_id, price_date=body.price_date, rows=[r.model_dump() for r in body.rows],
+                      actor_id=actor_id, actor_role=actor_role, source_name=body.source_name, source_screen="grid", dry_run=body.dry_run)
+
+
+@router.get("/grid")
+async def price_grid(market_id: str, price_date: str, db: Session = Depends(get_db), admin_ctx=Depends(require_admin(*_ENTRY_ROLES))):
+    return _live_call(live.grid_for_market, db=db, market_id=market_id, price_date=price_date)
+
+
+@router.get("/grid/copy-previous")
+async def price_grid_copy_previous(market_id: str, price_date: str, db: Session = Depends(get_db), admin_ctx=Depends(require_admin(*_ENTRY_ROLES))):
+    return _live_call(live.copy_previous, db=db, market_id=market_id, price_date=price_date)
+
+
+@router.get("/status-board")
+async def price_status_board(price_date: Optional[str] = None, db: Session = Depends(get_db), admin_ctx=Depends(require_admin(*_ENTRY_ROLES))):
+    actor_id, actor_role = _actor_info(admin_ctx)
+    return _live_call(live.status_board, db=db, price_date=price_date or date.today().isoformat(), actor_id=actor_id, actor_role=actor_role)
+
+
+@router.get("/stale-markets")
+async def stale_market_list(days: int = Query(1, ge=1, le=2), db: Session = Depends(get_db), admin_ctx=Depends(require_admin(*_ENTRY_ROLES))):
+    return {"days": days, "markets": live.stale_markets(db, days=days)}
+
+
+@router.get("/prices/{price_id}/versions")
+async def price_version_list(price_id: str, db: Session = Depends(get_db), admin_ctx=Depends(require_admin(*_ENTRY_ROLES))):
+    actor_id, actor_role = _actor_info(admin_ctx)
+    return _live_call(live.price_versions, db=db, price_id=price_id, actor_id=actor_id, actor_role=actor_role)
+
+
+@router.post("/prices/{price_id}/restore")
+async def restore_price_version(price_id: str, body: RestoreBody, db: Session = Depends(get_db), admin_ctx=Depends(require_admin(*_SA))):
+    actor_id, actor_role = _actor_info(admin_ctx)
+    return _live_call(live.restore_version, db=db, price_id=price_id, version_no=body.version_no, reason=body.reason, actor_id=actor_id, actor_role=actor_role)
+
+
+@router.post("/prices/{price_id}/delete")
+async def delete_wrong_price(price_id: str, body: ReasonBody, db: Session = Depends(get_db), admin_ctx=Depends(require_admin(*_SA))):
+    actor_id, actor_role = _actor_info(admin_ctx)
+    return _live_call(live.delete_price, db=db, price_id=price_id, reason=body.reason, actor_id=actor_id, actor_role=actor_role)
+
+
+@router.post("/commodity-requests", status_code=201)
+async def ask_for_commodity(body: CommodityRequestBody, db: Session = Depends(get_db), admin_ctx=Depends(require_admin(*_ENTRY_ROLES))):
+    actor_id, actor_role = _actor_info(admin_ctx)
+    return _live_call(live.request_commodity, db=db, name_en=body.name_en, name_kn=body.name_kn, category=body.category,
+                      default_unit=body.default_unit, note=body.note, actor_id=actor_id, actor_role=actor_role)
+
+
+@router.get("/commodity-requests")
+async def commodity_request_list(db: Session = Depends(get_db), admin_ctx=Depends(require_admin(*_ENTRY_ROLES))):
+    actor_id, actor_role = _actor_info(admin_ctx)
+    return {"items": live.list_requests(db, actor_id=actor_id, actor_role=actor_role)}
+
+
+@router.post("/commodity-requests/{request_id}/decide")
+async def decide_commodity_request(request_id: str, body: DecideBody, db: Session = Depends(get_db), admin_ctx=Depends(require_admin(*_SA))):
+    actor_id, actor_role = _actor_info(admin_ctx)
+    return _live_call(live.decide_request, db=db, request_id=request_id, approve=body.approve, note=body.note, name_kn=body.name_kn,
+                      actor_id=actor_id, actor_role=actor_role)
+
+
+@router.post("/structure/commodities", status_code=201)
+async def add_commodity(body: CommodityBody, db: Session = Depends(get_db), admin_ctx=Depends(require_admin(*_SA))):
+    actor_id, actor_role = _actor_info(admin_ctx)
+    return _live_call(live.create_commodity, db=db, name=body.name or "", name_kn=body.name_kn, category=body.category,
+                      default_unit=body.default_unit or "kg", actor_id=actor_id, actor_role=actor_role)
+
+
+@router.patch("/structure/commodities/{commodity_id}")
+async def change_commodity(commodity_id: str, body: CommodityBody, db: Session = Depends(get_db), admin_ctx=Depends(require_admin(*_SA))):
+    actor_id, actor_role = _actor_info(admin_ctx)
+    return _live_call(live.update_commodity, db=db, commodity_id=commodity_id, changes=body.model_dump(exclude_unset=True), actor_id=actor_id, actor_role=actor_role)
+
+
+@router.post("/structure/markets", status_code=201)
+async def add_market(body: MarketBody, db: Session = Depends(get_db), admin_ctx=Depends(require_admin(*_SA))):
+    actor_id, actor_role = _actor_info(admin_ctx)
+    return _live_call(live.create_market, db=db, state=body.state or "", district=body.district or "", name=body.name or "",
+                      name_kn=body.name_kn, taluk=body.taluk, actor_id=actor_id, actor_role=actor_role)
+
+
+@router.patch("/structure/markets/{market_id}")
+async def change_market(market_id: str, body: MarketBody, db: Session = Depends(get_db), admin_ctx=Depends(require_admin(*_SA))):
+    actor_id, actor_role = _actor_info(admin_ctx)
+    return _live_call(live.update_market, db=db, market_id=market_id, changes=body.model_dump(exclude_unset=True), actor_id=actor_id, actor_role=actor_role)
+
+
+@router.get("/scopes")
+async def staff_scope_list(db: Session = Depends(get_db), admin_ctx=Depends(require_admin(*_SA))):
+    return {"items": live.list_scopes(db)}
+
+
+@router.put("/scopes/{user_id}")
+async def set_staff_scope(user_id: str, body: ScopeBody, db: Session = Depends(get_db), admin_ctx=Depends(require_admin(*_SA))):
+    actor_id, actor_role = _actor_info(admin_ctx)
+    return _live_call(live.set_scope, db=db, user_id=user_id, states=body.states, districts=body.districts, market_ids=body.market_ids,
+                      actor_id=actor_id, actor_role=actor_role)
