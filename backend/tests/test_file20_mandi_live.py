@@ -274,3 +274,67 @@ def test_stale_market_list_reports_markets_without_a_price_today(ctx):
     assert MKT2 in names   # nothing was ever saved for it today, so it is listed
     assert MKT not in names or _publish(ctx, "staff", [_row(ctx, TOM, 20, 25, 30)], day=0).status_code == 200
     assert client.get(f"{ADM}/stale-markets", headers=ctx["farmer"]).status_code in (401, 403, 404)
+
+
+# ── farmer side ─────────────────────────────────────────────────────────────
+
+def _live(market_id):
+    r = client.get("/api/markets/live/prices", params={"market_id": market_id})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def _item(data, name):
+    return next(i for i in data["items"] if i["name"] == name)
+
+
+def test_farmer_catalogue_has_kannada_names_and_needs_no_login(ctx):
+    r = client.get("/api/markets/live/catalogue", params={"state": "Karnataka"})
+    assert r.status_code == 200 and "max-age" in r.headers.get("cache-control", "")
+    body = r.json()
+    assert any(m["id"] == ctx["m1"] and m["district"] == DIST for m in body["markets"])
+    assert any(c["name"] == TOM and c["name_kn"] == "ಟೊಮೆಟೊ" for c in body["commodities"])
+
+
+def test_farmer_sees_not_updated_yet_old_price_and_fresh_price(ctx):
+    data = _live(ctx["m2"])                      # MKT2 has one old TOM price and nothing for BEANS
+    assert _item(data, BEANS)["price"] is None
+    tom = _item(data, TOM)
+    assert tom["price"] is not None and tom["old"] is True and tom["age_days"] >= 3
+    assert tom["trend"] is None and tom["series"] == []        # one day of data: no trend, no chart
+    assert data["old_price_days"] == 2
+    assert _publish(ctx, "staff", [_row(ctx, TOM, 20, 25, 30)], day=0, market="m2").status_code == 200
+    tom = _item(_live(ctx["m2"]), TOM)
+    assert tom["old"] is False and tom["age_days"] == 0 and tom["price"]["date"] == _day(0)
+    assert tom["trend"] in ("up", "down", "flat") and len(tom["series"]) == 2   # now two real days
+
+
+def test_trend_comes_only_from_saved_history(ctx):
+    tom = _item(_live(ctx["m1"]), TOM)
+    dates = [p["date"] for p in tom["series"]]
+    assert dates == sorted(dates) and len(set(dates)) == len(dates) and len(dates) >= 2
+    with SessionLocal() as db:
+        saved = {r.reporting_date for r in db.query(MandiPriceRecord).filter(MandiPriceRecord.market == MKT, MandiPriceRecord.commodity == TOM,
+                                                                              MandiPriceRecord.verification_status == "verified")}
+    assert set(dates) <= saved
+
+
+def test_change_token_moves_when_a_price_is_saved_and_when_it_is_withdrawn(ctx):
+    v0 = client.get("/api/markets/live/version", params={"market_id": ctx["m1"]}).json()["version"]
+    assert _publish(ctx, "staff", [_row(ctx, BEANS, 45, 49, 54)], day=0).status_code == 200
+    v1 = client.get("/api/markets/live/version", params={"market_id": ctx["m1"]}).json()["version"]
+    assert v1 != v0
+    with SessionLocal() as db:
+        pid = db.query(MandiPriceRecord.id).filter(MandiPriceRecord.market == MKT, MandiPriceRecord.commodity == BEANS,
+                                                    MandiPriceRecord.reporting_date == _day(0)).scalar()
+    assert client.post(f"{ADM}/prices/{pid}/delete", headers=ctx["sa"], json={"reason": "test withdrawal"}).status_code == 200
+    v2 = client.get("/api/markets/live/version", params={"market_id": ctx["m1"]}).json()["version"]
+    assert v2 != v1
+    assert _item(_live(ctx["m1"]), BEANS)["price"]["date"] != _day(0)   # withdrawn price is no longer shown
+    assert client.get("/api/markets/live/version", params={"market_id": "nope-nope-nope"}).status_code == 404
+
+
+def test_farmer_endpoints_never_expose_staff_fields(ctx):
+    text = client.get("/api/markets/live/prices", params={"market_id": ctx["m1"]}).text
+    for leaked in ("entered_by", "hold_reason", "verified_by", "staff_id", ctx["staff_id"]):
+        assert leaked not in text

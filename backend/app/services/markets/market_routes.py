@@ -2,7 +2,7 @@
 import logging
 from typing import Optional, List, Dict, Any
 
-from fastapi import APIRouter, Depends, Query, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Query, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -28,6 +28,20 @@ def _anon_read_limit(request: Request, db: Session = Depends(get_db)) -> None:
     ip = get_client_ip(request) or "unknown"
     check_rate_limit(
         db, bucket_key=f"mandi_anon_read:{ip}", limit=int(get_publish_settings(db).anon_reads_per_minute),
+        window_seconds=60, ip_address=ip, endpoint=request.url.path,
+    )
+
+
+def _version_read_limit(request: Request, db: Session = Depends(get_db)) -> None:
+    """The change-token poll is tiny and runs every ~30 s per open screen, so it gets a looser per-IP limit
+    (phones on one mobile network share an address)."""
+    from ...auth.admin_security import get_client_ip
+    from ...services.security_rate_limiter import check_rate_limit
+    from .mandi_publish import get_publish_settings
+
+    ip = get_client_ip(request) or "unknown"
+    check_rate_limit(
+        db, bucket_key=f"mandi_anon_version:{ip}", limit=max(300, 4 * int(get_publish_settings(db).anon_reads_per_minute)),
         window_seconds=60, ip_address=ip, endpoint=request.url.path,
     )
 
@@ -64,6 +78,53 @@ def get_market_prices(
         limit=limit,
         page=page,
     )
+
+
+@router.get("/live/catalogue")
+def live_catalogue(
+    response: Response,
+    state: Optional[str] = Query(None),
+    db: Session = Depends(get_db),
+    _rl: None = Depends(_anon_read_limit),
+):
+    """States, districts, markets and commodities (English and Kannada) for the farmer pickers."""
+    from . import mandi_live
+    response.headers["Cache-Control"] = "public, max-age=60"
+    return mandi_live.farmer_catalogue(db, state=state)
+
+
+@router.get("/live/prices")
+def live_market_prices(
+    response: Response,
+    market_id: str = Query(..., min_length=8, max_length=64),
+    db: Session = Depends(get_db),
+    _rl: None = Depends(_anon_read_limit),
+):
+    """Latest published price per commodity for one market, with age, "old" flag and real-history trend."""
+    from . import mandi_live
+    try:
+        data = mandi_live.farmer_market_prices(db, market_id=market_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    response.headers["Cache-Control"] = "public, max-age=10"
+    return data
+
+
+@router.get("/live/version")
+def live_version(
+    response: Response,
+    market_id: Optional[str] = Query(None, max_length=64),
+    db: Session = Depends(get_db),
+    _rl: None = Depends(_version_read_limit),
+):
+    """Cheap change token for polling: reload the prices only when it changes."""
+    from . import mandi_live
+    try:
+        data = mandi_live.market_version(db, market_id=market_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    response.headers["Cache-Control"] = "no-cache"
+    return data
 
 
 @router.get("/filters")

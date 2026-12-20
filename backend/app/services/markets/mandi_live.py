@@ -17,7 +17,7 @@ from collections import defaultdict
 from datetime import date, datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from sqlalchemy import desc, func
+from sqlalchemy import desc, func, or_
 from sqlalchemy.orm import Session
 
 from ...database.models import (
@@ -38,7 +38,7 @@ from .manual_mandi_service import (
     normalise_price_units,
     resolve_canonical_commodity,
 )
-from .mandi_publish import compute_warnings, farmer_visible_filter, get_publish_settings
+from .mandi_publish import best_rows, compute_warnings, display_label, farmer_visible_filter, get_publish_settings
 
 CATEGORIES = ("vegetable", "fruit", "cereal", "pulse", "oilseed", "flower", "other")
 UNITS = ("kg", "quintal")
@@ -541,3 +541,102 @@ def update_market(db: Session, *, market_id: str, changes: Dict[str, Any], actor
     _write_audit(db, actor_id=actor_id, actor_role=actor_role, action="mandi_market_changed", target_id=m.id, details={"before": before, "changes": changes})
     db.commit()
     return {"id": m.id, "name": m.market_name}
+
+
+# ── farmer side (read only): catalogue, one market's prices, change token ───────────────────────
+
+HISTORY_DAYS = 30
+SERIES_POINTS = 14
+
+
+def farmer_catalogue(db: Session, *, state: Optional[str] = None) -> Dict[str, Any]:
+    """Active states, districts, markets and commodities with Kannada names. Reads only."""
+    ensure_mandi_manual_schema(db)
+    q = db.query(MandiMarket).filter(MandiMarket.is_active == True)  # noqa: E712
+    states = sorted({r[0] for r in q.with_entities(MandiMarket.state).distinct().all() if r[0]})
+    if state:
+        q = q.filter(func.lower(MandiMarket.state) == state.strip().lower())
+    markets = [{"id": m.id, "name": m.market_name, "name_kn": m.name_kn, "district": m.district, "state": m.state, "taluk": m.taluk}
+               for m in q.order_by(MandiMarket.district, MandiMarket.market_name).all()]
+    commodities = [{"name": c.canonical_name, "name_kn": c.name_kn, "category": c.category, "default_unit": c.default_unit}
+                   for c in db.query(MandiCommodity).filter(MandiCommodity.is_active == True).order_by(MandiCommodity.canonical_name).all()]  # noqa: E712
+    return {"states": states, "markets": markets, "commodities": commodities, "categories": list(CATEGORIES)}
+
+
+def _market_rows(db: Session, market: MandiMarket, days: int = HISTORY_DAYS):
+    since = date.fromordinal(date.today().toordinal() - days).isoformat()
+    day = func.coalesce(MandiPriceRecord.reporting_date, MandiPriceRecord.market_date)
+    q = db.query(MandiPriceRecord).filter(
+        farmer_visible_filter(), or_(MandiPriceRecord.market_id == market.id, MandiPriceRecord.market == market.market_name), day >= since)
+    return best_rows(q.order_by(desc(day)).limit(6000).all())
+
+
+def farmer_market_prices(db: Session, *, market_id: str) -> Dict[str, Any]:
+    """Latest published price for every commodity in one market. A commodity with no price is returned with
+    price=null so the screen says "Not updated yet" (never a guess). Trend and the small chart come only from
+    real saved days: with fewer than two days they are absent."""
+    ensure_mandi_manual_schema(db)
+    market = db.query(MandiMarket).filter(MandiMarket.id == market_id, MandiMarket.is_active == True).first()  # noqa: E712
+    if not market:
+        raise ValueError("Market not found.")
+    old_days = int(getattr(get_publish_settings(db), "old_price_days", 2) or 2)
+    by_comm: Dict[str, List[MandiPriceRecord]] = defaultdict(list)
+    for r in _market_rows(db, market):
+        by_comm[r.commodity].append(r)
+    info = {c.canonical_name: c for c in db.query(MandiCommodity).filter(MandiCommodity.is_active == True).all()}  # noqa: E712
+    items = []
+    for name in sorted(set(info) | set(by_comm)):
+        c = info.get(name)
+        rows = sorted(by_comm.get(name, []), key=lambda r: (r.reporting_date or r.market_date), reverse=True)
+        item: Dict[str, Any] = {"name": name, "name_kn": c.name_kn if c else None, "category": c.category if c else None,
+                                "default_unit": c.default_unit if c else None, "price": None, "age_days": None, "old": False,
+                                "trend": None, "series": []}
+        if rows:
+            latest = rows[0]
+            rep = latest.reporting_date or latest.market_date
+            unit = latest.unit_original or latest.unit
+            at = latest.retrieved_at or latest.fetched_at
+            try:
+                age = (date.today() - datetime.strptime(rep[:10], "%Y-%m-%d").date()).days
+            except ValueError:
+                age = None
+            item.update({
+                "price": {"min": latest.min_price_original if latest.min_price_original is not None else latest.min_price,
+                          "modal": latest.modal_price_original if latest.modal_price_original is not None else latest.modal_price,
+                          "max": latest.max_price_original if latest.max_price_original is not None else latest.max_price,
+                          "unit": unit, "date": rep, "updated_at": at.isoformat() if at else None,
+                          "variety": latest.variety or "", "arrival_quantity": latest.arrival_quantity, "source": display_label(latest),
+                          "official": bool(not latest.is_manual and latest.origin_class == "official"), "id": latest.id},
+                "age_days": age, "old": age is None or age > old_days,
+            })
+            # One point per day in the latest unit, oldest first.
+            per_day: Dict[str, float] = {}
+            for r in rows:
+                if (r.unit_original or r.unit) == unit:
+                    d = r.reporting_date or r.market_date
+                    per_day.setdefault(d, r.modal_price_original if r.modal_price_original is not None else r.modal_price)
+            series = [{"date": d, "modal": v} for d, v in sorted(per_day.items())][-SERIES_POINTS:]
+            if len(series) >= 2:
+                item["series"] = series
+                prev, cur = series[-2]["modal"], series[-1]["modal"]
+                pct = (cur - prev) / prev * 100.0 if prev else 0.0
+                item["trend"] = "flat" if abs(pct) < 1 else ("up" if pct > 0 else "down")
+                item["trend_pct"] = round(pct, 1)
+        items.append(item)
+    items.sort(key=lambda i: (i["price"] is None, i["name"]))
+    return {"market": {"id": market.id, "name": market.market_name, "name_kn": market.name_kn, "district": market.district, "state": market.state},
+            "items": items, "old_price_days": old_days, "generated_at": datetime.now(timezone.utc).isoformat(),
+            "version": market_version(db, market_id=market.id)["version"]}
+
+
+def market_version(db: Session, *, market_id: Optional[str] = None) -> Dict[str, Any]:
+    """A cheap change token: it changes when any price for the market is saved, restored or withdrawn, so
+    the app and website can poll this and reload only when something changed."""
+    q = db.query(func.max(MandiPriceRecord.updated_at), func.count(MandiPriceRecord.id)).filter(farmer_visible_filter())
+    if market_id:
+        m = db.query(MandiMarket).filter(MandiMarket.id == market_id).first()
+        if not m:
+            raise ValueError("Market not found.")
+        q = q.filter(or_(MandiPriceRecord.market_id == m.id, MandiPriceRecord.market == m.market_name))
+    last, n = q.one()
+    return {"version": f"{last.isoformat() if last else '0'}|{n}"}
