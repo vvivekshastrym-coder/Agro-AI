@@ -95,7 +95,7 @@ export type Order = {
   refunds: { amount_paise: number; status: string }[]; timeline: { status: string; label: string; at: string }[];
   reservation_expires_at: string | null; invoice_number: string | null; can_cancel: boolean; can_return: boolean; created_at: string;
 };
-export type PaymentStart = { provider: "razorpay"; key_id: string; gateway_order_id: string; amount_paise: number; currency: string };
+export type PaymentStart = { provider: "cashfree"; mode: "sandbox" | "production"; payment_session_id: string; gateway_order_id: string; amount_paise: number; currency: string };
 export type Ticket = { id: string; ticket_number: string; topic: string; subject: string; status: string; order_number?: string;
   messages?: { author: "customer" | "admin"; body: string; at: string }[] };
 
@@ -149,8 +149,8 @@ export const addAddress = (a: Omit<Address, "id" | "serviceability" | "line2" | 
 export const fetchQuote = (address_id: string) => post<{ quote: Quote }>("/checkout/quote", { address_id });
 export const placeOrder = (body: { address_id: string; payment_method: "online" | "pod"; expected_total_paise: number }, idempotencyKey: string) =>
   post<{ order: Order; payment: PaymentStart | null }>("/checkout", body, { "Idempotency-Key": idempotencyKey });
-export const verifyPayment = (orderId: string, r: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) =>
-  post<{ result: string; order: Order }>(`/orders/${encodeURIComponent(orderId)}/payment/verify`, r);
+export const verifyPayment = (orderId: string, gatewayOrderId: string) =>
+  post<{ result: string; order: Order }>(`/orders/${encodeURIComponent(orderId)}/payment/verify`, { gateway_order_id: gatewayOrderId });
 export const fetchOrders = () => authed<{ orders: Order[]; total: number }>("/orders");
 export const fetchOrder = (id: string) => authed<{ order: Order }>(`/orders/${encodeURIComponent(id)}`);
 export const cancelOrder = (id: string, reason: string) => post<{ order: Order }>(`/orders/${encodeURIComponent(id)}/cancel`, { reason });

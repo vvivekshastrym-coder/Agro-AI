@@ -15,6 +15,7 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import json
+import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy import update
@@ -403,18 +404,22 @@ def place_order(db: Session, user_id: str, *, address_id: str, payment_method: s
     _event(db, o, None, o.status, user_id, "customer", f"checkout ({payment_method})")
     payment_info = None
     if online:
-        transfers = [G.route_transfer(seller.gateway_linked_account_id, o.seller_payout_paise, o.order_number)]
+        transfers = [G.split_instruction(seller.gateway_linked_account_id, o.seller_payout_paise, o.order_number)]
+        phone = "".join(ch for ch in (q["address"].phone_e164 or "") if ch.isdigit())[-10:]
         try:
-            g = G.create_order(o.total_paise, o.order_number, {"order_number": o.order_number}, transfers)
+            g = G.create_order(o.total_paise, o.order_number, {"order_number": o.order_number},
+                               customer_id=user_id, customer_phone=phone, customer_name=q["address"].name,
+                               splits=transfers)
         except G.GatewayError as e:
             raise RuleError(502, "PAYMENT_GATEWAY_ERROR", str(e))
-        if int(g.get("amount", -1)) != o.total_paise or g.get("currency") != "INR":
+        if int(g.get("amount", -1)) != o.total_paise or g.get("currency") != "INR" or not g.get("payment_session_id"):
             raise RuleError(502, "PAYMENT_GATEWAY_ERROR", "The payment gateway returned an unexpected amount.")
-        pay = MartPayment(order_id=o.id, provider="razorpay", gateway_order_id=g["id"], amount_paise=o.total_paise,
+        pay = MartPayment(order_id=o.id, provider="cashfree", gateway_order_id=g["id"], amount_paise=o.total_paise,
                           transfers=transfers)
         db.add(pay)
-        payment_info = {"provider": "razorpay", "key_id": G.public_checkout_key(), "gateway_order_id": g["id"],
-                        "amount_paise": o.total_paise, "currency": "INR", "expires_at": C.ts(hold_until)}
+        payment_info = {"provider": "cashfree", "mode": G.checkout_mode(), "payment_session_id": g["payment_session_id"],
+                        "gateway_order_id": g["id"], "amount_paise": o.total_paise, "currency": "INR",
+                        "expires_at": C.ts(hold_until)}
     clear_cart(db, user_id)
     C.audit(db, actor_id=user_id, actor_type="customer", action="order.placed", entity="order", entity_id=o.id,
             details={"order_number": o.order_number, "total_paise": o.total_paise, "method": payment_method})
@@ -523,62 +528,73 @@ def mark_failed(db: Session, pay: MartPayment, *, gateway_payment_id: Optional[s
     return "failed"   # the order stays pending_payment: the customer can retry until the hold expires
 
 
-def verify_client_payment(db: Session, o: MartCustomerOrder, gateway_order_id: str, gateway_payment_id: str,
-                          signature: str) -> str:
+def verify_client_payment(db: Session, o: MartCustomerOrder, gateway_order_id: str) -> str:
+    """The browser only says "I finished". Cashfree has no browser signature, so we ask Cashfree for the truth."""
     pay = db.query(MartPayment).filter(MartPayment.order_id == o.id, MartPayment.gateway_order_id == gateway_order_id).first()
     if pay is None:
         raise RuleError(404, "PAYMENT_NOT_FOUND", "Payment not found for this order.")
-    if not G.verify_checkout_signature(gateway_order_id, gateway_payment_id, signature):
-        raise RuleError(400, "INVALID_SIGNATURE", "Payment could not be verified.")
     try:
-        gp = G.fetch_payment(gateway_payment_id)   # never trust the browser: ask the gateway
+        attempts = G.fetch_order_payments(gateway_order_id)
     except G.GatewayError as e:
         raise RuleError(502, "PAYMENT_GATEWAY_ERROR", str(e))
-    if gp.get("order_id") != gateway_order_id:
-        raise RuleError(400, "PAYMENT_MISMATCH", "Payment does not belong to this order.")
-    if gp.get("status") == "captured":
-        return mark_paid(db, pay, gateway_payment_id=gateway_payment_id, amount=int(gp.get("amount", 0)),
-                         currency=gp.get("currency", ""), source="checkout_verify")
-    if gp.get("status") == "failed":
-        return mark_failed(db, pay, gateway_payment_id=gateway_payment_id, reason=gp.get("error_description") or "failed")
-    return "pending"   # authorized but not captured yet → the webhook will confirm
+    paid = next((a for a in attempts if a["status"] == "SUCCESS"), None)
+    if paid:
+        return mark_paid(db, pay, gateway_payment_id=paid["id"], amount=paid["amount"], currency=paid["currency"],
+                         source="checkout_verify")
+    failed = [a for a in attempts if a["status"] == "FAILED"]
+    if failed and len(failed) == len(attempts):
+        return mark_failed(db, pay, gateway_payment_id=failed[-1]["id"] or None, reason=failed[-1]["error"] or "failed")
+    return "pending"   # still processing → the webhook will confirm
 
 
-def handle_webhook(db: Session, raw: bytes, signature: Optional[str], event_id: Optional[str]) -> Dict[str, Any]:
-    if not G.verify_webhook_signature(raw, signature):
+_REFUND_DONE = {"SUCCESS": "processed", "CANCELLED": "failed", "FAILED": "failed"}
+
+
+def handle_webhook(db: Session, raw: bytes, signature: Optional[str], timestamp: Optional[str]) -> Dict[str, Any]:
+    """Cashfree webhook (PG 2022-09-01+ payload shape: {"data": {...}, "type": "...", "event_time": "..."})."""
+    if not G.verify_webhook_signature(raw, signature, timestamp):
         raise RuleError(400, "INVALID_SIGNATURE", "Invalid webhook signature.")
     try:
         payload = json.loads(raw.decode("utf-8"))
     except ValueError:
         raise RuleError(400, "INVALID_PAYLOAD", "Invalid webhook payload.")
+    if not isinstance(payload, dict):
+        raise RuleError(400, "INVALID_PAYLOAD", "Invalid webhook payload.")
     digest = hashlib.sha256(raw).hexdigest()
-    ev_type = str(payload.get("event") or "unknown")[:60]
-    eid = (event_id or "").strip()[:100] or f"sha256:{digest}"
+    ev_type = str(payload.get("type") or "unknown")[:60]
+    eid = f"cf:{digest}"   # Cashfree sends no event id; retries re-send the identical body
     try:
         with db.begin_nested():
-            ev = MartPaymentEvent(provider="razorpay", event_id=eid, event_type=ev_type, payload_sha256=digest)
+            ev = MartPaymentEvent(provider="cashfree", event_id=eid, event_type=ev_type, payload_sha256=digest)
             db.add(ev)
     except IntegrityError:
         return {"status": "duplicate"}
-    ent = payload.get("payload") or {}
-    pent = ((ent.get("payment") or {}).get("entity")) or {}
+    data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
+    order = data.get("order") if isinstance(data.get("order"), dict) else {}
+    pent = data.get("payment") if isinstance(data.get("payment"), dict) else {}
     result = "ignored"
-    if ev_type in ("payment.captured", "order.paid", "payment.failed") and pent:
-        pay = db.query(MartPayment).filter(MartPayment.gateway_order_id == pent.get("order_id")).first()
+    if ev_type in ("PAYMENT_SUCCESS_WEBHOOK", "PAYMENT_FAILED_WEBHOOK") and pent:
+        pay = db.query(MartPayment).filter(MartPayment.gateway_order_id == str(order.get("order_id") or "")).first()
+        pid = str(pent.get("cf_payment_id") or "") or None
         if pay is None:
             result = "unknown_order"
-        elif ev_type == "payment.failed":
-            result = mark_failed(db, pay, gateway_payment_id=pent.get("id"), reason=pent.get("error_description") or "failed")
+        elif ev_type == "PAYMENT_FAILED_WEBHOOK":
+            result = mark_failed(db, pay, gateway_payment_id=pid, reason=str(pent.get("payment_message") or "failed"))
+        elif str(pent.get("payment_status") or "").upper() != "SUCCESS" or not pid:
+            result = "ignored_not_success"
         else:
-            result = mark_paid(db, pay, gateway_payment_id=pent.get("id"), amount=int(pent.get("amount", 0)),
-                               currency=pent.get("currency", ""), source=f"webhook:{ev_type}")
-    elif ev_type in ("refund.processed", "refund.failed"):
-        rent = ((ent.get("refund") or {}).get("entity")) or {}
-        rf = db.query(MartRefund).filter(MartRefund.gateway_refund_id == rent.get("id")).first()
+            result = mark_paid(db, pay, gateway_payment_id=pid, amount=G.rupees_to_paise(pent.get("payment_amount")),
+                               currency=str(pent.get("payment_currency") or "INR"), source=f"webhook:{ev_type}")
+    elif ev_type == "REFUND_STATUS_WEBHOOK":
+        rent = data.get("refund") if isinstance(data.get("refund"), dict) else {}
+        rf = db.query(MartRefund).filter(MartRefund.gateway_refund_id == str(rent.get("refund_id") or "")).first()
+        new = _REFUND_DONE.get(str(rent.get("refund_status") or "").upper())
         if rf is None:
             result = "unknown_refund"
+        elif new is None:
+            result = "refund_still_pending"   # PENDING / ONHOLD: wait for the final status
         else:
-            rf.status = "processed" if ev_type == "refund.processed" else "failed"
+            rf.status = new
             result = f"refund_{rf.status}"
     ev.result = result
     return {"status": "ok", "result": result}
@@ -607,8 +623,7 @@ def refund_order(db: Session, o: MartCustomerOrder, amount: Optional[int], reaso
     if o.payment_method == "online":
         pay = db.query(MartPayment).filter(MartPayment.order_id == o.id, MartPayment.status == "captured").first()
         try:
-            g = G.refund(pay.gateway_payment_id, amount, {"order_number": o.order_number, "reason": reason[:200]},
-                         reverse_transfers=bool(pay.transfers))
+            g = G.refund(pay.gateway_order_id, f"RF{uuid.uuid4().hex[:24]}", amount, reason)
         except G.GatewayError as e:
             rf = MartRefund(order_id=o.id, payment_id=pay.id, amount_paise=amount, reason=reason[:300], status="failed",
                             initiated_by=actor_id, reference=str(e)[:120])

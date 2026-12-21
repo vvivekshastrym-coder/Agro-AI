@@ -1,16 +1,15 @@
 """Agro AI Payments & Checkout Processing Router
 Enforces server-determined pricing from immutable published plan versions.
-Supports Razorpay integration with idempotent webhook processing and cryptographic signature verification.
+Supports Cashfree Payments with idempotent webhook processing and cryptographic signature verification.
 """
 from fastapi import APIRouter, Depends, HTTPException, status, Request, Header
 from sqlalchemy.orm import Session
 from pydantic import BaseModel, Field
 from typing import Optional, Dict, Any
 import datetime
+import json
 import uuid
-import hmac
 import hashlib
-import os
 import logging
 import httpx
 
@@ -18,65 +17,78 @@ from ..database.connection import get_db
 from ..database.models import (
     User, SubscriptionPlan, SubscriptionPlanVersion,
     PaymentOrder, PaymentTransaction, PaymentWebhookEvent, UserSubscription,
-    BroadcastItem, BroadcastStatus
+    BroadcastItem, BroadcastStatus, MartPayment
 )
 from ..auth.deps import get_current_user
+from ..services import mart_payments as G   # Cashfree helpers shared with the Mart (amounts, headers, signature)
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
-def get_razorpay_key_id() -> str:
-    return os.getenv("RAZORPAY_KEY_ID", "").strip()
 
-def get_razorpay_key_secret() -> str:
-    return os.getenv("RAZORPAY_KEY_SECRET", "").strip()
-
-def get_razorpay_webhook_secret() -> str:
-    return os.getenv("RAZORPAY_WEBHOOK_SECRET", "").strip()
+def get_cashfree_app_id() -> str:
+    return G._app_id()
 
 
-async def create_razorpay_order(amount_minor: int, currency: str, receipt: str) -> dict:
-    key_id, key_secret = get_razorpay_key_id(), get_razorpay_key_secret()
-    if not key_id or not key_secret:
-        raise HTTPException(status_code=503, detail={"error": {"code": "PAYMENT_PROVIDER_NOT_CONFIGURED", "message": "Payment checkout is temporarily unavailable."}})
+def get_cashfree_secret() -> str:
+    return G._secret()
+
+
+def _cf_unavailable(code: str, message: str) -> HTTPException:
+    return HTTPException(status_code=503, detail={"error": {"code": code, "message": message}})
+
+
+async def create_cashfree_order(amount_minor: int, currency: str, order_id: str, user: "User") -> dict:
+    """Create the Cashfree order server-side. Returns id, amount (minor units), currency, payment_session_id."""
+    if not get_cashfree_app_id() or not get_cashfree_secret():
+        raise _cf_unavailable("PAYMENT_PROVIDER_NOT_CONFIGURED", "Payment checkout is temporarily unavailable.")
+    phone = "".join(ch for ch in (getattr(user, "phone", None) or "") if ch.isdigit())[-10:]
+    body = {
+        "order_id": order_id[:50],
+        "order_amount": G.paise_to_rupees(amount_minor),
+        "order_currency": currency,
+        "customer_details": {"customer_id": str(user.id)[:50], "customer_phone": phone or "9999999999"},
+        "order_note": "Agro AI plan",
+    }
     try:
-        async with httpx.AsyncClient(timeout=10) as client:
-            response = await client.post(
-                "https://api.razorpay.com/v1/orders",
-                auth=(key_id, key_secret),
-                json={"amount": amount_minor, "currency": currency, "receipt": receipt},
-            )
+        async with httpx.AsyncClient(timeout=10, base_url=G._BASES[G._env()], headers=G._headers()) as client:
+            response = await client.post("/orders", json=body)
         response.raise_for_status()
-        provider_order = response.json()
+        r = response.json()
     except (httpx.HTTPError, ValueError) as exc:
-        logger.error("Razorpay order creation failed (%s)", type(exc).__name__)
-        raise HTTPException(status_code=503, detail={"error": {"code": "PAYMENT_PROVIDER_UNAVAILABLE", "message": "Payment checkout is temporarily unavailable."}})
+        logger.error("Cashfree order creation failed (%s)", type(exc).__name__)
+        raise _cf_unavailable("PAYMENT_PROVIDER_UNAVAILABLE", "Payment checkout is temporarily unavailable.")
+    provider_order = {"id": r.get("order_id"), "amount": G.rupees_to_paise(r.get("order_amount")),
+                      "currency": r.get("order_currency"), "payment_session_id": r.get("payment_session_id"),
+                      "status": r.get("order_status")}
     if (
-        not provider_order.get("id")
-        or provider_order.get("status") != "created"
-        or provider_order.get("amount") != amount_minor
-        or provider_order.get("currency") != currency
+        not provider_order["id"]
+        or not provider_order["payment_session_id"]
+        or str(provider_order["status"]).upper() != "ACTIVE"
+        or provider_order["amount"] != amount_minor
+        or provider_order["currency"] != currency
     ):
         raise HTTPException(status_code=502, detail={"error": {"code": "INVALID_PROVIDER_ORDER", "message": "The payment provider returned an invalid order."}})
     return provider_order
 
 
-async def get_razorpay_payment(payment_id: str) -> dict:
-    key_id, key_secret = get_razorpay_key_id(), get_razorpay_key_secret()
-    if not key_id or not key_secret:
-        raise HTTPException(status_code=503, detail={"error": {"code": "PAYMENT_PROVIDER_NOT_CONFIGURED", "message": "Payment verification is temporarily unavailable."}})
+async def get_cashfree_payments(provider_order_id: str) -> list:
+    """Every payment attempt on the order, from Cashfree's authenticated API (never from the browser)."""
+    if not get_cashfree_app_id() or not get_cashfree_secret():
+        raise _cf_unavailable("PAYMENT_PROVIDER_NOT_CONFIGURED", "Payment verification is temporarily unavailable.")
     try:
-        async with httpx.AsyncClient(timeout=10) as client:
-            response = await client.get(
-                f"https://api.razorpay.com/v1/payments/{payment_id}",
-                auth=(key_id, key_secret),
-            )
+        async with httpx.AsyncClient(timeout=10, base_url=G._BASES[G._env()], headers=G._headers()) as client:
+            response = await client.get(f"/orders/{provider_order_id}/payments")
         response.raise_for_status()
-        return response.json()
+        rows = response.json()
     except (httpx.HTTPError, ValueError) as exc:
-        logger.error("Razorpay payment lookup failed (%s)", type(exc).__name__)
-        raise HTTPException(status_code=503, detail={"error": {"code": "PAYMENT_PROVIDER_UNAVAILABLE", "message": "Payment verification is temporarily unavailable."}})
-
+        logger.error("Cashfree payment lookup failed (%s)", type(exc).__name__)
+        raise _cf_unavailable("PAYMENT_PROVIDER_UNAVAILABLE", "Payment verification is temporarily unavailable.")
+    return [
+        {"id": str(p.get("cf_payment_id") or ""), "status": str(p.get("payment_status") or "").upper(),
+         "amount": G.rupees_to_paise(p.get("payment_amount")), "currency": str(p.get("payment_currency") or "INR")}
+        for p in (rows if isinstance(rows, list) else [])
+    ]
 
 
 class CreateOrderRequest(BaseModel):
@@ -86,8 +98,6 @@ class CreateOrderRequest(BaseModel):
 
 class VerifyPaymentRequest(BaseModel):
     order_id: str = Field(..., min_length=1, max_length=100)
-    provider_payment_id: str = Field(..., min_length=8, max_length=100, pattern=r"^pay_[A-Za-z0-9]+$")
-    provider_signature: str = Field(..., min_length=64, max_length=64, pattern=r"^[a-fA-F0-9]{64}$")
 
 
 def compute_interval_end(start: datetime.datetime, interval: str) -> datetime.datetime:
@@ -159,8 +169,7 @@ async def create_payment_order(
 
     # Create the provider order server-side; never invent a provider reference.
     order_uuid = str(uuid.uuid4())
-    key_id = get_razorpay_key_id()
-    provider_order = await create_razorpay_order(amount_minor, version.currency, order_uuid[:40])
+    provider_order = await create_cashfree_order(amount_minor, version.currency, order_uuid, user)
     provider_order_id = provider_order["id"]
 
     order_notes = {}
@@ -175,9 +184,9 @@ async def create_payment_order(
         plan_version_id=version.id,
         amount_minor=amount_minor,
         currency=version.currency,
-        provider="razorpay",
+        provider="cashfree",
         provider_order_id=provider_order_id,
-        receipt=provider_order.get("receipt"),
+        receipt=order_uuid,
         status="created",
         notes=order_notes
     )
@@ -196,8 +205,9 @@ async def create_payment_order(
         "discount_formatted": f"₹{discount_minor / 100:.2f}" if discount_minor else None,
         "coupon_applied": coupon_applied,
         "currency": order.currency,
-        "provider": "razorpay",
-        "key_id": key_id,
+        "provider": "cashfree",
+        "payment_session_id": provider_order["payment_session_id"],
+        "mode": G._env(),
         "provider_configured": True,
         "plan_name": version.name,
         "billing_interval": version.billing_interval
@@ -212,7 +222,7 @@ async def verify_payment(
 ):
     """
     POST /api/payments/verify-payment
-    Cryptographically verifies the provider's signature and activates the subscription.
+    Confirms the payment with Cashfree's authenticated API and activates the subscription.
     """
     order = db.query(PaymentOrder).filter(
         PaymentOrder.id == req.order_id,
@@ -225,38 +235,25 @@ async def verify_payment(
             detail={"error": {"code": "ORDER_NOT_FOUND", "message": "Payment order not found."}}
         )
 
-    # A checkout signature is mandatory in every environment, and the payment
-    # must also be confirmed as captured against the provider's authenticated API.
-    key_secret = get_razorpay_key_secret()
-    if not key_secret or not get_razorpay_key_id():
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail={"error": {"code": "PAYMENT_VERIFICATION_NOT_CONFIGURED", "message": "Payment verification is temporarily unavailable."}}
-        )
+    # Cashfree has no browser-side signature: the payment must be confirmed SUCCESS against the
+    # provider's authenticated API, for this order, with the exact amount and currency.
     if not order.provider_order_id:
         raise HTTPException(status_code=409, detail={"error": {"code": "PROVIDER_ORDER_MISSING", "message": "This order is not linked to a provider order."}})
-    msg = f"{order.provider_order_id}|{req.provider_payment_id}"
-    expected_sig = hmac.new(key_secret.encode(), msg.encode(), hashlib.sha256).hexdigest()
-    if not hmac.compare_digest(expected_sig, req.provider_signature):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail={"error": {"code": "INVALID_SIGNATURE", "message": "Cryptographic payment verification failed."}}
-        )
-
-    provider_payment = await get_razorpay_payment(req.provider_payment_id)
-    if (
-        provider_payment.get("status") != "captured"
-        or provider_payment.get("order_id") != order.provider_order_id
-        or provider_payment.get("amount") != order.amount_minor
-        or provider_payment.get("currency") != order.currency
-    ):
+    attempts = await get_cashfree_payments(order.provider_order_id)
+    provider_payment = next(
+        (a for a in attempts
+         if a["status"] == "SUCCESS" and a["amount"] == order.amount_minor and a["currency"] == order.currency and a["id"]),
+        None,
+    )
+    if provider_payment is None:
         raise HTTPException(
             status_code=409,
-            detail={"error": {"code": "PAYMENT_NOT_RECONCILED", "message": "The provider has not confirmed a captured payment matching this order."}},
+            detail={"error": {"code": "PAYMENT_NOT_RECONCILED", "message": "The provider has not confirmed a successful payment matching this order."}},
         )
+    provider_payment_id = provider_payment["id"]
 
     existing_tx = db.query(PaymentTransaction).filter(
-        PaymentTransaction.provider_payment_id == req.provider_payment_id
+        PaymentTransaction.provider_payment_id == provider_payment_id
     ).first()
     if existing_tx and (existing_tx.order_id != order.id or existing_tx.user_id != user.id):
         raise HTTPException(status_code=409, detail={"error": {"code": "PAYMENT_ALREADY_LINKED", "message": "This payment is already linked to another order."}})
@@ -288,9 +285,8 @@ async def verify_payment(
             id=str(uuid.uuid4()),
             order_id=order.id,
             user_id=user.id,
-            provider="razorpay",
-            provider_payment_id=req.provider_payment_id,
-            provider_signature=req.provider_signature,
+            provider="cashfree",
+            provider_payment_id=provider_payment_id,
             amount_minor=order.amount_minor,
             currency=order.currency,
             status="success"
@@ -334,74 +330,95 @@ async def verify_payment(
 
 
 @router.post("/webhook")
-async def razorpay_webhook(
+async def cashfree_webhook(
     request: Request,
     db: Session = Depends(get_db),
-    x_razorpay_signature: Optional[str] = Header(None),
-    x_razorpay_event_id: Optional[str] = Header(None),
+    x_webhook_signature: Optional[str] = Header(None),
+    x_webhook_timestamp: Optional[str] = Header(None),
 ):
     """
-    POST /api/payments/webhook
-    Idempotent webhook handler with duplicate event detection.
+    POST /api/payments/webhook   <- the ONE URL to register in the Cashfree dashboard.
+    Verifies x-webhook-signature (base64 HMAC-SHA256 of timestamp + raw body, keyed by the Cashfree secret key),
+    de-duplicates, then routes by order: Mart orders go to the Mart handler, plan purchases are handled here.
     """
     raw_body = await request.body()
-    webhook_secret = get_razorpay_webhook_secret()
-    if not webhook_secret:
+    if len(raw_body) > 256 * 1024:
+        raise HTTPException(status_code=413, detail="Payload too large")
+    if not get_cashfree_secret():
         raise HTTPException(status_code=503, detail={"error": {"code": "WEBHOOK_NOT_CONFIGURED", "message": "Payment event processing is temporarily unavailable."}})
-    if not x_razorpay_signature:
+    if not x_webhook_signature or not x_webhook_timestamp:
         raise HTTPException(status_code=400, detail={"error": {"code": "WEBHOOK_SIGNATURE_REQUIRED", "message": "A valid provider signature is required."}})
-    expected_sig = hmac.new(webhook_secret.encode(), raw_body, hashlib.sha256).hexdigest()
-    if not hmac.compare_digest(expected_sig, x_razorpay_signature):
+    if not G.verify_webhook_signature(raw_body, x_webhook_signature, x_webhook_timestamp):
         raise HTTPException(status_code=400, detail={"error": {"code": "INVALID_WEBHOOK_SIGNATURE", "message": "Invalid webhook signature."}})
 
     try:
-        payload = await request.json()
+        payload = json.loads(raw_body.decode("utf-8"))
     except Exception:
         raise HTTPException(status_code=400, detail="Invalid JSON payload")
     if not isinstance(payload, dict):
         raise HTTPException(status_code=400, detail="Invalid JSON payload")
 
-    event_id = (x_razorpay_event_id or "").strip()
-    if not event_id or len(event_id) > 100:
-        raise HTTPException(status_code=400, detail={"error": {"code": "WEBHOOK_EVENT_ID_REQUIRED", "message": "The provider event ID header is required."}})
-    event_type = payload.get("event", "unknown")
+    data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
+    order_part = data.get("order") if isinstance(data.get("order"), dict) else {}
+    payment_part = data.get("payment") if isinstance(data.get("payment"), dict) else {}
+    refund_part = data.get("refund") if isinstance(data.get("refund"), dict) else {}
+    event_type = str(payload.get("type") or "unknown")[:100]
+    provider_order_id = str(order_part.get("order_id") or refund_part.get("order_id") or "") or None
 
-    # Idempotency check: unique (provider, provider_event_id)
+    # Mart orders share this endpoint: hand them to the Mart handler (it re-verifies and dedupes by itself).
+    if provider_order_id and db.query(MartPayment.id).filter(MartPayment.gateway_order_id == provider_order_id).first():
+        from ..services import mart_orders as O
+        from ..services.mart_core import RuleError
+        try:
+            out = O.handle_webhook(db, raw_body, x_webhook_signature, x_webhook_timestamp)
+            db.commit()
+        except RuleError as e:
+            db.rollback()
+            raise HTTPException(status_code=getattr(e, "status", 400), detail={"error": {"code": getattr(e, "code", "WEBHOOK_FAILED"), "message": str(e)}})
+        except Exception:
+            db.rollback()
+            logger.exception("mart webhook processing failed")
+            raise HTTPException(status_code=500, detail={"error": {"code": "WEBHOOK_FAILED", "message": "Could not process the event."}})
+        return out
+
+    # Cashfree sends no event id header and retries with an identical body: dedupe on the body digest.
+    event_id = "cf:" + hashlib.sha256(raw_body).hexdigest()
     existing_event = db.query(PaymentWebhookEvent).filter(
-        PaymentWebhookEvent.provider == "razorpay",
+        PaymentWebhookEvent.provider == "cashfree",
         PaymentWebhookEvent.provider_event_id == event_id
     ).first()
-
     if existing_event:
-        logger.info(f"Duplicate webhook event ignored: {event_id}")
+        logger.info("Duplicate webhook event ignored: %s", event_id)
         return {"status": "already_processed", "event_id": event_id}
 
+    provider_payment_id = str(payment_part.get("cf_payment_id") or "") or None
     # Record only the minimum provider identifiers; webhook entities may contain PII.
-    payment_entity = payload.get("payload", {}).get("payment", {}).get("entity", {}) if isinstance(payload.get("payload"), dict) else {}
-    provider_order_id = payment_entity.get("order_id") if isinstance(payment_entity, dict) else None
-    provider_payment_id = payment_entity.get("id") if isinstance(payment_entity, dict) else None
-    event_metadata = {"provider_order_id": provider_order_id, "provider_payment_id": provider_payment_id}
     event_record = PaymentWebhookEvent(
         id=str(uuid.uuid4()),
-        provider="razorpay",
+        provider="cashfree",
         provider_event_id=event_id,
         event_type=event_type,
-        payload=event_metadata,
+        payload={"provider_order_id": provider_order_id, "provider_payment_id": provider_payment_id},
         processed=True,
         processed_at=datetime.datetime.now(datetime.timezone.utc)
     )
     db.add(event_record)
 
-    # Process payment capture or order paid
-    if event_type in ("order.paid", "payment.captured"):
-        if not provider_order_id or not provider_payment_id or payment_entity.get("status") != "captured":
+    if event_type == "PAYMENT_FAILED_WEBHOOK" and provider_order_id:
+        order = db.query(PaymentOrder).filter(PaymentOrder.provider_order_id == provider_order_id).with_for_update().first()
+        if order and order.status in {"created", "attempted"}:
+            order.status = "attempted"   # the customer may retry on the same order; only an explicit fail/expiry closes it
+    elif event_type == "PAYMENT_SUCCESS_WEBHOOK":
+        amount_minor = G.rupees_to_paise(payment_part.get("payment_amount"))
+        if (not provider_order_id or not provider_payment_id
+                or str(payment_part.get("payment_status") or "").upper() != "SUCCESS"):
             db.rollback()
-            raise HTTPException(status_code=400, detail={"error": {"code": "INVALID_CAPTURE_EVENT", "message": "A captured payment with provider order and payment IDs is required."}})
+            raise HTTPException(status_code=400, detail={"error": {"code": "INVALID_CAPTURE_EVENT", "message": "A successful payment with provider order and payment IDs is required."}})
         order = db.query(PaymentOrder).filter(PaymentOrder.provider_order_id == provider_order_id).with_for_update().first()
         if not order:
             db.rollback()
             raise HTTPException(status_code=404, detail={"error": {"code": "ORDER_NOT_FOUND", "message": "Provider order not found."}})
-        if payment_entity.get("amount") != order.amount_minor or payment_entity.get("currency") != order.currency:
+        if amount_minor != order.amount_minor or str(payment_part.get("payment_currency") or "INR") != order.currency:
             db.rollback()
             raise HTTPException(status_code=409, detail={"error": {"code": "PAYMENT_AMOUNT_MISMATCH", "message": "Captured payment does not match the order amount and currency."}})
         tx = db.query(PaymentTransaction).filter(PaymentTransaction.provider_payment_id == provider_payment_id).first()
@@ -416,7 +433,7 @@ async def razorpay_webhook(
             if not tx:
                 db.add(PaymentTransaction(
                     id=str(uuid.uuid4()), order_id=order.id, user_id=order.user_id,
-                    provider="razorpay", provider_payment_id=provider_payment_id,
+                    provider="cashfree", provider_payment_id=provider_payment_id,
                     amount_minor=order.amount_minor, currency=order.currency, status="success"
                 ))
             version = db.query(SubscriptionPlanVersion).filter(SubscriptionPlanVersion.id == order.plan_version_id).first()

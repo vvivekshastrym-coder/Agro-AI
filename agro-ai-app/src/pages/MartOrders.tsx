@@ -33,14 +33,15 @@ function Problem({ error }: { error: unknown }) {
 
 const newKey = () => (typeof globalThis.crypto?.randomUUID === "function" ? crypto.randomUUID() : `k${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`);
 
-type RazorpayCtor = new (opts: Record<string, unknown>) => { open: () => void };
-function loadRazorpay(): Promise<RazorpayCtor> {
-  const w = window as unknown as { Razorpay?: RazorpayCtor };
-  if (w.Razorpay) return Promise.resolve(w.Razorpay);
+type CashfreeSdk = { checkout: (o: { paymentSessionId: string; redirectTarget: string }) => Promise<unknown> };
+type CashfreeFactory = (o: { mode: string }) => CashfreeSdk;
+function loadCashfree(): Promise<CashfreeFactory> {
+  const w = window as unknown as { Cashfree?: CashfreeFactory };
+  if (w.Cashfree) return Promise.resolve(w.Cashfree);
   return new Promise((ok, bad) => {
     const s = document.createElement("script");
-    s.src = "https://checkout.razorpay.com/v1/checkout.js";
-    s.onload = () => (w.Razorpay ? ok(w.Razorpay) : bad(new Error("Payment window could not be opened.")));
+    s.src = "https://sdk.cashfree.com/js/v3/cashfree.js";
+    s.onload = () => (w.Cashfree ? ok(w.Cashfree) : bad(new Error("Payment window could not be opened.")));
     s.onerror = () => bad(new Error("Payment window could not be opened."));
     document.head.appendChild(s);
   });
@@ -74,16 +75,14 @@ function CartScreen() {
 
   const pay = async (orderId: string, orderNumber: string, p: PaymentStart) => {
     try {
-      const Razorpay = await loadRazorpay();
-      new Razorpay({
-        key: p.key_id, order_id: p.gateway_order_id, amount: p.amount_paise, currency: p.currency,
-        name: "Agro AI Mart", description: `Order ${orderNumber}`,
-        handler: (resp: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) => {
-          verifyPayment(orderId, resp).catch(() => undefined).finally(() => nav(`/mart/orders/${orderId}`));
-        },
-        modal: { ondismiss: () => nav(`/mart/orders/${orderId}`) },
-      }).open();
-    } catch { nav(`/mart/orders/${orderId}`); }
+      void orderNumber;
+      const Cashfree = await loadCashfree();
+      // The modal resolves when the customer finishes or closes it. Either way the SERVER asks Cashfree for the
+      // real status; the browser result is never trusted (the webhook also confirms it).
+      await Cashfree({ mode: p.mode }).checkout({ paymentSessionId: p.payment_session_id, redirectTarget: "_modal" }).catch(() => undefined);
+      await verifyPayment(orderId, p.gateway_order_id).catch(() => undefined);
+    } catch { /* fall through: the order page shows the real status */ }
+    nav(`/mart/orders/${orderId}`);
   };
 
   const place = async () => {

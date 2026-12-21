@@ -175,7 +175,7 @@ def test_sec003_payment_verification_fails_closed_without_provider_credentials(m
             amount_minor=49900,
             currency="INR",
             status="created",
-            provider="razorpay",
+            provider="cashfree",
             provider_order_id="order_test_123",
         )
         db.add_all([user, order])
@@ -187,16 +187,14 @@ def test_sec003_payment_verification_fails_closed_without_provider_credentials(m
     headers = {"Authorization": f"Bearer {token}"}
 
     monkeypatch.setenv("ENVIRONMENT", "development")
-    monkeypatch.delenv("RAZORPAY_KEY_ID", raising=False)
-    monkeypatch.delenv("RAZORPAY_KEY_SECRET", raising=False)
+    monkeypatch.delenv("CASHFREE_APP_ID", raising=False)
+    monkeypatch.delenv("CASHFREE_SECRET_KEY", raising=False)
 
     res = client.post(
         "/api/payments/verify-payment",
         headers=headers,
         json={
             "order_id": order_id,
-            "provider_payment_id": "pay_fake123",
-            "provider_signature": "0" * 64,
         },
     )
     assert res.status_code == 503

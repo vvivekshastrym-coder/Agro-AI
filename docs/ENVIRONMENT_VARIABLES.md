@@ -13,7 +13,7 @@ Local secret files are excluded by `.gitignore`. Never paste secret values into 
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google OAuth integration. |
 | `GEMINI_API_KEY` | Generative AI provider integration. |
 | `OPENWEATHER_API_KEY` | Optional weather provider integration. |
-| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | Payment integration. |
+| `CASHFREE_APP_ID`, `CASHFREE_SECRET_KEY`, `CASHFREE_ENV` (`sandbox`/`production`) | Payment integration (Cashfree). The secret key also signs webhooks. |
 | `ENVIRONMENT`, `ALLOWED_ORIGINS` | Runtime mode and CORS allow-list. |
 | `RECAPTCHA_SECRET_KEY` | CAPTCHA verification. |
 

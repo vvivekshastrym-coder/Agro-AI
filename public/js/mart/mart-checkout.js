@@ -5,7 +5,7 @@
 (function () {
   'use strict';
   var API = '/api/mart/v1';
-  var RZP_SRC = 'https://checkout.razorpay.com/v1/checkout.js';
+  var CF_SRC = 'https://sdk.cashfree.com/js/v3/cashfree.js';
 
   function esc(v) {
     return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
@@ -153,27 +153,23 @@
 
   function loadScript(src) {
     return new Promise(function (ok, bad) {
-      if (window.Razorpay) return ok();
+      if (window.Cashfree) return ok();
       var s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = function () { bad(new Error('Payment window could not be opened.')); };
       document.head.appendChild(s);
     });
   }
 
   function payOnline(order, pay) {
-    loadScript(RZP_SRC).then(function () {
-      var rzp = new window.Razorpay({
-        key: pay.key_id, order_id: pay.gateway_order_id, amount: pay.amount_paise, currency: pay.currency,
-        name: 'Agro AI Mart', description: 'Order ' + order.order_number,
-        handler: function (resp) {
-          // The server verifies the signature AND asks the gateway before marking the order paid.
-          call('/orders/' + order.id + '/payment/verify', 'POST', {
-            razorpay_order_id: resp.razorpay_order_id, razorpay_payment_id: resp.razorpay_payment_id, razorpay_signature: resp.razorpay_signature,
-          }).catch(function () { /* the webhook will still confirm it */ }).then(function () { location.hash = 'o/' + order.id; });
-        },
-        modal: { ondismiss: function () { location.hash = 'o/' + order.id; } },
-      });
-      rzp.open();
-    }).catch(function () { location.hash = 'o/' + order.id; });
+    loadScript(CF_SRC).then(function () {
+      // The modal resolves when the customer finishes or closes it. Either way the SERVER asks Cashfree for the
+      // real status before marking the order paid; the browser result is never trusted.
+      return window.Cashfree({ mode: pay.mode }).checkout({ paymentSessionId: pay.payment_session_id, redirectTarget: '_modal' });
+    }).catch(function () { /* closed or failed to open: the server still checks below */ })
+      .then(function () {
+        return call('/orders/' + order.id + '/payment/verify', 'POST', { gateway_order_id: pay.gateway_order_id })
+          .catch(function () { /* the webhook will still confirm it */ });
+      })
+      .then(function () { location.hash = 'o/' + order.id; });
   }
 
   // ── Orders ──────────────────────────────────────────────────────────────

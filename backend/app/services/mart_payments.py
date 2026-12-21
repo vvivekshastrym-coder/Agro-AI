@@ -1,27 +1,31 @@
-"""Agro AI Mart Phase 2 — payment gateway adapter (Razorpay, documented test mode).
+"""Agro AI Mart Phase 2 — payment gateway adapter (Cashfree Payments, sandbox by default).
 
 Rules:
 * Keys come ONLY from server environment variables and are never logged, returned or printed:
-    MART_PAYMENT_PROVIDER=razorpay, RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET
-  The key *id* is public by design (Razorpay Checkout needs it in the browser); the secrets never leave the server.
-* Live keys are refused unless MART_PAYMENTS_ALLOW_LIVE=true is set deliberately (MANUAL STEP after legal/CA sign-off).
-* A payment is trusted only after (a) the checkout signature verifies AND the server fetches the payment from the
-  gateway, or (b) a webhook whose HMAC signature over the raw body verifies. Frontend "success" alone is never trusted.
-* Split settlement: when enabled, the gateway order carries a Route transfer to the seller's linked account for
-  the seller payout (held until delivery), so Agro AI never holds the seller's money. Without a linked account,
-  online payment is unavailable for that seller.
+    MART_PAYMENT_PROVIDER=cashfree, CASHFREE_APP_ID, CASHFREE_SECRET_KEY, CASHFREE_ENV=sandbox|production
+  The app id is public by design; the secret key never leaves the server. Cashfree signs webhooks with the
+  same secret key, so there is no separate webhook secret.
+* Production is refused unless MART_PAYMENTS_ALLOW_LIVE=true is set deliberately (MANUAL STEP after legal/CA sign-off).
+* A payment is trusted only after (a) the server fetches the order's payments from Cashfree and sees SUCCESS, or
+  (b) a webhook whose HMAC signature over timestamp+raw body verifies. Frontend "success" alone is never trusted.
+* Cashfree amounts are in RUPEES (decimal); the rest of Agro AI uses paise. Conversion happens only in this module.
+* Split settlement: when enabled, the Cashfree order carries an Easy Split instruction to the seller's vendor id
+  (``gateway_linked_account_id``). Without a vendor id, online payment is unavailable for that seller.
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import os
+from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional
 
 import httpx
 
-API_BASE = "https://api.razorpay.com/v1"
+API_VERSION_DEFAULT = "2025-01-01"
 TIMEOUT = 15.0
+_BASES = {"sandbox": "https://sandbox.cashfree.com/pg", "production": "https://api.cashfree.com/pg"}
 
 
 class GatewayError(Exception):
@@ -32,16 +36,20 @@ def provider() -> str:
     return (os.getenv("MART_PAYMENT_PROVIDER") or "").strip().lower()
 
 
-def _key_id() -> str:
-    return (os.getenv("RAZORPAY_KEY_ID") or "").strip()
+def _app_id() -> str:
+    return (os.getenv("CASHFREE_APP_ID") or "").strip()
 
 
-def _key_secret() -> str:
-    return (os.getenv("RAZORPAY_KEY_SECRET") or "").strip()
+def _secret() -> str:
+    return (os.getenv("CASHFREE_SECRET_KEY") or "").strip()
 
 
-def _webhook_secret() -> str:
-    return (os.getenv("RAZORPAY_WEBHOOK_SECRET") or "").strip()
+def _env() -> str:
+    return "production" if (os.getenv("CASHFREE_ENV") or "sandbox").strip().lower() in ("production", "prod", "live") else "sandbox"
+
+
+def _api_version() -> str:
+    return (os.getenv("CASHFREE_API_VERSION") or API_VERSION_DEFAULT).strip()
 
 
 def live_allowed() -> bool:
@@ -49,15 +57,14 @@ def live_allowed() -> bool:
 
 
 def mode() -> Optional[str]:
-    kid = _key_id()
-    if not kid:
+    if not _app_id():
         return None
-    return "test" if kid.startswith("rzp_test_") else "live"
+    return "test" if _env() == "sandbox" else "live"
 
 
 def configured() -> bool:
-    """True only when every key is present and (unless explicitly allowed) the keys are test-mode keys."""
-    if provider() != "razorpay" or not (_key_id() and _key_secret() and _webhook_secret()):
+    """True only when both keys are present and (unless explicitly allowed) the environment is sandbox."""
+    if provider() != "cashfree" or not (_app_id() and _secret()):
         return False
     return mode() == "test" or live_allowed()
 
@@ -65,76 +72,105 @@ def configured() -> bool:
 def status() -> Dict[str, Any]:
     """Safe status for the admin console — never includes key values."""
     return {"provider": provider() or None, "configured": configured(), "mode": mode(),
-            "key_id_present": bool(_key_id()), "key_secret_present": bool(_key_secret()),
-            "webhook_secret_present": bool(_webhook_secret()), "live_allowed": live_allowed()}
+            "key_id_present": bool(_app_id()), "key_secret_present": bool(_secret()),
+            "webhook_secret_present": bool(_secret()), "live_allowed": live_allowed()}
 
 
-def public_checkout_key() -> Optional[str]:
-    return _key_id() if configured() else None
+def checkout_mode() -> Optional[str]:
+    """Value for the browser SDK's ``load({mode})`` — 'sandbox' or 'production'. None when not configured."""
+    return _env() if configured() else None
 
 
-def _client() -> httpx.Client:
-    return httpx.Client(base_url=API_BASE, auth=(_key_id(), _key_secret()), timeout=TIMEOUT)
+# ─── rupees <-> paise ─────────────────────────────────────────────────────────
+def paise_to_rupees(paise: int) -> float:
+    return float((Decimal(int(paise)) / Decimal(100)).quantize(Decimal("0.01")))
 
 
-def _call(method: str, path: str, json: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def rupees_to_paise(value: Any) -> int:
+    try:
+        return int((Decimal(str(value)) * 100).quantize(Decimal("1")))
+    except (InvalidOperation, ValueError, TypeError):
+        return -1
+
+
+# ─── HTTP ─────────────────────────────────────────────────────────────────────
+def _headers() -> Dict[str, str]:
+    return {"x-client-id": _app_id(), "x-client-secret": _secret(), "x-api-version": _api_version(),
+            "Content-Type": "application/json", "Accept": "application/json"}
+
+
+def _call(method: str, path: str, json: Optional[Dict[str, Any]] = None) -> Any:
     if not configured():
         raise GatewayError("Online payment is not configured.")
     try:
-        with _client() as c:
+        with httpx.Client(base_url=_BASES[_env()], headers=_headers(), timeout=TIMEOUT) as c:
             r = c.request(method, path, json=json)
     except httpx.HTTPError:
         raise GatewayError("The payment gateway could not be reached. Please try again.")
     if r.status_code >= 400:
         try:
-            desc = (r.json().get("error") or {}).get("description") or ""
+            desc = str(r.json().get("message") or "")
         except Exception:
             desc = ""
         raise GatewayError(f"The payment gateway refused the request ({r.status_code}). {desc[:160]}".strip())
     return r.json()
 
 
-def create_order(amount_paise: int, receipt: str, notes: Dict[str, str],
-                 transfers: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
-    body: Dict[str, Any] = {"amount": int(amount_paise), "currency": "INR", "receipt": receipt[:40],
-                            "notes": {k: str(v)[:250] for k, v in notes.items()}, "payment_capture": 1}
-    if transfers:
-        body["transfers"] = transfers
-    return _call("POST", "/orders", body)
+def create_order(amount_paise: int, order_id: str, notes: Dict[str, str], *, customer_id: str, customer_phone: str,
+                 customer_name: Optional[str] = None, customer_email: Optional[str] = None,
+                 splits: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+    """Create a Cashfree order. ``order_id`` is our own unique reference (we use the Mart order number).
+    Returns a normalised dict: id, amount (paise), currency, payment_session_id."""
+    cust: Dict[str, Any] = {"customer_id": customer_id[:50], "customer_phone": customer_phone}
+    if customer_name:
+        cust["customer_name"] = customer_name[:100]
+    if customer_email:
+        cust["customer_email"] = customer_email
+    body: Dict[str, Any] = {"order_id": order_id[:50], "order_amount": paise_to_rupees(amount_paise), "order_currency": "INR",
+                            "customer_details": cust, "order_note": "Agro AI order",
+                            "order_tags": {k: str(v)[:255] for k, v in list(notes.items())[:10]}}
+    if splits:
+        body["order_splits"] = splits
+    r = _call("POST", "/orders", body)
+    return {"id": r.get("order_id"), "amount": rupees_to_paise(r.get("order_amount")),
+            "currency": r.get("order_currency"), "payment_session_id": r.get("payment_session_id"),
+            "status": r.get("order_status")}
 
 
-def fetch_payment(payment_id: str) -> Dict[str, Any]:
-    return _call("GET", f"/payments/{payment_id}")
+def fetch_order_payments(order_id: str) -> List[Dict[str, Any]]:
+    """Every payment attempt on the order, normalised: id, status (SUCCESS|FAILED|PENDING|…), amount (paise), currency."""
+    rows = _call("GET", f"/orders/{order_id}/payments")
+    out: List[Dict[str, Any]] = []
+    for p in rows if isinstance(rows, list) else []:
+        out.append({"id": str(p.get("cf_payment_id") or ""), "status": str(p.get("payment_status") or "").upper(),
+                    "amount": rupees_to_paise(p.get("payment_amount")), "currency": str(p.get("payment_currency") or "INR"),
+                    "error": str((p.get("error_details") or {}).get("error_description") or "")})
+    return out
 
 
-def refund(payment_id: str, amount_paise: int, notes: Dict[str, str], reverse_transfers: bool) -> Dict[str, Any]:
-    body: Dict[str, Any] = {"amount": int(amount_paise), "speed": "normal",
-                            "notes": {k: str(v)[:250] for k, v in notes.items()}}
-    if reverse_transfers:
-        body["reverse_all"] = 1   # pull the seller's share back from the linked account for the refund
-    return _call("POST", f"/payments/{payment_id}/refund", body)
+def refund(order_id: str, refund_id: str, amount_paise: int, note: str) -> Dict[str, Any]:
+    """Refund against the Cashfree order. Returns a normalised dict: id, status (processed|pending)."""
+    body = {"refund_amount": paise_to_rupees(amount_paise), "refund_id": refund_id[:40],
+            "refund_note": note[:100], "refund_speed": "STANDARD"}
+    r = _call("POST", f"/orders/{order_id}/refunds", body)
+    return {"id": r.get("refund_id") or refund_id,
+            "status": "processed" if str(r.get("refund_status") or "").upper() == "SUCCESS" else "pending"}
 
 
-def _hmac_hex(secret: str, message: bytes) -> str:
-    return hmac.new(secret.encode(), message, hashlib.sha256).hexdigest()
+# ─── webhook ──────────────────────────────────────────────────────────────────
+def webhook_signature(timestamp: str, raw_body: bytes, secret: Optional[str] = None) -> str:
+    """base64( HMAC-SHA256(secret, timestamp + raw body) ) — Cashfree's documented scheme."""
+    key = (secret if secret is not None else _secret()).encode()
+    return base64.b64encode(hmac.new(key, timestamp.encode() + raw_body, hashlib.sha256).digest()).decode()
 
 
-def verify_checkout_signature(gateway_order_id: str, gateway_payment_id: str, signature: str) -> bool:
-    secret = _key_secret()
-    if not (secret and gateway_order_id and gateway_payment_id and signature):
+def verify_webhook_signature(raw_body: bytes, signature: Optional[str], timestamp: Optional[str]) -> bool:
+    if not (_secret() and signature and timestamp):
         return False
-    expected = _hmac_hex(secret, f"{gateway_order_id}|{gateway_payment_id}".encode())
-    return hmac.compare_digest(expected, signature.strip())
+    return hmac.compare_digest(webhook_signature(timestamp.strip(), raw_body), signature.strip())
 
 
-def verify_webhook_signature(raw_body: bytes, signature: Optional[str]) -> bool:
-    secret = _webhook_secret()
-    if not (secret and signature):
-        return False
-    return hmac.compare_digest(_hmac_hex(secret, raw_body), signature.strip())
-
-
-def route_transfer(linked_account_id: str, amount_paise: int, order_number: str) -> Dict[str, Any]:
-    """Razorpay Route transfer created with the order; held until the order is delivered (released manually/by ops)."""
-    return {"account": linked_account_id, "amount": int(amount_paise), "currency": "INR",
-            "notes": {"order_number": order_number}, "linked_account_notes": ["order_number"], "on_hold": 1}
+def split_instruction(vendor_id: str, amount_paise: int, order_number: str) -> Dict[str, Any]:
+    """Easy Split instruction created with the order: the seller's share goes to their Cashfree vendor."""
+    return {"vendor_id": vendor_id, "amount": paise_to_rupees(amount_paise),
+            "tags": {"order_number": order_number}}

@@ -86,10 +86,10 @@ DEFAULT_DATA_SOURCES = [
     },
     {
         "key": "razorpay_payments",
-        "provider_name": "Razorpay Payment Gateway",
+        "provider_name": "Cashfree Payment Gateway",
         "provider_type": "payment_api",
         "department_slug": "finance",
-        "endpoint_reference": "https://api.razorpay.com/v1/",
+        "endpoint_reference": "https://api.cashfree.com/pg/",
         "supported_modules": ["subscriptions", "marketplace"],
         "priority": 1,
         "freshness_threshold_hours": 24,
@@ -123,7 +123,7 @@ def _provider_auth_configured(key: str) -> bool:
     if key == "osrm_google_routing":
         return True  # OSRM available; Google Maps optional
     if key == "razorpay_payments":
-        return bool(os.getenv("RAZORPAY_KEY_ID") and os.getenv("RAZORPAY_KEY_SECRET"))
+        return bool(os.getenv("CASHFREE_APP_ID") and os.getenv("CASHFREE_SECRET_KEY"))
     if key == "sentinel2_satellite":
         return False
     return False

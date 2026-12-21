@@ -1499,7 +1499,7 @@ class PaymentOrder(Base):
     amount_minor = Column(Integer, nullable=False)
     currency = Column(String(10), default='INR', nullable=False)
     status = Column(String(20), default='created', nullable=False) # created, attempted, paid, failed, refunded
-    provider = Column(String(30), default='razorpay', nullable=False)
+    provider = Column(String(30), default='cashfree', nullable=False)
     provider_order_id = Column(String(100), unique=True, nullable=True)
     receipt = Column(String(100), nullable=True)
     notes = Column(JSON, default=dict, nullable=True)
@@ -1516,7 +1516,7 @@ class PaymentTransaction(Base):
     amount_minor = Column(Integer, nullable=False)
     currency = Column(String(10), default='INR', nullable=False)
     status = Column(String(20), nullable=False) # success, failed, refunded, pending
-    provider = Column(String(30), default='razorpay', nullable=False)
+    provider = Column(String(30), default='cashfree', nullable=False)
     provider_payment_id = Column(String(100), unique=True, nullable=True)
     provider_signature = Column(String(255), nullable=True)
     error_code = Column(String(50), nullable=True)
@@ -1528,7 +1528,7 @@ class PaymentWebhookEvent(Base):
     __tablename__ = 'payment_webhook_events'
 
     id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
-    provider = Column(String(30), default='razorpay', nullable=False)
+    provider = Column(String(30), default='cashfree', nullable=False)
     provider_event_id = Column(String(100), nullable=False)
     event_type = Column(String(100), nullable=False)
     payload = Column(JSON, nullable=False)

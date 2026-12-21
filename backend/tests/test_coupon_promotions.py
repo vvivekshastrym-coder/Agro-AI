@@ -37,11 +37,10 @@ def auth(sub):
     return {"Authorization": f"Bearer {token(sub)}"}
 
 def test_coupon_discount_applied_on_checkout(monkeypatch):
-    async def fake_create_provider_order(amount_minor, currency, receipt):
-        return {"id": f"order_{uuid.uuid4().hex}", "amount": amount_minor, "currency": currency, "receipt": receipt, "status": "created"}
+    async def fake_create_provider_order(amount_minor, currency, order_id, user):
+        return {"id": order_id, "amount": amount_minor, "currency": currency, "payment_session_id": "session_test", "status": "ACTIVE"}
 
-    monkeypatch.setattr(payment_router, "get_razorpay_key_id", lambda: "rzp_test_isolated")
-    monkeypatch.setattr(payment_router, "create_razorpay_order", fake_create_provider_order)
+    monkeypatch.setattr(payment_router, "create_cashfree_order", fake_create_provider_order)
     db = SessionLocal()
     # 1. Setup Super Admin
     admin_sub = "test_sa_admin"

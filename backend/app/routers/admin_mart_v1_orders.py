@@ -206,7 +206,7 @@ async def put_pin(pincode: str, body: PinIn, request: Request, db: Session = Dep
 
 # ─── Seller payout account for split settlement (Super Admin) ────────────────
 class PayoutAccount(Strict):
-    gateway_linked_account_id: Optional[str] = Field(None, pattern=r"^acc_[A-Za-z0-9]{6,40}$")
+    gateway_linked_account_id: Optional[str] = Field(None, pattern=r"^[A-Za-z0-9_]{3,50}$")
 
 
 @router.put("/sellers/{seller_id}/payout-account")
@@ -228,7 +228,7 @@ async def set_payout_account(seller_id: str, body: PayoutAccount, request: Reque
 async def payments_status(db: Session = Depends(get_db), a: AdminUser = Depends(require_read)):
     s = C.get_settings(db)
     return {"gateway": G.status(), "split_settlement_enabled": bool(s.get("split_settlement_enabled")),
-            "webhook_path": "/api/mart/v1/payments/webhook/razorpay"}
+            "webhook_path": "/api/payments/webhook"}
 
 
 @router.get("/payments/events")

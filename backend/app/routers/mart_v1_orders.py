@@ -258,16 +258,14 @@ async def cancel_my_order(order_id: str, body: ReasonIn, db: Session = Depends(g
 
 
 class VerifyIn(Strict):
-    razorpay_order_id: str = Field(..., min_length=5, max_length=64)
-    razorpay_payment_id: str = Field(..., min_length=5, max_length=64)
-    razorpay_signature: str = Field(..., min_length=10, max_length=200)
+    gateway_order_id: str = Field(..., min_length=5, max_length=64)
 
 
 @router.post("/orders/{order_id}/payment/verify")
 async def verify_payment(order_id: str, body: VerifyIn, db: Session = Depends(get_db), user: User = Depends(require_member)):
     o = _own_order(db, user, order_id)
     try:
-        result = O.verify_client_payment(db, o, body.razorpay_order_id, body.razorpay_payment_id, body.razorpay_signature)
+        result = O.verify_client_payment(db, o, body.gateway_order_id)
     except C.RuleError as e:
         db.rollback()
         raise _rule(e)
@@ -355,15 +353,15 @@ async def reply_ticket(ticket_id: str, body: MessageIn, request: Request, db: Se
 
 
 # ─── Gateway webhook (no user auth; HMAC-verified, deduplicated) ─────────────
-@router.post("/payments/webhook/razorpay")
-async def razorpay_webhook(request: Request, db: Session = Depends(get_db),
-                           x_razorpay_signature: Optional[str] = Header(None),
-                           x_razorpay_event_id: Optional[str] = Header(None)):
+@router.post("/payments/webhook/cashfree")
+async def cashfree_webhook(request: Request, db: Session = Depends(get_db),
+                           x_webhook_signature: Optional[str] = Header(None),
+                           x_webhook_timestamp: Optional[str] = Header(None)):
     raw = await request.body()
     if len(raw) > 256 * 1024:
         raise _err(413, "PAYLOAD_TOO_LARGE", "Payload too large.")
     try:
-        out = O.handle_webhook(db, raw, x_razorpay_signature, x_razorpay_event_id)
+        out = O.handle_webhook(db, raw, x_webhook_signature, x_webhook_timestamp)
         db.commit()
     except C.RuleError as e:
         db.rollback()

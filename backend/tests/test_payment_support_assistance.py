@@ -93,11 +93,10 @@ def test_payment_support_assistance_flow(db_session, monkeypatch):
         db_session.add(ver)
         db_session.commit()
 
-        async def fake_create_provider_order(amount_minor, currency, receipt):
-            return {"id": f"order_{uuid.uuid4().hex}", "amount": amount_minor, "currency": currency, "receipt": receipt, "status": "created"}
+        async def fake_create_provider_order(amount_minor, currency, order_id, user):
+            return {"id": order_id, "amount": amount_minor, "currency": currency, "payment_session_id": "session_test", "status": "ACTIVE"}
 
-        monkeypatch.setattr(payment_router, "get_razorpay_key_id", lambda: "rzp_test_isolated")
-        monkeypatch.setattr(payment_router, "create_razorpay_order", fake_create_provider_order)
+        monkeypatch.setattr(payment_router, "create_cashfree_order", fake_create_provider_order)
 
         sa_token = create_admin_jwt(sa_user.id, sa_user.email, sa_user.full_name, "super_admin")
         farmer_token = create_admin_jwt(farmer.id, farmer.email, farmer.full_name, "farmer")

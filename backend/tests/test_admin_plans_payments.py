@@ -6,7 +6,7 @@
 - Phase 7: Tamper-evident admin audit logs & data requests
 """
 import os, sys, tempfile, time, datetime, uuid
-import hashlib, hmac, json
+import base64, hashlib, hmac, json
 import pytest
 import jwt
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -127,19 +127,17 @@ def test_plan_lifecycle_and_publishing():
 def test_payment_order_and_subscription_activation(monkeypatch):
     """Checkout correctly charges server-side price and activates user subscription."""
     buyer_auth = auth("farmer_suresh")
-    payment_secret = "test-only-razorpay-secret"
-    provider_order_id = f"order_{uuid.uuid4().hex}"
-    monkeypatch.setattr(payment_router, "get_razorpay_key_id", lambda: "rzp_test_isolated")
-    monkeypatch.setattr(payment_router, "get_razorpay_key_secret", lambda: payment_secret)
+    cf_payment_id = str(uuid.uuid4().int)[:10]
+    attempts = []
 
-    async def fake_create_provider_order(amount_minor, currency, receipt):
-        return {"id": provider_order_id, "amount": amount_minor, "currency": currency, "receipt": receipt, "status": "created"}
+    async def fake_create_provider_order(amount_minor, currency, order_id, user):
+        return {"id": order_id, "amount": amount_minor, "currency": currency, "payment_session_id": "session_test", "status": "ACTIVE"}
 
-    async def fake_get_provider_payment(payment_id):
-        return {"id": payment_id, "order_id": provider_order_id, "amount": order_data["amount_minor"], "currency": order_data["currency"], "status": "captured"}
+    async def fake_get_provider_payments(provider_order_id):
+        return attempts
 
-    monkeypatch.setattr(payment_router, "create_razorpay_order", fake_create_provider_order)
-    monkeypatch.setattr(payment_router, "get_razorpay_payment", fake_get_provider_payment)
+    monkeypatch.setattr(payment_router, "create_cashfree_order", fake_create_provider_order)
+    monkeypatch.setattr(payment_router, "get_cashfree_payments", fake_get_provider_payments)
 
     # Fetch published plans
     plans = client.get("/api/plans").json()
@@ -155,17 +153,21 @@ def test_payment_order_and_subscription_activation(monkeypatch):
     assert order_res.status_code == 200
     order_data = order_res.json()
     assert order_data["amount_minor"] == expected_price
-    assert order_data["provider_order_id"] == provider_order_id
+    assert order_data["provider"] == "cashfree" and order_data["payment_session_id"] == "session_test"
+    assert order_data["provider_order_id"] == order_data["order_id"]
     order_id = order_data["order_id"]
 
-    # Verify payment
-    tx_id = f"pay_{uuid.uuid4().hex[:8]}"
-    signature = hmac.new(payment_secret.encode(), f"{provider_order_id}|{tx_id}".encode(), hashlib.sha256).hexdigest()
-    verify_res = client.post("/api/payments/verify-payment", headers=buyer_auth, json={
-        "order_id": order_id,
-        "provider_payment_id": tx_id,
-        "provider_signature": signature
-    })
+    # Not paid yet at the provider: the browser saying "done" is not enough
+    attempts.append({"id": cf_payment_id, "status": "PENDING", "amount": order_data["amount_minor"], "currency": order_data["currency"]})
+    not_yet = client.post("/api/payments/verify-payment", headers=buyer_auth, json={"order_id": order_id})
+    assert not_yet.status_code == 409 and not_yet.json()["detail"]["error"]["code"] == "PAYMENT_NOT_RECONCILED"
+    # A SUCCESS for the wrong amount is refused too
+    attempts[0] = {**attempts[0], "status": "SUCCESS", "amount": 100}
+    assert client.post("/api/payments/verify-payment", headers=buyer_auth, json={"order_id": order_id}).status_code == 409
+
+    # Verify payment: provider confirms SUCCESS for the exact amount
+    attempts[0] = {**attempts[0], "amount": order_data["amount_minor"]}
+    verify_res = client.post("/api/payments/verify-payment", headers=buyer_auth, json={"order_id": order_id})
     assert verify_res.status_code == 200
     assert verify_res.json()["success"] is True
     assert verify_res.json()["status"] == "active"
@@ -212,26 +214,19 @@ def test_entitlement_usage_quota_enforcement():
 
 def test_webhook_idempotency(monkeypatch):
     """Duplicate provider event IDs are safely ignored without duplicate processing."""
-    event_id = f"evt_{uuid.uuid4().hex[:12]}"
     payload = {
-        "event_id": event_id,
-        "event": "subscription.activated",
-        "payload": {
-            "payment": {
-                "entity": {
-                    "id": f"pay_{uuid.uuid4().hex[:8]}",
-                    "order_id": "non_existent_order",
-                    "method": "upi"
-                }
-            }
-        }
+        "type": "PAYMENT_USER_DROPPED_WEBHOOK",
+        "event_time": "2026-01-01T10:00:00+05:30",
+        "data": {"order": {"order_id": f"non_existent_{uuid.uuid4().hex[:8]}"}, "payment": {"cf_payment_id": "1"}},
     }
 
     webhook_secret = "test-only-webhook-secret"
     body = json.dumps(payload, separators=(",", ":")).encode()
-    signature = hmac.new(webhook_secret.encode(), body, hashlib.sha256).hexdigest()
-    headers = {"x-razorpay-signature": signature, "x-razorpay-event-id": event_id}
-    monkeypatch.setattr(payment_router, "get_razorpay_webhook_secret", lambda: webhook_secret)
+    timestamp = str(int(datetime.datetime.now().timestamp() * 1000))
+    signature = base64.b64encode(hmac.new(webhook_secret.encode(), timestamp.encode() + body, hashlib.sha256).digest()).decode()
+    headers = {"x-webhook-signature": signature, "x-webhook-timestamp": timestamp}
+    monkeypatch.setattr(payment_router, "get_cashfree_secret", lambda: webhook_secret)
+    monkeypatch.setattr(payment_router.G, "_secret", lambda: webhook_secret)
 
     # First delivery
     res1 = client.post("/api/payments/webhook", content=body, headers={**headers, "content-type": "application/json"})
@@ -245,14 +240,22 @@ def test_webhook_idempotency(monkeypatch):
 
 
 def test_webhook_rejects_unsigned_event(monkeypatch):
-    monkeypatch.setattr(payment_router, "get_razorpay_webhook_secret", lambda: "test-secret")
+    monkeypatch.setattr(payment_router, "get_cashfree_secret", lambda: "test-secret")
+    monkeypatch.setattr(payment_router.G, "_secret", lambda: "test-secret")
     response = client.post(
         "/api/payments/webhook",
-        content=b'{"event":"order.paid"}',
-        headers={"content-type": "application/json", "x-razorpay-event-id": "evt_unsigned_test"},
+        content=b'{"type":"PAYMENT_SUCCESS_WEBHOOK"}',
+        headers={"content-type": "application/json"},
     )
     assert response.status_code == 400
     assert response.json()["detail"]["error"]["code"] == "WEBHOOK_SIGNATURE_REQUIRED"
+    forged = client.post(
+        "/api/payments/webhook",
+        content=b'{"type":"PAYMENT_SUCCESS_WEBHOOK"}',
+        headers={"content-type": "application/json", "x-webhook-signature": "Zm9yZ2Vk", "x-webhook-timestamp": "1"},
+    )
+    assert forged.status_code == 400
+    assert forged.json()["detail"]["error"]["code"] == "INVALID_WEBHOOK_SIGNATURE"
 
 
 def test_admin_audit_logs_recorded():

@@ -9,6 +9,7 @@ import hmac
 import json
 import secrets
 import threading
+import time
 import uuid
 
 import pytest
@@ -31,49 +32,51 @@ START_USERS = len(P1.CREATED_USERS)
 PIN_POD, PIN_NO_POD, PIN_NONE = "560001", "560002", "560099"
 FEE = 4000
 POD_LIMIT = 200000
-WEBHOOK_SECRET = secrets.token_hex(16)
 KEY_SECRET = secrets.token_hex(16)
 
 
-# ─── fake gateway (documented Razorpay shapes, no network) ───────────────────
+# ─── fake gateway (documented Cashfree shapes, no network) ───────────────────
 class FakeGateway:
     def __init__(self):
         self.orders, self.payments, self.refunds = {}, {}, []
         self.fail_create = False
 
-    def create_order(self, amount_paise, receipt, notes, transfers=None):
+    def create_order(self, amount_paise, order_id, notes, *, customer_id, customer_phone, customer_name=None,
+                     customer_email=None, splits=None):
         if self.fail_create:
             raise G.GatewayError("The payment gateway could not be reached. Please try again.")
-        oid = f"order_{uuid.uuid4().hex[:14]}"
-        self.orders[oid] = {"id": oid, "amount": amount_paise, "currency": "INR", "receipt": receipt, "transfers": transfers}
-        return dict(self.orders[oid])
+        assert len(customer_phone) == 10 and customer_phone.isdigit()
+        self.orders[order_id] = {"id": order_id, "amount": amount_paise, "currency": "INR", "splits": splits,
+                                 "payment_session_id": "session_" + uuid.uuid4().hex[:20], "status": "ACTIVE"}
+        self.payments[order_id] = []
+        return dict(self.orders[order_id])
 
-    def pay(self, gateway_order_id, amount=None, status="captured"):
-        pid = f"pay_{uuid.uuid4().hex[:14]}"
+    def pay(self, gateway_order_id, amount=None, status="SUCCESS"):
+        pid = str(uuid.uuid4().int)[:10]
         o = self.orders[gateway_order_id]
-        self.payments[pid] = {"id": pid, "order_id": gateway_order_id, "amount": o["amount"] if amount is None else amount,
-                              "currency": "INR", "status": status, "error_description": "card declined" if status == "failed" else None}
-        return pid
+        rec = {"id": pid, "order_id": gateway_order_id, "amount": o["amount"] if amount is None else amount,
+               "currency": "INR", "status": status, "error": "card declined" if status == "FAILED" else ""}
+        self.payments[gateway_order_id].append(rec)
+        return rec
 
-    def fetch_payment(self, payment_id):
-        return dict(self.payments[payment_id])
+    def fetch_order_payments(self, gateway_order_id):
+        return [dict(p) for p in self.payments[gateway_order_id]]
 
-    def refund(self, payment_id, amount_paise, notes, reverse_transfers):
-        rid = f"rfnd_{uuid.uuid4().hex[:14]}"
-        self.refunds.append({"id": rid, "payment_id": payment_id, "amount": amount_paise, "reverse_all": reverse_transfers})
-        return {"id": rid, "status": "pending", "amount": amount_paise}
+    def refund(self, order_id, refund_id, amount_paise, note):
+        self.refunds.append({"id": refund_id, "order_id": order_id, "amount": amount_paise})
+        return {"id": refund_id, "status": "pending"}
 
 
 @pytest.fixture(autouse=True)
 def gateway(monkeypatch, tmp_path):
     fake = FakeGateway()
-    monkeypatch.setenv("MART_PAYMENT_PROVIDER", "razorpay")
-    monkeypatch.setenv("RAZORPAY_KEY_ID", "rzp_test_" + secrets.token_hex(6))
-    monkeypatch.setenv("RAZORPAY_KEY_SECRET", KEY_SECRET)
-    monkeypatch.setenv("RAZORPAY_WEBHOOK_SECRET", WEBHOOK_SECRET)
+    monkeypatch.setenv("MART_PAYMENT_PROVIDER", "cashfree")
+    monkeypatch.setenv("CASHFREE_APP_ID", "TEST" + secrets.token_hex(6))
+    monkeypatch.setenv("CASHFREE_SECRET_KEY", KEY_SECRET)
+    monkeypatch.setenv("CASHFREE_ENV", "sandbox")
     monkeypatch.delenv("MART_PAYMENTS_ALLOW_LIVE", raising=False)
     monkeypatch.setattr(G, "create_order", fake.create_order)
-    monkeypatch.setattr(G, "fetch_payment", fake.fetch_payment)
+    monkeypatch.setattr(G, "fetch_order_payments", fake.fetch_order_payments)
     monkeypatch.setattr(G, "refund", fake.refund)
     monkeypatch.setattr(storage, "_LOCAL_DIR", str(tmp_path / "mart-media"))
     monkeypatch.setenv("MART_MEDIA_STORAGE", "local")
@@ -85,21 +88,26 @@ def gateway(monkeypatch, tmp_path):
     return fake
 
 
-def sign(raw: bytes) -> str:
-    return hmac.new(WEBHOOK_SECRET.encode(), raw, hashlib.sha256).hexdigest()
+def post_webhook(body: dict, signature=None, timestamp=None, path="/api/mart/v1/payments/webhook/cashfree"):
+    raw = json.dumps(body).encode()
+    ts = timestamp or str(int(time.time() * 1000))
+    sig = signature if signature is not None else G.webhook_signature(ts, raw, KEY_SECRET)
+    return client.post(path, content=raw, headers={"x-webhook-signature": sig, "x-webhook-timestamp": ts,
+                                                    "Content-Type": "application/json"})
 
 
-def webhook(event, entity_key, entity, event_id=None, signature=None):
-    raw = json.dumps({"event": event, "payload": {entity_key: {"entity": entity}}}).encode()
-    headers = {"X-Razorpay-Signature": signature if signature is not None else sign(raw), "Content-Type": "application/json"}
-    if event_id:
-        headers["X-Razorpay-Event-Id"] = event_id
-    return client.post("/api/mart/v1/payments/webhook/razorpay", content=raw, headers=headers)
+def payment_event(kind, rec, nonce=None, signature=None):
+    """kind: PAYMENT_SUCCESS_WEBHOOK | PAYMENT_FAILED_WEBHOOK. ``nonce`` makes a different (non-retry) delivery."""
+    body = {"data": {"order": {"order_id": rec["order_id"], "order_amount": rec["amount"] / 100, "order_currency": "INR"},
+                     "payment": {"cf_payment_id": rec["id"], "payment_status": rec["status"], "payment_amount": rec["amount"] / 100,
+                                 "payment_currency": rec["currency"], "payment_message": rec["error"] or "Transaction successful"}},
+            "event_time": nonce or "2026-01-01T10:00:00+05:30", "type": kind}
+    return post_webhook(body, signature=signature)
 
 
-def captured(fake, gateway_order_id, event_id=None, amount=None):
-    pid = fake.pay(gateway_order_id, amount=amount)
-    return pid, webhook("payment.captured", "payment", fake.payments[pid], event_id or f"evt_{uuid.uuid4().hex[:12]}")
+def captured(fake, gateway_order_id, nonce=None, amount=None):
+    rec = fake.pay(gateway_order_id, amount=amount)
+    return rec["id"], payment_event("PAYMENT_SUCCESS_WEBHOOK", rec, nonce)
 
 
 # ─── module setup ────────────────────────────────────────────────────────────
@@ -383,41 +391,51 @@ def test_online_payment_webhooks_failed_duplicate_and_forged(admins, gateway):
     h = customer()
     res = buy(h, pid, 1, method="online")
     o, pay = res["order"], res["payment"]
-    assert o["status"] == "pending_payment" and pay["key_id"].startswith("rzp_test_")
-    assert "secret" not in json.dumps(res).lower()
-    assert gateway.orders[pay["gateway_order_id"]]["transfers"][0]["on_hold"] == 1   # split settlement to seller
-    assert stock(pid) == 2                                                            # held
+    assert o["status"] == "pending_payment" and pay["provider"] == "cashfree" and pay["mode"] == "sandbox"
+    assert pay["payment_session_id"].startswith("session_")
+    assert KEY_SECRET not in json.dumps(res)
+    assert gateway.orders[pay["gateway_order_id"]]["splits"][0]["vendor_id"].startswith("acc_TEST")   # split settlement to seller
+    assert stock(pid) == 2                                                                            # held
     gid = pay["gateway_order_id"]
-    # forged webhook and a forged browser callback are refused
-    pid_fake = gateway.pay(gid)
-    assert webhook("payment.captured", "payment", gateway.payments[pid_fake], "evt_forged", signature="0" * 64).status_code == 400
-    r = client.post(f"/api/mart/v1/orders/{o['id']}/payment/verify", headers=h,
-                    json={"razorpay_order_id": gid, "razorpay_payment_id": pid_fake, "razorpay_signature": "f" * 64})
-    assert r.status_code == 400 and code(r) == "INVALID_SIGNATURE"
+    # forged webhook is refused; a browser "I paid" with no real payment at the gateway confirms nothing
+    rec_fake = gateway.pay(gid, status="PENDING")
+    assert payment_event("PAYMENT_SUCCESS_WEBHOOK", {**rec_fake, "status": "SUCCESS"}, signature="Zm9yZ2Vk").status_code == 400
+    r = client.post(f"/api/mart/v1/orders/{o['id']}/payment/verify", headers=h, json={"gateway_order_id": gid})
+    assert r.status_code == 200 and r.json()["result"] == "pending"
     assert client.get(f"/api/mart/v1/orders/{o['id']}", headers=h).json()["order"]["status"] == "pending_payment"
     # a failed attempt keeps the order payable
-    failed = gateway.pay(gid, status="failed")
-    r = webhook("payment.failed", "payment", gateway.payments[failed], "evt_fail_1")
+    failed = gateway.pay(gid, status="FAILED")
+    r = payment_event("PAYMENT_FAILED_WEBHOOK", failed)
     assert r.status_code == 200 and r.json()["result"] == "failed"
     assert client.get(f"/api/mart/v1/orders/{o['id']}", headers=h).json()["order"]["status"] == "pending_payment"
     # a wrong amount never confirms the order
-    _, r = captured(gateway, gid, "evt_short", amount=100)
+    _, r = captured(gateway, gid, "2026-01-01T10:01:00+05:30", amount=100)
     assert r.json()["result"] == "amount_mismatch"
     assert client.get(f"/api/mart/v1/orders/{o['id']}", headers=h).json()["order"]["status"] == "pending_payment"
-    # the real capture confirms once; a re-delivered event and a second event are both no-ops
-    pay_id, r = captured(gateway, gid, "evt_ok_1")
+    # the real success confirms once; a re-delivered (identical) event and a second event are both no-ops
+    pay_id, r = captured(gateway, gid, "2026-01-01T10:02:00+05:30")
     assert r.status_code == 200 and r.json()["result"] == "confirmed"
-    raw_entity = gateway.payments[pay_id]
-    assert webhook("payment.captured", "payment", raw_entity, "evt_ok_1").json()["status"] == "duplicate"
-    assert webhook("order.paid", "payment", raw_entity, "evt_ok_2").json()["result"] == "duplicate"
+    same = next(p for p in gateway.payments[gid] if p["id"] == pay_id)
+    assert payment_event("PAYMENT_SUCCESS_WEBHOOK", same, "2026-01-01T10:02:00+05:30").json()["status"] == "duplicate"
+    assert payment_event("PAYMENT_SUCCESS_WEBHOOK", same, "2026-01-01T10:03:00+05:30").json()["result"] == "duplicate"
     o2 = client.get(f"/api/mart/v1/orders/{o['id']}", headers=h).json()["order"]
     assert o2["status"] == "confirmed" and o2["payment_status"] == "paid"
     assert [e["status"] for e in o2["timeline"]].count("confirmed") == 1
     assert stock(pid) == 2
     events = client.get("/api/admin/mart/v1/payments/events", headers=admins["support"]).json()["events"]
-    assert {"evt_ok_1", "evt_ok_2", "evt_fail_1"} <= {e["event_id"] for e in events} and "evt_forged" not in {e["event_id"] for e in events}
+    types = [e["event_type"] for e in events]
+    assert types.count("PAYMENT_SUCCESS_WEBHOOK") >= 3 and "PAYMENT_FAILED_WEBHOOK" in types
     status = client.get("/api/admin/mart/v1/payments/status", headers=admins["support"]).json()["gateway"]
     assert status["configured"] is True and status["mode"] == "test" and KEY_SECRET not in json.dumps(status)
+
+
+def test_unsigned_or_stale_signature_webhooks_are_refused(admins, gateway):
+    raw = json.dumps({"data": {}, "type": "PAYMENT_SUCCESS_WEBHOOK"}).encode()
+    assert client.post("/api/mart/v1/payments/webhook/cashfree", content=raw).status_code == 400
+    # signature made over the body WITHOUT the timestamp is not accepted
+    import base64
+    bad = base64.b64encode(hmac.new(KEY_SECRET.encode(), raw, hashlib.sha256).digest()).decode()
+    assert post_webhook({"data": {}, "type": "PAYMENT_SUCCESS_WEBHOOK"}, signature=bad).status_code == 400
 
 
 def test_browser_callback_is_verified_with_the_gateway(admins, gateway):
@@ -425,16 +443,32 @@ def test_browser_callback_is_verified_with_the_gateway(admins, gateway):
     h = customer()
     res = buy(h, pid, 1, method="online")
     gid = res["payment"]["gateway_order_id"]
-    pay_id = gateway.pay(gid)
-    sig = hmac.new(KEY_SECRET.encode(), f"{gid}|{pay_id}".encode(), hashlib.sha256).hexdigest()
-    r = client.post(f"/api/mart/v1/orders/{res['order']['id']}/payment/verify", headers=h,
-                    json={"razorpay_order_id": gid, "razorpay_payment_id": pay_id, "razorpay_signature": sig})
+    gateway.pay(gid)
+    r = client.post(f"/api/mart/v1/orders/{res['order']['id']}/payment/verify", headers=h, json={"gateway_order_id": gid})
     assert r.status_code == 200 and r.json()["result"] == "confirmed" and r.json()["order"]["status"] == "confirmed"
     # the webhook arriving afterwards changes nothing
-    assert webhook("payment.captured", "payment", gateway.payments[pay_id], "evt_after_cb").json()["result"] == "duplicate"
+    rec = gateway.payments[gid][0]
+    assert payment_event("PAYMENT_SUCCESS_WEBHOOK", rec, "2026-01-01T11:00:00+05:30").json()["result"] == "duplicate"
+    # a different gateway order id cannot be verified through this order
+    assert client.post(f"/api/mart/v1/orders/{res['order']['id']}/payment/verify", headers=h,
+                       json={"gateway_order_id": "someoneelses1"}).status_code == 404
     # another customer cannot touch this order
     other = customer()
     assert client.get(f"/api/mart/v1/orders/{res['order']['id']}", headers=other).status_code == 404
+
+
+def test_unified_webhook_url_routes_mart_orders(admins, gateway):
+    """The single URL registered in the Cashfree dashboard (/api/payments/webhook) also serves Mart orders."""
+    _, _, pid = shop(admins)
+    h = customer()
+    res = buy(h, pid, 1, method="online")
+    rec = gateway.pay(res["payment"]["gateway_order_id"])
+    r = post_webhook({"data": {"order": {"order_id": rec["order_id"]},
+                               "payment": {"cf_payment_id": rec["id"], "payment_status": "SUCCESS", "payment_amount": rec["amount"] / 100,
+                                           "payment_currency": "INR"}},
+                      "event_time": "2026-01-01T12:00:00+05:30", "type": "PAYMENT_SUCCESS_WEBHOOK"}, path="/api/payments/webhook")
+    assert r.status_code == 200 and r.json()["result"] == "confirmed"
+    assert client.get(f"/api/mart/v1/orders/{res['order']['id']}", headers=h).json()["order"]["status"] == "confirmed"
 
 
 def test_gateway_failure_rolls_back_stock(admins, gateway):
@@ -501,7 +535,7 @@ def test_reservation_expiry_and_late_payment(admins, gateway, monkeypatch):
     assert r.json()["result"] == "refunded"
     o2 = client.get(f"/api/mart/v1/orders/{res2['order']['id']}", headers=h2).json()["order"]
     assert o2["status"] == "cancelled" and o2["payment_status"] == "refunded" and o2["refunds"][0]["amount_paise"] == o2["total_paise"]
-    assert gateway.refunds[-1]["reverse_all"] is True and stock(pid) == 0
+    assert gateway.refunds[-1]["amount"] == o2["total_paise"] and stock(pid) == 0
 
 
 def _seller_user(pid):
@@ -526,7 +560,12 @@ def test_cancel_refund_fulfilment_invoice_and_return(admins, gateway):
     assert stock(pid) == 5
     # refund webhook marks it processed
     rid = gateway.refunds[-1]["id"]
-    assert webhook("refund.processed", "refund", {"id": rid, "amount": o["total_paise"]}, f"evt_{rid}").json()["result"] == "refund_processed"
+    r = post_webhook({"data": {"refund": {"refund_id": rid, "order_id": res["payment"]["gateway_order_id"], "refund_status": "PENDING"}},
+                      "type": "REFUND_STATUS_WEBHOOK", "event_time": "t1"})
+    assert r.json()["result"] == "refund_still_pending"
+    r = post_webhook({"data": {"refund": {"refund_id": rid, "order_id": res["payment"]["gateway_order_id"], "refund_status": "SUCCESS"}},
+                      "type": "REFUND_STATUS_WEBHOOK", "event_time": "t2"})
+    assert r.json()["result"] == "refund_processed"
 
     # PoD order: seller fulfils, invoice issued at shipping, cash confirmed on delivery
     h2 = customer()

@@ -1756,7 +1756,7 @@ async def get_overview_metrics(admin: AdminUser = Depends(require_admin()), db: 
         PaymentOrder, PaymentTransaction.order_id == PaymentOrder.id
     ).join(User, PaymentOrder.user_id == User.id).filter(
         PaymentTransaction.status == "success",
-        PaymentTransaction.provider == "razorpay",
+        PaymentTransaction.provider.in_(("cashfree", "razorpay")),
         PaymentTransaction.provider_payment_id.isnot(None),
         PaymentOrder.status == "paid",
         User.is_test == False,
@@ -1765,7 +1765,7 @@ async def get_overview_metrics(admin: AdminUser = Depends(require_admin()), db: 
         PaymentOrder, PaymentTransaction.order_id == PaymentOrder.id
     ).join(User, PaymentOrder.user_id == User.id).filter(
         PaymentTransaction.status == "success",
-        PaymentTransaction.provider == "razorpay",
+        PaymentTransaction.provider.in_(("cashfree", "razorpay")),
         PaymentTransaction.provider_payment_id.isnot(None),
         PaymentOrder.status == "paid",
         User.is_test == False,
@@ -1866,14 +1866,14 @@ async def get_overview_metrics(admin: AdminUser = Depends(require_admin()), db: 
         "recent_audit_activity": recent_logs,
         "system_status": {
             "database": "Connected",
-            "payment_webhook": "Configured" if os.getenv("RAZORPAY_WEBHOOK_SECRET", "").strip() else "Not configured",
+            "payment_webhook": "Configured" if os.getenv("CASHFREE_SECRET_KEY", "").strip() else "Not configured",
             "mandi_directory_markets": mandi_markets_count,
             "weather_provider": "Open-Meteo fallback enabled; live health not probed",
             "super_admin_head": SUPER_ADMIN_EMAIL,
         },
         "payment_gateway_status": (
             "Configured" if all(os.getenv(name, "").strip() for name in (
-                "RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET", "RAZORPAY_WEBHOOK_SECRET"
+                "CASHFREE_APP_ID", "CASHFREE_SECRET_KEY"
             )) else "Not configured"
         ),
         "metrics_computed_at": datetime.datetime.now(datetime.timezone.utc).isoformat()
@@ -4134,7 +4134,7 @@ async def get_system_health_monitoring(
         {"name": "Anthropic Fallback LLM", "status": "healthy" if get_anthropic_api_key() else "not_configured", "detail": "claude-3-5-haiku" if get_anthropic_api_key() else "ANTHROPIC_API_KEY not set", "checked_at": now_iso},
         {"name": "Weather Provider (Open-Meteo / OWM)", "status": "healthy", "detail": "OpenWeather key set" if os.getenv("OPENWEATHER_API_KEY") else "Using Open-Meteo live weather", "checked_at": now_iso},
         {"name": "Mandi APMC Directory", "status": "healthy" if mandi_count > 0 else "degraded", "detail": f"{mandi_count} regulated markets indexed", "checked_at": now_iso},
-        {"name": "Payment Webhook (Razorpay)", "status": "healthy" if (os.getenv("RAZORPAY_KEY_ID") and os.getenv("RAZORPAY_WEBHOOK_SECRET")) else "not_configured", "detail": "Webhook secret verified" if os.getenv("RAZORPAY_WEBHOOK_SECRET") else "RAZORPAY_WEBHOOK_SECRET not set", "checked_at": now_iso},
+        {"name": "Payment Webhook (Cashfree)", "status": "healthy" if (os.getenv("CASHFREE_APP_ID") and os.getenv("CASHFREE_SECRET_KEY")) else "not_configured", "detail": "Webhook secret verified" if os.getenv("CASHFREE_SECRET_KEY") else "CASHFREE_SECRET_KEY not set", "checked_at": now_iso},
     ]
 
     modules = [
