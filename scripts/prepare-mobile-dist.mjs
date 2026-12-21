@@ -24,6 +24,7 @@ const filesToCopy = [
   'cookies.html',
   'delete-account.html',
   'drive.html',
+  'app-auth.html',
   'contact.html',
   'logistics.html',
   'mart.html',
