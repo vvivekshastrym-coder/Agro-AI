@@ -46,8 +46,16 @@ export default function Login() {
       return "farmer";
     }
   });
-  // Farmers see nothing about drivers; the switch is only for people who chose Driver.
-  const [showRoleSwitch] = useState(() => roleIntent === "driver");
+
+  const selectRoleIntent = (next: "farmer" | "driver") => {
+    setRoleIntent(next);
+    setError(null);
+    try {
+      localStorage.setItem("agro_role_intent", next);
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   function changeRole() {
     try {
@@ -328,19 +336,47 @@ export default function Login() {
     }
   }
 
+  useEffect(() => {
+    const resetLoadingOnReturn = () => {
+      if (document.visibilityState === "visible") {
+        setLoading(false);
+      }
+    };
+    document.addEventListener("visibilitychange", resetLoadingOnReturn);
+    window.addEventListener("focus", resetLoadingOnReturn);
+    return () => {
+      document.removeEventListener("visibilitychange", resetLoadingOnReturn);
+      window.removeEventListener("focus", resetLoadingOnReturn);
+    };
+  }, []);
+
   const handleGoogleSignIn = async () => {
     setError(null);
     setLoading(true);
     try {
-      const redirectUrl = `${window.location.origin}/auth/callback`;
-      const { error: oauthErr } = await supabase.auth.signInWithOAuth({
+      try {
+        localStorage.setItem("agro_role_intent", roleIntent);
+      } catch {
+        // ignore storage errors
+      }
+      const isNative = isNativeCapacitorRuntime();
+      const redirectUrl = isNative
+        ? "com.agroai.kisan://auth/callback"
+        : `${window.location.origin}/auth/callback`;
+      // In the app we open the browser ourselves, through the agroai.live bridge page, so the sign-in code can
+      // always be handed back to the app even if Supabase falls back to the website address.
+      const { data, error: oauthErr } = await supabase.auth.signInWithOAuth({
         provider: "google",
         options: {
           redirectTo: redirectUrl,
           queryParams: { prompt: "select_account" },
+          skipBrowserRedirect: isNative,
         },
       });
       if (oauthErr) throw oauthErr;
+      if (isNative && data?.url) {
+        window.location.href = `https://www.agroai.live/app-auth.html#${encodeURIComponent(data.url)}`;
+      }
     } catch (err) {
       setError(formatOAuthError(err));
       setLoading(false);
@@ -426,8 +462,8 @@ export default function Login() {
                 </p>
               </div>
 
-              {/* Farmer / Driver Intent Toggle (never grants role server-side) */}
-              {showRoleSwitch && <div
+              {/* Farmer / Driver Intent Toggle (matches reference design; server decides actual roles) */}
+              <div
                 role="radiogroup"
                 aria-label={isKn ? "ನಾನು ಈ ರೂಪದಲ್ಲಿ ಲಾಗಿನ್ ಆಗುತ್ತಿದ್ದೇನೆ" : "I am signing in as"}
                 className="grid grid-cols-2 gap-2 mb-4"
@@ -436,10 +472,7 @@ export default function Login() {
                   type="button"
                   role="radio"
                   aria-checked={roleIntent === "farmer"}
-                  onClick={() => {
-                    setRoleIntent("farmer");
-                    setError(null);
-                  }}
+                  onClick={() => selectRoleIntent("farmer")}
                   className={`flex min-h-[46px] items-center justify-center gap-2 rounded-xl border text-sm font-semibold ${
                     roleIntent === "farmer" ? "border-forest bg-leaf-pale text-forest" : "border-line bg-white text-ink"
                   }`}
@@ -451,10 +484,7 @@ export default function Login() {
                   type="button"
                   role="radio"
                   aria-checked={roleIntent === "driver"}
-                  onClick={() => {
-                    setRoleIntent("driver");
-                    setError(null);
-                  }}
+                  onClick={() => selectRoleIntent("driver")}
                   className={`flex min-h-[46px] items-center justify-center gap-2 rounded-xl border text-sm font-semibold ${
                     roleIntent === "driver" ? "border-forest bg-leaf-pale text-forest" : "border-line bg-white text-ink"
                   }`}
@@ -462,7 +492,7 @@ export default function Login() {
                   <Icon name="truck" size={18} />
                   {isKn ? "ನಾನು ಚಾಲಕ" : "I'm a Driver"}
                 </button>
-              </div>}
+              </div>
 
               {/* Google Sign-In */}
               <button
@@ -773,11 +803,21 @@ export default function Login() {
         <div className="text-center text-[11px] text-ink-soft pt-4 border-t border-line/60">
           <p className="leading-relaxed">
             {t.termsNotice}{" "}
-            <a href="/terms" target="_blank" rel="noopener noreferrer" className="underline text-forest font-semibold">
+            <a
+              href={isNativeCapacitorRuntime() ? "https://www.agroai.live/terms" : "/terms"}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline text-forest font-semibold"
+            >
               {t.termsLink}
             </a>{" "}
             ·{" "}
-            <a href="/privacy" target="_blank" rel="noopener noreferrer" className="underline text-forest font-semibold">
+            <a
+              href={isNativeCapacitorRuntime() ? "https://www.agroai.live/privacy" : "/privacy"}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline text-forest font-semibold"
+            >
               {t.privacyLink}
             </a>
           </p>

@@ -129,22 +129,55 @@ class AgroWebShell extends StatefulWidget {
 /// True for sign-in pages (Supabase auth / Google accounts) that open outside the app.
 bool isExternalSignIn(Uri url) =>
     (url.host.endsWith('.supabase.co') && url.path.startsWith('/auth/')) ||
-    url.host == 'accounts.google.com';
+    url.host == 'accounts.google.com' ||
+    (url.host.endsWith('agroai.live') && url.path == '/app-auth.html');
 
 class _AgroWebShellState extends State<AgroWebShell> with WidgetsBindingObserver {
+  static const _deepLinkChannel = MethodChannel('com.agroai.kisan/deeplink');
+
   InAppWebViewController? _web;
   bool _appCheckReady = false;
   int _progress = 0;
 
   /// Set when a sign-in page was opened in the phone's browser. The app's sign-in
   /// button waits for a page change that never happens inside the app, so when the
-  /// farmer comes back we reload the app to clear the waiting ("...") state.
+  /// farmer comes back without a deep-link callback we reload to clear the waiting state.
   bool _leftForSignIn = false;
+  String? _pendingAuthUrl;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _deepLinkChannel.setMethodCallHandler((call) async {
+      if (call.method == 'onAuthCallback' && call.arguments is String) {
+        _openAuthCallbackInApp(call.arguments as String);
+      }
+    });
+    _deepLinkChannel.invokeMethod<String>('getInitialLink').then((link) {
+      if (link != null && link.isNotEmpty) {
+        _openAuthCallbackInApp(link);
+      }
+    }).catchError((_) {});
+  }
+
+  void _openAuthCallbackInApp(String rawLink) {
+    final incoming = Uri.tryParse(rawLink);
+    if (incoming == null || incoming.scheme.toLowerCase() != 'com.agroai.kisan') return;
+    _leftForSignIn = false;
+    final target = Uri(
+      scheme: ShellOrigin.scheme,
+      host: ShellOrigin.host,
+      path: '/auth/callback',
+      query: incoming.hasQuery ? incoming.query : null,
+      fragment: incoming.hasFragment ? incoming.fragment : null,
+    ).toString();
+    final web = _web;
+    if (web != null) {
+      web.loadUrl(urlRequest: URLRequest(url: WebUri(target)));
+    } else {
+      _pendingAuthUrl = target;
+    }
   }
 
   @override
@@ -280,6 +313,11 @@ class _AgroWebShellState extends State<AgroWebShell> with WidgetsBindingObserver
               onWebViewCreated: (c) {
                 _web = c;
                 c.addJavaScriptHandler(handlerName: 'capacitor', callback: _capacitor);
+                final pending = _pendingAuthUrl;
+                if (pending != null) {
+                  _pendingAuthUrl = null;
+                  c.loadUrl(urlRequest: URLRequest(url: WebUri(pending)));
+                }
               },
               shouldInterceptRequest: (c, request) async =>
                   ShellOrigin.isApp(request.url) ? _serve(request.url) : null,
