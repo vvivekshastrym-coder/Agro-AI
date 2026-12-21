@@ -9,6 +9,8 @@ import Welcome from "./pages/Welcome";
 
 import ErrorBoundary from "./components/ErrorBoundary";
 
+import ErrorBoundary from "./components/ErrorBoundary";
+
 const AuthCallback = lazy(() => import("./pages/AuthCallback"));
 const Onboarding = lazy(() => import("./pages/Onboarding"));
 const FarmerProfile = lazy(() => import("./pages/FarmerProfile"));

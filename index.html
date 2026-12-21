@@ -164,7 +164,8 @@
 <!-- Fonts (self-hosted locally; zero external Google Fonts requests) -->
 <link rel="preload" href="/fonts/font-3.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/font-10.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/css/fonts.css">
+<link rel="stylesheet" href="/css/fonts.css" media="print" onload="this.media='all'">
+<noscript><link rel="stylesheet" href="/css/fonts.css"></noscript>
 
 <!-- Supabase Client -->
 <script defer src="/js/vendor/supabase.js"></script>
@@ -763,17 +764,16 @@
   }
   .mart-tab-item.active{ color:#166534; border-bottom-color:#166534; font-weight:700; }
 </style>
-<script src="/js/engine/otp-widget.js"></script>
+<script defer src="/js/engine/otp-widget.js"></script>
 </head>
 <body class="authing">
-  <script src="/js/engine/privacy-consent.js"></script>
 
   <!-- ================= SPLASH SCREEN & APP LOGO FLOW ================= -->
   <!-- Official Agro AI emblem -->
   <div id="splashScreen" onclick="hideSplash()">
     <div class="splash-content">
       <div class="splash-logo-wrap">
-        <img id="appLogoImg" class="splash-logo-img" src="/icons/icon-192x192-v3.png" width="192" height="192" fetchpriority="high" decoding="async" alt="Agro AI" onerror="if(!this.dataset.triedFallback){this.dataset.triedFallback='1';this.src='/icons/icon-512x512-v3.png';}else{this.style.display='none';this.parentNode.innerHTML='<span style=\'font-weight:800;font-size:20px;color:#1F4D2B;\'>Agro AI</span>';}">
+        <img id="appLogoImg" class="splash-logo-img" src="/icons/icon-192x192-v3.webp" width="192" height="192" fetchpriority="high" decoding="async" alt="Agro AI" onerror="if(!this.dataset.triedFallback){this.dataset.triedFallback='1';this.src='/icons/icon-512x512-v3.png';}else{this.style.display='none';this.parentNode.innerHTML='<span style=\'font-weight:800;font-size:20px;color:#1F4D2B;\'>Agro AI</span>';}">
       </div>
       <div class="splash-brand-title" id="splashTitle">Agro AI</div>
       <div class="splash-brand-sub" id="splashSub">The AI Operating System for your Farm</div>
@@ -783,6 +783,8 @@
       <div style="font-size:11px;opacity:0.6;margin-top:16px;" id="splashTapHint">Tap anywhere to continue</div>
     </div>
   </div>
+  <!-- Cookie/consent UI: kept synchronous but placed after the splash so the splash can paint before this script runs. -->
+  <script src="/js/engine/privacy-consent.js"></script>
   <script>
     /* Show splash only once per browser session for signed-out visitors; skip immediately for OAuth callbacks and authenticated sessions. */
     (function(){
@@ -853,7 +855,7 @@
   <div class="topbar">
     <div class="brand" onclick="go('home')">
       <div class="brand-mark" id="topBrandMark">
-        <img id="topLogoImg" src="/icons/icon-192x192-v3.png" width="192" height="192" decoding="async" alt="Agro AI" style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:block;" onerror="if(!this.dataset.triedFallback){this.dataset.triedFallback='1';this.src='/icons/icon-512x512-v3.png';}else{this.style.display='none';this.parentNode.innerHTML='<span style=\'font-weight:800;font-size:11px;color:#1F4D2B;\'>Agro AI</span>';}">
+        <img id="topLogoImg" src="/icons/icon-192x192-v3.webp" width="192" height="192" decoding="async" alt="Agro AI" style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:block;" onerror="if(!this.dataset.triedFallback){this.dataset.triedFallback='1';this.src='/icons/icon-512x512-v3.png';}else{this.style.display='none';this.parentNode.innerHTML='<span style=\'font-weight:800;font-size:11px;color:#1F4D2B;\'>Agro AI</span>';}">
       </div>
       <div class="brand-name" id="topBrandName">Agro AI</div>
     </div>
@@ -879,7 +881,7 @@
     <!-- ============ AUTH: WELCOME ============ -->
     <section class="auth-view active" data-view="auth-welcome">
       <div class="auth-logo" id="authLogoMark">
-        <img id="authLogoImg" src="/icons/icon-192x192-v3.png" width="192" height="192" decoding="async" alt="Agro AI" style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:block;" onerror="if(!this.dataset.triedFallback){this.dataset.triedFallback='1';this.src='/icons/icon-512x512-v3.png';}else{this.style.display='none';this.parentNode.innerHTML='<span style=\'font-weight:800;font-size:11px;color:#1F4D2B;\'>Agro AI</span>';}">
+        <img id="authLogoImg" src="/icons/icon-192x192-v3.webp" width="192" height="192" decoding="async" alt="Agro AI" style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:block;" onerror="if(!this.dataset.triedFallback){this.dataset.triedFallback='1';this.src='/icons/icon-512x512-v3.png';}else{this.style.display='none';this.parentNode.innerHTML='<span style=\'font-weight:800;font-size:11px;color:#1F4D2B;\'>Agro AI</span>';}">
       </div>
       <h1 class="auth-title display" id="authWelcomeTitle">Agro AI</h1>
       <p class="auth-sub" id="authWelcomeSub">The AI operating system for your farm — weather, mandi prices, crop diagnosis and more, in your language.</p>
@@ -966,7 +968,7 @@
     <section class="auth-view" data-view="auth-otp">
       <button class="backlink" onclick="changeOtpIdentity()" id="otpBackBtn" style="margin:0 0 16px;">← Change number</button>
       <div class="auth-logo" style="width:68px;height:68px;margin:0 auto 16px;">
-        <img src="/icons/icon-192x192-v3.png" width="192" height="192" decoding="async" alt="Agro AI" style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:block;" onerror="if(!this.dataset.triedFallback){this.dataset.triedFallback='1';this.src='/icons/icon-512x512-v3.png';}else{this.style.display='none';this.parentNode.innerHTML='<span style=\'font-weight:800;font-size:11px;color:#1F4D2B;\'>Agro AI</span>';}">
+        <img src="/icons/icon-192x192-v3.webp" width="192" height="192" decoding="async" alt="Agro AI" style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:block;" onerror="if(!this.dataset.triedFallback){this.dataset.triedFallback='1';this.src='/icons/icon-512x512-v3.png';}else{this.style.display='none';this.parentNode.innerHTML='<span style=\'font-weight:800;font-size:11px;color:#1F4D2B;\'>Agro AI</span>';}">
       </div>
       <h1 class="auth-title display" style="font-size:21px;" id="otpTitle">Verify your number - code sent via SMS</h1>
       <p class="auth-sub" id="otpSubText">Enter the 6-digit code sent via SMS to your mobile number.</p>
@@ -981,7 +983,7 @@
     <!-- ============ AUTH: PROFILE SETUP ============ -->
     <section class="auth-view" data-view="auth-profile">
       <div class="auth-logo" style="width:68px;height:68px;margin:0 auto 16px;">
-        <img src="/icons/icon-192x192-v3.png" width="192" height="192" decoding="async" alt="Agro AI" style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:block;" onerror="if(!this.dataset.triedFallback){this.dataset.triedFallback='1';this.src='/icons/icon-512x512-v3.png';}else{this.style.display='none';this.parentNode.innerHTML='<span style=\'font-weight:800;font-size:11px;color:#1F4D2B;\'>Agro AI</span>';}">
+        <img src="/icons/icon-192x192-v3.webp" width="192" height="192" decoding="async" alt="Agro AI" style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:block;" onerror="if(!this.dataset.triedFallback){this.dataset.triedFallback='1';this.src='/icons/icon-512x512-v3.png';}else{this.style.display='none';this.parentNode.innerHTML='<span style=\'font-weight:800;font-size:11px;color:#1F4D2B;\'>Agro AI</span>';}">
       </div>
       <h1 class="auth-title display" style="font-size:21px;" id="profTitle">Set up your profile</h1>
       <p class="auth-sub" id="profSub">Takes 30 seconds — this helps Agro GPT give advice that's actually relevant to your farm.</p>
@@ -1030,7 +1032,7 @@
           </div>
         </div>
         <div class="hero-logo-badge" style="width:62px;height:62px;border-radius:50%;background:#ffffff;box-shadow:0 4px 14px rgba(0,0,0,0.14), 0 0 0 2.5px var(--forest);overflow:hidden;flex-shrink:0;">
-          <img src="/icons/icon-192x192-v3.png" width="192" height="192" decoding="async" alt="Agro AI" style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:block;" onerror="if(!this.dataset.triedFallback){this.dataset.triedFallback='1';this.src='/icons/icon-512x512-v3.png';}else{this.style.display='none';this.parentNode.innerHTML='<span style=\'font-weight:800;font-size:11px;color:#1F4D2B;\'>Agro AI</span>';}">
+          <img src="/icons/icon-192x192-v3.webp" width="192" height="192" decoding="async" alt="Agro AI" style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:block;" onerror="if(!this.dataset.triedFallback){this.dataset.triedFallback='1';this.src='/icons/icon-512x512-v3.png';}else{this.style.display='none';this.parentNode.innerHTML='<span style=\'font-weight:800;font-size:11px;color:#1F4D2B;\'>Agro AI</span>';}">
         </div>
       </div>
 
@@ -2233,7 +2235,7 @@
             <div style="font-weight:700;color:#1F4D2B;margin-bottom:4px;display:flex;align-items:center;gap:6px;">
               <span>🛡️</span> Verified Information Guarantee
             </div>
-            To protect our farmers and partners from impersonation and spam, Agro AI only communicates through our verified email addresses (<code>agroai2050@gmail.com</code> and <code>vvivekshastrym@gmail.com</code>) and official website at <a href="https://www.agroai.live" target="_blank" style="color:#1F4D2B;font-weight:600;text-decoration:underline;">https://www.agroai.live</a>. We do not publish unverified telephone numbers or physical addresses.
+            To protect our farmers and partners from impersonation and spam, Agro AI only communicates through our verified email addresses (<code>agroai2050@gmail.com</code> and <code>vvivekshastrym@gmail.com</code>) and official website at <a href="https://www.agroai.live" target="_blank" style="color:#1F4D2B;font-weight:600;text-decoration:underline;" aria-label="Agro AI official website">Agro AI official website</a>. We do not publish unverified telephone numbers or physical addresses.
           </div>
 
         </div>
@@ -3898,13 +3900,17 @@ async function maybeRouteDriverAfterLogin(){
   // based on the stored application status, is the sole source of the destination.
   let target = '/logistics/register/driver';
   try {
-    const r = await _origFetch(_resolveBackendUrl('/api/drivers/me/next'), { headers: { 'Authorization': 'Bearer ' + session.token }, cache: 'no-store' });
+    // window.fetch (not _origFetch): on a 401 it first tries to refresh the session token once.
+    const r = await window.fetch(_resolveBackendUrl('/api/drivers/me/next'), { headers: { 'Authorization': 'Bearer ' + session.token }, cache: 'no-store' });
     if(r.status === 401){
-      // Keep an invalid/stale driver session out of farmer onboarding and clear it for a fresh sign-in.
+      // The session is really dead (expired / not a real account). Keep it out of farmer onboarding and sign it
+      // out completely, including the saved agroAiSession. Clearing only the three token keys and reloading
+      // restored the dead session on every load and bounced the driver between this page and /login forever.
       try { ['agro_access_token', 'sb-access-token', 'agroToken'].forEach((k) => localStorage.removeItem(k)); } catch(_) {}
-      session.signedIn = false;
-      session.token = null;
-      window.location.replace('/login?as=driver&reason=signin');
+      resetLocalSession();
+      document.body.classList.add('authing');
+      goAuth('auth-welcome');
+      showToast(loginDict(getDriverLoginLanguage())('drv_signin_first'));
       return true;
     }
     if(r.ok){ const d = await r.json(); if(d && LOGISTICS_PATH_RE.test(d.route || '')) target = d.route; }
