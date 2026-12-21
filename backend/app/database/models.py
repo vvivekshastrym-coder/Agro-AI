@@ -977,6 +977,7 @@ class MandiMarket(Base):
     market_type = Column(String(50), default='Principal Yard', nullable=False)
     data_source = Column(String(150), default='Agmarknet / State Agricultural Marketing Board', nullable=False)
     is_active = Column(Boolean, default=True, nullable=False)
+    name_kn = Column(String(150), nullable=True)  # File 20: Kannada name, entered by Super Admin
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -989,6 +990,7 @@ class MandiCommodity(Base):
     category = Column(String(60), nullable=True)
     default_unit = Column(String(20), default='quintal', nullable=False)
     is_active = Column(Boolean, default=True, nullable=False)
+    name_kn = Column(String(150), nullable=True)  # File 20: Kannada name, entered by Super Admin
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -1030,6 +1032,8 @@ class MandiPriceHistory(Base):
     old_values = Column(JSON, nullable=True)
     new_values = Column(JSON, nullable=False)
     reason = Column(Text, nullable=True)
+    version_no = Column(Integer, nullable=True)        # File 20: 1, 2, 3 ... per price row; restore targets a version
+    source_screen = Column(String(40), nullable=True)  # grid, single, bulk_csv, pdf, restore, undo
 
 
 class MandiEvidence(Base):
@@ -1089,6 +1093,7 @@ class MandiPublishSettings(Base):
     bulk_outlier_share_pct = Column(Float, default=20.0, nullable=False)  # hold the whole file above this share
     undo_window_minutes = Column(Integer, default=30, nullable=False)  # author may undo own entry within this
     stale_days = Column(Integer, default=7, nullable=False)            # greyed after this many days
+    old_price_days = Column(Integer, default=2, nullable=False)        # File 20: farmers see an "Old price" label after this many days
     anon_reads_per_minute = Column(Integer, default=60, nullable=False)
     updated_by = Column(String, nullable=True)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
@@ -1119,8 +1124,29 @@ class MandiAdminScope(Base):
     user_id = Column(String, nullable=False, unique=True, index=True)
     assigned_states = Column(JSON, default=list, nullable=False)
     assigned_market_ids = Column(JSON, default=list, nullable=False)
+    assigned_districts = Column(JSON, default=list, nullable=True)  # File 20: None or [] = no district limit (nullable so the additive sync can add it)
     updated_by = Column(String, nullable=True)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class MandiCommodityRequest(Base):
+    """File 20: Admin or staff ask for a new commodity; only the Super Admin approves (structure is Super Admin only)."""
+    __tablename__ = 'mandi_commodity_requests'
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    name_en = Column(String(100), nullable=False)
+    name_kn = Column(String(150), nullable=True)
+    category = Column(String(60), nullable=True)
+    default_unit = Column(String(20), default='kg', nullable=False)
+    note = Column(Text, nullable=True)
+    requested_by = Column(String, nullable=False, index=True)
+    requested_role = Column(String(30), nullable=True)
+    status = Column(String(20), default='pending', nullable=False, index=True)  # pending, approved, rejected
+    decided_by = Column(String, nullable=True)
+    decided_at = Column(DateTime(timezone=True), nullable=True)
+    decision_note = Column(Text, nullable=True)
+    commodity_id = Column(String, nullable=True)  # set when approved
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
 class MandiForecast(Base):

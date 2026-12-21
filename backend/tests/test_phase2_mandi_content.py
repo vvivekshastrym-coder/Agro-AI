@@ -256,19 +256,22 @@ def test_bulk_preview_saves_nothing_and_lists_errors():
         assert db.query(MandiPriceRecord).filter(MandiPriceRecord.market == MKT).count() == before
 
 
-def test_bulk_commit_holds_whole_file_when_too_many_outliers():
+def test_bulk_commit_publishes_at_once_and_flagged_rows_wait_for_confirmation():
+    """File 20 replaced the whole-file hold: unflagged rows go live, flagged rows are saved only when confirmed."""
     content = _csv([
-        f"{MKT2},{COMM},quintal,900,1100,1000,{_today()},APMC board",  # first ever for MKT2 → held
-        f"{MKT},{COMM},quintal,2050,2250,2150,{_today(1)},APMC board",  # normal on its own
+        f"{MKT2},{COMM},quintal,900,1100,1000,{_today()},APMC board",
+        f"{MKT},{COMM},quintal,2050,2250,2150,{_today(1)},APMC board",
     ])
     sa = _super()
+    r = client.post(f"{ADM}/bulk/preview", headers=sa, files={"file": ("c.csv", content, "text/csv")})
+    assert r.status_code == 200 and r.json()["file_hold"] is False
     r = client.post(f"{ADM}/bulk/commit", headers=sa, files={"file": ("c.csv", content, "text/csv")})
     assert r.status_code == 200, r.text
     body = r.json()
-    assert body["file_hold"] is True and body["saved"] == 2 and body["held"] == 2 and body["published"] == 0
+    assert body["file_hold"] is False and body["held"] == 0 and body["saved"] == body["published"]
     with SessionLocal() as db:
         recs = db.query(MandiPriceRecord).filter(MandiPriceRecord.bulk_batch_id == body["batch_id"]).all()
-        assert len(recs) == 2 and all("bulk_file_outliers" in (x.hold_reason or "") for x in recs)
+        assert all(x.verification_status == "verified" and not x.hold_reason for x in recs)
 
 
 def test_bulk_rejects_missing_columns():

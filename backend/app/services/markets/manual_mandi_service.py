@@ -350,7 +350,12 @@ def _write_history(
     old_values: Optional[Dict[str, Any]],
     new_values: Dict[str, Any],
     reason: Optional[str] = None,
+    source_screen: Optional[str] = None,
 ) -> None:
+    # File 20: every price keeps numbered versions (1, 2, 3 ...). Count what is already written, including
+    # rows added earlier in this same transaction.
+    db.flush()
+    version_no = (db.query(func.count(MandiPriceHistory.id)).filter(MandiPriceHistory.price_id == price_id).scalar() or 0) + 1
     db.add(
         MandiPriceHistory(
             id=str(uuid.uuid4()),
@@ -360,6 +365,8 @@ def _write_history(
             old_values=old_values,
             new_values=new_values,
             reason=reason,
+            version_no=version_no,
+            source_screen=source_screen,
             # Explicit timestamp: the server default has one-second resolution on SQLite, and undo needs
             # the true order of entries written in the same second.
             changed_at=datetime.now(timezone.utc),
@@ -375,8 +382,9 @@ def _check_admin_scope(db: Session, actor_id: str, actor_role: str, market: Mand
         return  # No explicit restriction row configured -> allow unless restricted
     states = scope.assigned_states or []
     market_ids = scope.assigned_market_ids or []
-    if states or market_ids:
-        if market.state not in states and market.id not in market_ids:
+    districts = getattr(scope, "assigned_districts", None) or []
+    if states or market_ids or districts:
+        if market.state not in states and market.id not in market_ids and market.district not in districts:
             raise PermissionError(f"Market '{market.market_name}' ({market.state}) is outside your assigned Mandi scope.")
 
 
@@ -411,7 +419,14 @@ class ManualMandiService:
         is_test: bool = False,
         force_hold_reason: Optional[str] = None,
         bulk_batch_id: Optional[str] = None,
+        skip_holds: bool = False,
+        commit: bool = True,
+        source_screen: Optional[str] = None,
+        arrival_quantity: Optional[float] = None,
     ) -> Dict[str, Any]:
+        """skip_holds=True is the File 20 rule: staff prices go live at once; unusual prices are handled by the
+        confirm-before-save warnings in mandi_live, not by a second person. commit=False lets a batch save
+        in one transaction."""
         ensure_mandi_manual_schema(db)
         from .mandi_publish import compute_hold_reasons
 
@@ -518,7 +533,9 @@ class ManualMandiService:
             .first()
         )
         hold_reasons: List[str] = []
-        if not save_as_draft:
+        if skip_holds and not save_as_draft:
+            status = "verified"
+        elif not save_as_draft:
             hold_reasons = compute_hold_reasons(
                 db, market=market, commodity=commodity, modal_price=modal_price, rep_date=rep_date,
                 is_test=is_test, exclude_id=existing_id_row[0] if existing_id_row else None,
@@ -560,7 +577,7 @@ class ManualMandiService:
         }
 
         if existing:
-            if existing.entered_by and existing.entered_by != actor_id and actor_role != "super_admin":
+            if not skip_holds and existing.entered_by and existing.entered_by != actor_id and actor_role != "super_admin":
                 raise PermissionError("You can only edit your own draft/pending manual entries.")
             # Full snapshot so an undo can restore the row exactly.
             old_snapshot = {
@@ -601,6 +618,8 @@ class ManualMandiService:
             existing.hold_reason = hold_reason
             existing.direct_publish = direct
             existing.bulk_batch_id = bulk_batch_id
+            if arrival_quantity is not None:
+                existing.arrival_quantity = arrival_quantity
             record = existing
             action = "manual_price_updated"
         else:
@@ -636,6 +655,7 @@ class ManualMandiService:
                 hold_reason=hold_reason,
                 direct_publish=direct,
                 bulk_batch_id=bulk_batch_id,
+                arrival_quantity=arrival_quantity,
                 is_manual=True,
                 is_test=is_test,
                 unit_original=clean_unit,
@@ -653,7 +673,9 @@ class ManualMandiService:
             action = "manual_price_created"
 
         db.flush()
-        _write_history(db, record.id, action, actor_id, old_snapshot, new_snapshot, reason=override_reason or remarks)
+        new_snapshot.update({"unit_original": clean_unit, "arrival_quantity": arrival_quantity})
+        _write_history(db, record.id, action, actor_id, old_snapshot, new_snapshot, reason=override_reason or remarks,
+                       source_screen=source_screen)
         _write_audit(
             db,
             actor_id=actor_id,
@@ -674,9 +696,11 @@ class ManualMandiService:
                 "suspicious_flagged": suspicious_flagged,
                 "hold_reason": hold_reason,
                 "direct_publish": direct,
+                "source_screen": source_screen,
             },
         )
-        db.commit()
+        if commit:
+            db.commit()
         from .mandi_publish import describe_hold
 
         return {

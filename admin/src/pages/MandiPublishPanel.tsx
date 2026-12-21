@@ -18,12 +18,11 @@ async function apiJson<T = any>(url: string, init?: RequestInit): Promise<T> {
 }
 
 const SETTING_LABELS: Record<string, string> = {
-  hold_change_pct: 'Hold if modal differs from the average by more than (%)',
-  average_window_days: 'Average taken over the last (days)',
-  max_backdate_days: 'Hold if the reporting date is older than (days)',
-  bulk_outlier_share_pct: 'Hold a whole bulk file if more than this share of rows look unusual (%)',
+  hold_change_pct: 'Warn if the modal price differs from the last price by more than (%)',
+  max_backdate_days: 'Warn if the price date is older than (days)',
   undo_window_minutes: 'Staff may undo their own entry for (minutes)',
   stale_days: 'Grey a price as old after (days)',
+  old_price_days: 'Farmers see "Old price" after (days)',
   anon_reads_per_minute: 'Website visitors who are not signed in: requests per minute',
 };
 
@@ -42,6 +41,7 @@ export const MandiPublishPanel: React.FC<{ role: string }> = ({ role }) => {
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<any>(null);
   const [busy, setBusy] = useState(false);
+  const [confirmFlagged, setConfirmFlagged] = useState(false);
   const [entries, setEntries] = useState<any[]>([]);
   const [undoWindow, setUndoWindow] = useState<number>(30);
   const [mine, setMine] = useState(false);
@@ -68,10 +68,10 @@ export const MandiPublishPanel: React.FC<{ role: string }> = ({ role }) => {
     const fd = new FormData();
     fd.append('file', file);
     try {
-      const res = await apiJson(`/api/admin/mandi/bulk/${commit ? 'commit' : 'preview'}`, { method: 'POST', body: fd });
+      const res = await apiJson(`/api/admin/mandi/bulk/${commit ? `commit?confirm_flagged=${confirmFlagged}` : 'preview'}`, { method: 'POST', body: fd });
       if (commit) {
         setPreview(null);
-        setMsg({ ok: true, text: `Saved ${res.saved} rows: ${res.published} published, ${res.held} held for a second check, ${res.errors} with errors.` });
+        setMsg({ ok: true, text: `Saved and published ${res.published} rows. ${res.flagged_not_saved || 0} flagged rows were not saved because you did not confirm them. ${res.errors} rows had errors.` });
         if (res.error_csv) download('mandi-upload-errors.csv', res.error_csv);
         loadEntries();
       } else {
@@ -122,20 +122,20 @@ export const MandiPublishPanel: React.FC<{ role: string }> = ({ role }) => {
         <h2 className="text-lg font-bold text-[#1B4332]">Bulk upload (CSV)</h2>
         <p className="text-xs text-gray-600">
           Columns: market, commodity, unit, min_price, max_price, modal_price, reporting_date (YYYY-MM-DD), source_name; optional
-          variety, grade, source_ref, remarks. Up to 2,000 rows and 1 MB. Check the file first; nothing is saved until you press Save.
+          variety, grade, source_ref, remarks. Up to 2,000 rows and 1 MB. Check the file first; nothing is saved until you press Publish. Rows that look unusual are saved only if you tick the box below.
         </p>
         <input type="file" accept=".csv,text/csv" onChange={(e) => { setFile(e.target.files?.[0] || null); setPreview(null); }} className="text-sm" />
         <div className="flex gap-2">
           <button disabled={!file || busy} onClick={() => runBulk(false)} className="px-3 py-1.5 border rounded text-xs font-semibold disabled:opacity-40">Check file</button>
-          <button disabled={!file || busy || !preview || preview.valid === 0} onClick={() => runBulk(true)} className="px-3 py-1.5 bg-[#2D6A4F] text-white rounded text-xs font-semibold disabled:opacity-40">Save valid rows</button>
+          <button disabled={!file || busy || !preview || preview.valid === 0} onClick={() => runBulk(true)} className="px-3 py-1.5 bg-[#2D6A4F] text-white rounded text-xs font-semibold disabled:opacity-40">Publish valid rows</button>
           {preview?.error_csv && <button onClick={() => download('mandi-upload-errors.csv', preview.error_csv)} className="px-3 py-1.5 border rounded text-xs">Download error file</button>}
         </div>
         {preview && (
           <div className="text-xs space-y-2">
             <div>
-              {preview.total} rows · {preview.valid} valid · {preview.errors} with errors · would publish {preview.would_publish} · would hold {preview.would_hold}
+              {preview.total} rows · {preview.valid} valid · {preview.errors} with errors · would publish {preview.would_publish} · flagged (need your tick) {preview.flagged}
             </div>
-            {preview.file_hold && <div className="bg-orange-50 text-orange-800 p-2 rounded">{preview.file_hold_reason}</div>}
+            {preview.flagged > 0 && <label className="flex items-center gap-2 bg-amber-50 text-amber-900 p-2 rounded"><input type="checkbox" checked={confirmFlagged} onChange={(e) => setConfirmFlagged(e.target.checked)} /> I have checked the {preview.flagged} flagged rows and want to publish them too</label>}
             <div className="max-h-64 overflow-auto border rounded">
               <table className="w-full">
                 <thead className="bg-gray-50 sticky top-0"><tr><th className="p-1 text-left">Line</th><th className="p-1 text-left">Market</th><th className="p-1 text-left">Commodity</th><th className="p-1 text-left">Modal</th><th className="p-1 text-left">Date</th><th className="p-1 text-left">Result</th></tr></thead>
@@ -143,7 +143,7 @@ export const MandiPublishPanel: React.FC<{ role: string }> = ({ role }) => {
                   {preview.rows.map((r: any) => (
                     <tr key={r.line} className="border-t">
                       <td className="p-1">{r.line}</td><td className="p-1">{r.market}</td><td className="p-1">{r.commodity}</td><td className="p-1">{r.modal_price}</td><td className="p-1">{r.reporting_date}</td>
-                      <td className="p-1">{r.errors.length ? <span className="text-red-700">{r.errors.join('; ')}</span> : r.hold.length ? <span className="text-orange-700">Hold: {r.hold.join('; ')}</span> : <span className="text-emerald-700">Publish</span>}</td>
+                      <td className="p-1">{r.errors.length ? <span className="text-red-700">{r.errors.join('; ')}</span> : r.hold.length ? <span className="text-orange-700">Flagged: {r.hold.join('; ')}</span> : <span className="text-emerald-700">Publish</span>}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -169,7 +169,7 @@ export const MandiPublishPanel: React.FC<{ role: string }> = ({ role }) => {
                 <div>
                   <div className="font-semibold text-sm">{e.commodity} — {e.market}: ₹{e.modal_price} / {e.unit}</div>
                   <div className="text-gray-500">
-                    {e.reporting_date} · {e.verification_status === 'verified' ? 'Published' : e.verification_status === 'pending_verification' ? 'Held' : e.verification_status}
+                    {e.reporting_date} · {e.verification_status === 'verified' ? 'Published' : e.verification_status}
                     {e.hold_reasons?.length ? ` (${e.hold_reasons.join('; ')})` : ''} · by {e.mine ? 'you' : e.entered_by}
                   </div>
                 </div>
@@ -188,7 +188,7 @@ export const MandiPublishPanel: React.FC<{ role: string }> = ({ role }) => {
       <div className="bg-white p-6 rounded-xl border border-gray-200 space-y-3">
         <h2 className="text-lg font-bold text-[#1B4332]">Publishing thresholds</h2>
         <p className="text-xs text-gray-600">
-          A first-ever price for a market and crop is always held. {isSuper ? 'Only Super Admin can change these; changes are logged.' : 'Only Super Admin can change these.'}
+          Prices go live at once. Unusual prices need the staff member's confirmation before saving. {isSuper ? 'Only Super Admin can change these; changes are logged.' : 'Only Super Admin can change these.'}
         </p>
         {settings && (
           <div className="grid md:grid-cols-2 gap-3">
