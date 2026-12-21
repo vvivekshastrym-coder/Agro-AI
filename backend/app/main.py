@@ -111,6 +111,12 @@ else:
     except Exception as _gv_err:
         logger.warning("Governance PostgreSQL migration notice: %s", _gv_err)
     try:
+        if "subscription_v1" not in _applied_migrations:
+            from .database.subscription_migration import apply_subscription_migration
+            apply_subscription_migration(engine)
+    except Exception as _sb_err:
+        logger.warning("Subscription PostgreSQL migration notice: %s", _sb_err)
+    try:
         if "logistics_core_v1" not in _applied_migrations:
             from .database.logistics_core_migration import apply_logistics_core_migration
             apply_logistics_core_migration(engine)
