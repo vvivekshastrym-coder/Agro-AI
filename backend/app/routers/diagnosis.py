@@ -465,6 +465,60 @@ async def get_diagnosis_history(db: Session = Depends(get_db), user: User = Depe
     return reports
 
 
+def _history_item(r: DiagnosisReport) -> dict:
+    return {
+        "id": r.id, "created_at": r.created_at.isoformat() if r.created_at else None, "crop": r.crop,
+        "disease": r.disease, "scientific_name": r.scientific_name, "confidence": r.confidence, "severity": r.severity,
+        "evidence": r.evidence or [], "organic_treatment": r.organic_treatment or [],
+        "chemical_treatment": r.chemical_treatment or [], "prevention": r.prevention or [],
+        "warnings": r.warnings or [],
+    }
+
+
+@router.get("/history/summary")
+async def get_diagnosis_history_summary(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Phase 2: the same history on the website and in the app (newest first, 100 at most)."""
+    reports = db.query(DiagnosisReport).filter(DiagnosisReport.farmer_id == user.id).order_by(DiagnosisReport.created_at.desc()).limit(100).all()
+    return {"items": [_history_item(r) for r in reports]}
+
+
+@router.get("/history/export.csv")
+async def export_diagnosis_history(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Phase 2: download your own diagnosis history as CSV."""
+    import csv as _csv
+    import io as _io
+    from fastapi.responses import Response
+
+    reports = db.query(DiagnosisReport).filter(DiagnosisReport.farmer_id == user.id).order_by(DiagnosisReport.created_at.desc()).all()
+    buf = _io.StringIO()
+    w = _csv.writer(buf)
+    w.writerow(["date", "crop", "possible_problem", "scientific_name", "confidence", "severity", "symptoms",
+                "organic_treatment", "chemical_treatment", "prevention"])
+    for r in reports:
+        w.writerow([r.created_at.isoformat() if r.created_at else "", r.crop or "", r.disease or "", r.scientific_name or "",
+                    r.confidence if r.confidence is not None else "", r.severity or "",
+                    " | ".join(map(str, r.evidence or [])), " | ".join(map(str, r.organic_treatment or [])),
+                    " | ".join(map(str, r.chemical_treatment or [])), " | ".join(map(str, r.prevention or []))])
+    return Response(content=buf.getvalue(), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": 'attachment; filename="agro-ai-diagnosis-history.csv"',
+                             "Cache-Control": "no-store"})
+
+
+@router.delete("/history/{report_id}")
+async def delete_diagnosis_report(report_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Phase 2: delete one of your own diagnosis reports (website and app). Deleting twice is not an error."""
+    from ..database.models import DiagnosisRequestLog
+
+    report = db.query(DiagnosisReport).filter(DiagnosisReport.id == report_id, DiagnosisReport.farmer_id == user.id).first()
+    if not report:
+        return {"ok": True, "deleted": False}
+    db.query(DiagnosisRequestLog).filter(DiagnosisRequestLog.report_id == report.id).update({"report_id": None}, synchronize_session=False)
+    db.query(DiagnosisImage).filter(DiagnosisImage.report_id == report.id).delete(synchronize_session=False)
+    db.delete(report)
+    db.commit()
+    return {"ok": True, "deleted": True}
+
+
 @router.get("/{report_id}")
 async def get_diagnosis_report_by_id(report_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """Retrieve a specific diagnosis report by report_id or request_id."""

@@ -49,6 +49,21 @@ export const LogisticsMapsAdmin: React.FC = () => {
     load();
   };
 
+  // Every change asks first and names the old and the new value. One click never moves Web to "full" silently.
+  const change = async (f: any, field: string, value: any, label: string, oldLabel: string, newLabel: string) => {
+    if (oldLabel === newLabel) return;
+    if (!window.confirm(`${f.feature_key}: change ${label} from "${oldLabel}" to "${newLabel}"?\nThis is recorded in the audit log.`)) {
+      load();
+      return;
+    }
+    try {
+      await updateFeature(f.feature_key, { [field]: value });
+    } catch (e: any) {
+      setMsg(e.message || 'Change failed');
+      load();
+    }
+  };
+
   const saveBudget = async () => {
     setMsg(null);
     await apiJson('/api/admin/logistics-maps/budget', {
@@ -89,23 +104,41 @@ export const LogisticsMapsAdmin: React.FC = () => {
                   Global: {f.enabled_globally ? 'ON' : 'OFF'} · Web: {f.web_mode} · App: {f.app_mode} · Play Verified: {f.play_listing_verified ? 'Yes' : 'No'}
                 </div>
               </div>
-              <div className="flex gap-2">
-                <button
-                  onClick={() => updateFeature(f.feature_key, { enabled_globally: !f.enabled_globally })}
-                  className="px-2.5 py-1 rounded border text-xs font-semibold"
-                >
-                  Toggle Global
-                </button>
-                <button
-                  onClick={() =>
-                    updateFeature(f.feature_key, {
-                      web_mode: f.web_mode === 'full' ? 'preview_app_required' : 'full',
-                    })
-                  }
-                  className="px-2.5 py-1 rounded bg-[#2D6A4F] text-white text-xs font-semibold"
-                >
-                  Switch Web Mode
-                </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="text-xs font-semibold">
+                  Global{' '}
+                  <select
+                    value={f.enabled_globally ? 'on' : 'off'}
+                    onChange={(e) => change(f, 'enabled_globally', e.target.value === 'on', 'Global', f.enabled_globally ? 'ON' : 'OFF', e.target.value.toUpperCase())}
+                    className="border rounded px-1.5 py-1 text-xs"
+                  >
+                    <option value="off">OFF</option>
+                    <option value="on">ON</option>
+                  </select>
+                </label>
+                <label className="text-xs font-semibold">
+                  Web{' '}
+                  <select
+                    value={f.web_mode}
+                    onChange={(e) => change(f, 'web_mode', e.target.value, 'Web mode', f.web_mode, e.target.value)}
+                    className="border rounded px-1.5 py-1 text-xs"
+                  >
+                    <option value="off">off</option>
+                    <option value="preview_app_required">preview_app_required</option>
+                    <option value="full">full</option>
+                  </select>
+                </label>
+                <label className="text-xs font-semibold">
+                  App{' '}
+                  <select
+                    value={f.app_mode}
+                    onChange={(e) => change(f, 'app_mode', e.target.value, 'App mode', f.app_mode, e.target.value)}
+                    className="border rounded px-1.5 py-1 text-xs"
+                  >
+                    <option value="disabled">disabled</option>
+                    <option value="full">full</option>
+                  </select>
+                </label>
               </div>
             </div>
           ))}

@@ -17,7 +17,6 @@ fs.mkdirSync(pub, { recursive: true });
 const filesToCopy = [
   'index.html',
   'index.modular.html',
-  'demo.html',
   'privacy.html',
   'terms.html',
   'driver-partner-terms.html',

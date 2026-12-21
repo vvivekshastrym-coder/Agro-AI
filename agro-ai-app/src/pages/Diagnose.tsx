@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { diagnoseLeaf, getDiagnosisQuota, type DiagnosisQuota, type LeafDiagnosisResult } from "../lib/ai";
 import { useApp } from "../lib/AppContext";
+import { Icon } from "../components/Icon";
+import {
+  deleteDiagnosis, exportDiagnosisHistory, flushDiagnosisQueue, getDiagnosisHistory, isNetworkError,
+  queueDiagnosis, queuedDiagnosisCount, type DiagnosisHistoryItem,
+} from "../lib/phase2Api";
 
 const CROPS = ["", "Wheat", "Rice", "Cotton", "Tomato", "Ragi", "Maize", "Sugarcane", "Onion"];
 
@@ -19,27 +24,57 @@ export default function Diagnose() {
   const lang = language?.toLowerCase().split("-")[0] || "en";
   const isKannada = lang === "kn";
   const isHindi = lang === "hi";
+  const [history, setHistory] = useState<DiagnosisHistoryItem[] | null>(null);
+  const [queued, setQueued] = useState(queuedDiagnosisCount());
+  const [notice, setNotice] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  function loadHistory() {
+    getDiagnosisHistory().then((r) => setHistory(r.items)).catch(() => setHistory(null));
+  }
   useEffect(() => {
     getDiagnosisQuota().then(setQuota).catch(() => setQuota(null));
+    loadHistory();
+    const flush = () => flushDiagnosisQueue().then((done) => {
+      setQueued(queuedDiagnosisCount());
+      if (done.length) { loadHistory(); getDiagnosisQuota().then(setQuota).catch(() => undefined); }
+    });
+    flush();
+    window.addEventListener("online", flush);
+    return () => window.removeEventListener("online", flush);
   }, []);
   const copy = isKannada ? {
     title: "ಸಸ್ಯ ಆರೋಗ್ಯ ಪರಿಶೀಲನೆ", upload: "ನಿಜವಾದ ಸಸ್ಯ ಅಥವಾ ಎಲೆಯ ಸ್ಪಷ್ಟ ಫೋಟೋ ತೆಗೆದುಕೊಳ್ಳಿ / ಅಪ್‌ಲೋಡ್ ಮಾಡಿ",
     ready: "ಫೋಟೋ ಸಿದ್ಧವಾಗಿದೆ — ಬೆಳೆ ಆಯ್ಕೆಮಾಡಿ ಪರಿಶೀಲಿಸಿ", crop: "ಬೆಳೆ (ಐಚ್ಛಿಕ)", analyze: "ಪರಿಶೀಲಿಸಿ", loading: "ಪರಿಶೀಲಿಸಲಾಗುತ್ತಿದೆ…",
     newPhoto: "ದಯವಿಟ್ಟು ನಿಜವಾದ ಸಸ್ಯ ಅಥವಾ ಬಾಧಿತ ಎಲೆಯ ಸ್ಪಷ್ಟ ಫೋಟೋ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ.", disease: "ಸಂಭಾವ್ಯ ಸಮಸ್ಯೆ", evidence: "ಚಿತ್ರದಲ್ಲಿ ಕಂಡ ಲಕ್ಷಣಗಳು",
     organic: "ಸಾವಯವ / ನೈಸರ್ಗಿಕ ಪರಿಹಾರ", chemical: "ರಾಸಾಯನಿಕ ಪರಿಹಾರ", prevention: "ತಡೆಗಟ್ಟುವಿಕೆ", noChemical: "ಈ ಸಮಸ್ಯೆಗೆ ರಾಸಾಯನಿಕ ಸಿಂಪಡಣೆ ಅಗತ್ಯವಿಲ್ಲ ಅಥವಾ ಖಚಿತವಾಗಿಲ್ಲ.",
-    disclaimer: "ಒಂದು ಫೋಟೋ ಆಧಾರಿತ AI ಅಂದಾಜು; ತಜ್ಞರ ದೃಢೀಕರಣವಲ್ಲ."
+    disclaimer: "ಒಂದು ಫೋಟೋ ಆಧಾರಿತ AI ಅಂದಾಜು; ತಜ್ಞರ ದೃಢೀಕರಣವಲ್ಲ.",
+    history: "ನನ್ನ ಹಿಂದಿನ ಪರಿಶೀಲನೆಗಳು", noHistory: "ಇನ್ನೂ ಯಾವುದೇ ಪರಿಶೀಲನೆ ಇಲ್ಲ.", del: "ಅಳಿಸಿ", exportCsv: "ಡೌನ್‌ಲೋಡ್ (CSV)",
+    confirmDelete: "ಈ ಪರಿಶೀಲನೆಯನ್ನು ಅಳಿಸಬೇಕೆ? ಇದು ವೆಬ್‌ಸೈಟ್‌ನಿಂದಲೂ ಅಳಿಸಲ್ಪಡುತ್ತದೆ.",
+    queued: "ಸಂಪರ್ಕ ಇಲ್ಲ. ಫೋಟೋ ನಿಮ್ಮ ಫೋನ್‌ನಲ್ಲಿ ಉಳಿದಿದೆ; ಇಂಟರ್ನೆಟ್ ಬಂದಾಗ ಕಳುಹಿಸಲಾಗುತ್ತದೆ.",
+    queueFull: "ಸಂಪರ್ಕ ಇಲ್ಲ, ಮತ್ತು 3 ಫೋಟೋಗಳು ಈಗಾಗಲೇ ಕಾಯುತ್ತಿವೆ. ಇಂಟರ್ನೆಟ್ ಬಂದ ನಂತರ ಪ್ರಯತ್ನಿಸಿ.",
+    waiting: "ಫೋಟೋಗಳು ಕಳುಹಿಸಲು ಕಾಯುತ್ತಿವೆ"
   } : isHindi ? {
     title: "पौधे की सेहत जाँचें", upload: "असली पौधे या पत्ती की साफ़ फोटो लें / अपलोड करें",
     ready: "फोटो तैयार — फसल चुनें और जाँचें", crop: "फसल (वैकल्पिक)", analyze: "जाँचें", loading: "जाँच हो रही है…",
     newPhoto: "कृपया असली पौधे या प्रभावित पत्ती की साफ़ फोटो अपलोड करें.", disease: "संभावित समस्या", evidence: "फोटो में दिखे लक्षण",
     organic: "जैविक / प्राकृतिक उपचार", chemical: "रासायनिक उपचार", prevention: "बचाव", noChemical: "इस समस्या के लिए रासायनिक छिड़काव की ज़रूरत नहीं है या पक्का नहीं है।",
-    disclaimer: "एक फोटो पर आधारित AI अनुमान; विशेषज्ञ से पुष्टि नहीं।"
+    disclaimer: "एक फोटो पर आधारित AI अनुमान; विशेषज्ञ से पुष्टि नहीं।",
+    history: "मेरी पिछली जाँचें", noHistory: "अभी कोई जाँच नहीं।", del: "हटाएँ", exportCsv: "डाउनलोड (CSV)",
+    confirmDelete: "यह जाँच हटाएँ? यह वेबसाइट से भी हट जाएगी।",
+    queued: "इंटरनेट नहीं है। फोटो आपके फ़ोन में रखी है; इंटरनेट आने पर भेजी जाएगी।",
+    queueFull: "इंटरनेट नहीं है और 3 फोटो पहले से इंतज़ार में हैं। इंटरनेट आने के बाद कोशिश करें।",
+    waiting: "फोटो भेजने के लिए इंतज़ार में"
   } : {
-    title: "Plant Health Check", upload: "Take or upload a clear photo of the actual plant or leaf",
+    title: "Diagnose your crop", upload: "Upload or capture a photo",
     ready: "Photo ready — select the crop and analyze", crop: "Crop (optional)", analyze: "Analyze", loading: "Analyzing…",
     newPhoto: "Please upload a clear photograph of the actual plant or affected leaf.", disease: "Possible problem", evidence: "Visible symptoms",
     organic: "Organic / natural treatment", chemical: "Chemical (inorganic) treatment", prevention: "Prevention", noChemical: "No chemical spray is suggested for this problem, or the diagnosis is not certain enough.",
-    disclaimer: "AI estimate from one photo; not an expert-confirmed diagnosis."
+    disclaimer: "AI estimate from one photo; not an expert-confirmed diagnosis.",
+    history: "My past checks", noHistory: "No checks yet.", del: "Delete", exportCsv: "Download (CSV)",
+    confirmDelete: "Delete this check? It is removed from the website too.",
+    queued: "No connection. The photo is saved on your phone and will be sent when you are online.",
+    queueFull: "No connection, and 3 photos are already waiting. Try again when you are online.",
+    waiting: "photo(s) waiting to be sent"
   };
 
   function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
@@ -73,7 +108,14 @@ export default function Diagnose() {
       const res = await diagnoseLeaf(base64, mediaType, cropHint, lang, requestIdRef.current);
       setResult(res);
       if (res.quota) setQuota(res.quota);
+      loadHistory();
     } catch (err: any) {
+      if (isNetworkError(err)) {
+        const saved = queueDiagnosis({ requestId: requestIdRef.current, base64, mediaType, cropHint, lang });
+        setQueued(queuedDiagnosisCount());
+        setNotice(saved ? copy.queued : copy.queueFull);
+        return;
+      }
       setError(err?.message || (isKannada ? "ಸೇವೆಯನ್ನು ಸಂಪರ್ಕಿಸಲು ಆಗಲಿಲ್ಲ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ." : isHindi ? "सेवा उपलब्ध नहीं है। फिर कोशिश करें." : "Could not reach the diagnosis service. Please retry."));
     } finally {
       setLoading(false);
@@ -87,36 +129,47 @@ export default function Diagnose() {
   const diagnosisReady = result?.status === "ok" || result?.status === "moderate_confidence";
 
   return (
-    <div className="p-4 flex flex-col gap-4 lg:grid lg:grid-cols-2 lg:items-start lg:gap-6 lg:p-8">
+    <div className="p-4 flex flex-col gap-3.5 lg:grid lg:grid-cols-2 lg:items-start lg:gap-6 lg:p-8">
       <div className="lg:col-span-2">
-        <div className="text-xs text-ink-soft">/diagnose</div>
-        <h2 className="text-xl font-semibold text-forest">{copy.title}</h2>
+        <h1 className="page-title">{copy.title}</h1>
+        {lang !== "kn" && lang !== "hi" && <p className="mt-1.5 text-sm text-ink-soft">Take a clear, well-lit photo of the affected leaf or plant.</p>}
       </div>
 
-      {quota && <section className="lg:col-span-2 rounded-2xl border border-line bg-white p-4 shadow-soft" aria-live="polite">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <strong className="text-sm text-forest">Free Plan — {quota.daily_limit} diagnoses per day</strong>
-          <span className="text-sm">Today's diagnosis usage: {quota.successful_diagnoses_used} / {quota.daily_limit}</span>
+      {quota && <section className="card !border-l-4 !border-l-forest lg:col-span-2" aria-live="polite">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <p className="text-sm font-semibold">Free Plan · Daily Allowance</p>
+            <p className="text-xs text-ink-soft">{quota.successful_diagnoses_used} of {quota.daily_limit} used · Resets at {new Date(quota.next_reset_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })} IST</p>
+          </div>
+          <span className="shrink-0 rounded-full bg-leaf-pale px-3 py-1 text-xs font-bold text-forest">{quota.remaining_diagnoses} left</span>
         </div>
-        <p className="mt-1 text-xs text-ink-soft">{quota.remaining_diagnoses} remaining · Resets at {new Date(quota.next_reset_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })} IST</p>
         {quota.remaining_diagnoses === 0 && <p className="mt-3 rounded-xl bg-saffron-pale p-3 text-sm text-[#6E430A]">You have completed all {quota.daily_limit} free diagnoses for today. Your daily diagnosis limit will reset at midnight IST. Please come back tomorrow.</p>}
       </section>}
 
-      <div className="bg-white rounded-3xl p-4 shadow-soft border border-line lg:grid lg:grid-cols-2 lg:gap-4 lg:p-6">
-        <div onClick={() => fileRef.current?.click()} className="border-2 border-dashed border-line rounded-3xl p-7 text-center text-sm text-ink-soft cursor-pointer bg-cream/50 lg:row-start-1">
-          {preview ? <img src={preview} alt="Selected plant photo" className="max-h-40 mx-auto rounded-2xl mb-2" /> : copy.upload}
-          {preview && <div>{copy.ready}</div>}
-        </div>
+      <div className="flex flex-col gap-3 lg:col-span-2">
+        <button type="button" onClick={() => fileRef.current?.click()} className="flex min-h-[194px] flex-col items-center justify-center gap-2 rounded-[18px] border-2 border-dashed border-[#CFC4AA] bg-white p-5 text-center">
+          {preview ? <img src={preview} alt="Selected plant photo" className="max-h-44 rounded-2xl" /> : <Icon name="camera" size={32} className="text-forest" />}
+          <span className="text-[15px] font-semibold">{preview ? copy.ready : copy.upload}</span>
+          {!preview && <span className="text-xs text-ink-soft">JPG, PNG or WebP, up to 10 MB</span>}
+        </button>
         <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={handleFile} className="hidden" />
 
-        <div className="mt-3 flex gap-2 lg:col-span-2">
-          <select value={cropHint} onChange={(e) => setCropHint(e.target.value)} className="flex-1 border border-line rounded-full px-4 py-2.5 text-sm bg-cream">
-            {CROPS.map((c) => <option key={c} value={c}>{c || copy.crop}</option>)}
-          </select>
-          <button onClick={analyze} disabled={!base64 || loading} className="bg-forest text-white rounded-full px-5 py-2.5 text-sm font-semibold disabled:opacity-40">
-            {loading ? copy.loading : copy.analyze}
-          </button>
-        </div>
+        <select aria-label={copy.crop} value={cropHint} onChange={(e) => setCropHint(e.target.value)} className="field">
+          {CROPS.map((c) => <option key={c} value={c}>{c || copy.crop}</option>)}
+        </select>
+        <button onClick={() => fileRef.current?.click()} className="btn-outline">
+          <Icon name="image" />{preview ? "Change photo" : "Choose photo"}
+        </button>
+        <button onClick={analyze} disabled={!base64 || loading} className="btn-primary">
+          {loading ? copy.loading : copy.analyze}
+        </button>
+
+        {(notice || queued > 0) && (
+          <div className="mt-4 rounded-2xl bg-saffron-pale p-3 text-sm text-[#6E430A] lg:col-span-2" aria-live="polite">
+            {notice && <p>{notice}</p>}
+            {queued > 0 && <p className="text-xs mt-1">{queued} {copy.waiting}</p>}
+          </div>
+        )}
 
         {error && (
           <div className="mt-4 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-700 lg:col-span-2">
@@ -135,7 +188,7 @@ export default function Diagnose() {
           </div>
         )}
 
-        {result && <div className="mt-4 lg:col-start-2 lg:row-start-1 lg:mt-0">
+        {result && <div className="card">
           {diagnosisReady ? <>
             {result.severity && <span className={`inline-block rounded-full px-3 py-1 text-xs font-bold mb-2 ${severityColor[result.severity.toLowerCase()] || "bg-leaf-pale text-forest"}`}>{result.severity}</span>}
             {result.crop && <p className="font-semibold text-forest">{result.crop}</p>}
@@ -166,6 +219,31 @@ export default function Diagnose() {
           </div>}
         </div>}
       </div>
+
+      {history && <section className="card lg:col-span-2">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold text-forest">{copy.history}</h3>
+          {history.length > 0 && <button onClick={() => exportDiagnosisHistory().catch((e) => setNotice(e.message))} className="rounded-full border border-line px-3 py-1.5 text-xs">{copy.exportCsv}</button>}
+        </div>
+        {history.length === 0 ? <p className="mt-2 text-sm text-ink-soft">{copy.noHistory}</p> : <ul className="mt-2 divide-y divide-line">
+          {history.map((h) => <li key={h.id} className="py-2">
+            <div className="flex items-start justify-between gap-2">
+              <button onClick={() => setOpenId(openId === h.id ? null : h.id)} className="text-left flex-1">
+                <div className="text-sm font-semibold">{h.disease || "—"}{h.crop ? ` · ${h.crop}` : ""}</div>
+                <div className="text-xs text-ink-soft">{h.created_at ? new Date(h.created_at).toLocaleString() : ""}{h.severity ? ` · ${h.severity}` : ""}</div>
+              </button>
+              <button onClick={() => { if (window.confirm(copy.confirmDelete)) deleteDiagnosis(h.id).then(loadHistory).catch((e) => setNotice(e.message)); }} className="text-xs text-red-700 px-2 py-1">{copy.del}</button>
+            </div>
+            {openId === h.id && <div className="mt-2 text-sm space-y-1">
+              {!!h.evidence.length && <p><span className="text-xs font-semibold">{copy.evidence}:</span> {h.evidence.join("; ")}</p>}
+              {!!h.organic_treatment.length && <p><span className="text-xs font-semibold">{copy.organic}:</span> {h.organic_treatment.join("; ")}</p>}
+              {!!h.chemical_treatment.length && <p><span className="text-xs font-semibold">{copy.chemical}:</span> {h.chemical_treatment.join("; ")}</p>}
+              {!!h.prevention.length && <p><span className="text-xs font-semibold">{copy.prevention}:</span> {h.prevention.join("; ")}</p>}
+              <p className="text-[11px] text-ink-soft italic">{copy.disclaimer}</p>
+            </div>}
+          </li>)}
+        </ul>}
+      </section>}
     </div>
   );
 }

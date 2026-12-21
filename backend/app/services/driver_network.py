@@ -413,3 +413,31 @@ def timeline_for(db: Session, profile: DriverProfile, include_actor: bool) -> Li
             entry.update({"actor_id": r.actor_id, "actor_role": r.actor_role, "details": det})
         out.append(entry)
     return out
+
+
+def save_vehicle_type(db: Session, data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Creates or updates a vehicle type. Returns what it was before. Does not commit."""
+    ensure_vehicle_types(db)
+    row = db.query(DriverVehicleType).filter(DriverVehicleType.key == data["key"]).first()
+    before = None if row is None else {"label": row.label, "is_active": row.is_active}
+    if row is None:
+        row = DriverVehicleType(key=data["key"])
+        db.add(row)
+    row.label, row.requires_fitness, row.requires_permit = data["label"].strip(), data["requires_fitness"], data["requires_permit"]
+    row.sort_order, row.is_active = data["sort_order"], data["is_active"]
+    return before
+
+
+def save_booking_settings(db: Session, data: Dict[str, Any], actor_id: str) -> Dict[str, Any]:
+    """The older booking switch and Play Store link. Returns what it was before. Does not commit."""
+    before = booking_settings(db)
+    row = db.query(PlatformFeature).filter(PlatformFeature.key == BOOKING_FLAG_KEY).first()
+    if row is None:
+        row = PlatformFeature(key=BOOKING_FLAG_KEY, name="Logistics booking (app)", state="disabled", config={})
+        db.add(row)
+    row.state = "enabled" if data["logistics_booking_enabled"] else "disabled"
+    row.config = {**(row.config or {}), "play_store_url": data.get("play_store_url")}
+    row.changed_by = actor_id
+    row.revision = (row.revision or 0) + 1
+    db.flush()
+    return before

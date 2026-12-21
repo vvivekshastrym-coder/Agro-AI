@@ -1,3 +1,4 @@
+import { PageHeader } from "../components/PageHeader";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { MartCategory, MartError, mediaUrl, sellerRequest, uploadSellerFile } from "../lib/martApi";
@@ -13,9 +14,9 @@ type Category = MartCategory & { allowed_for_my_type: boolean; publishing_enable
 type Product = { id: string; name: string; brand?: string | null; status: string; review_reason?: string | null; category_id: string;
   price_paise: number; stock_qty: number; unit: string; photos: { id: string; status: string; is_primary: boolean; reject_reason?: string | null }[] };
 
-const input = "w-full rounded-lg border border-line bg-white px-3 py-2 text-sm";
-const button = "rounded-lg bg-forest px-4 py-2 text-sm font-semibold text-white disabled:opacity-50";
-const secondary = "rounded-lg border border-line px-3 py-2 text-sm font-semibold text-forest disabled:opacity-50";
+const input = "field mt-1 py-2";
+const button = "btn-primary";
+const secondary = "pill !border-forest !text-forest";
 const docLabels: Record<string, string> = { id_proof: "Identity proof", address_proof: "Business address proof", gst_certificate: "GST certificate",
   pan_card: "PAN card", bank_proof: "Bank proof", fertilizer_licence: "Fertiliser dealer licence", seed_licence: "Seed licence",
   pesticide_licence: "Pesticide licence", fssai_licence: "FSSAI licence", other_licence: "Other licence", claim_evidence: "Product claim evidence" };
@@ -89,14 +90,13 @@ export default function MartSeller() {
     setAttrs({});
   }, "Draft product saved. Add any missing details and submit it for review.");
 
-  return <div className="flex flex-col gap-4 p-4 lg:p-8">
-    <div><Link to="/mart" className="text-sm font-semibold text-forest underline">← Back to Mart</Link>
-      <h1 className="mt-2 text-xl font-semibold text-forest">Seller workspace</h1>
-      <p className="text-sm text-ink-soft">Applications, category access, and product reviews are handled by Agro AI. Unapproved products are never published.</p></div>
+  return <div className="flex flex-col gap-3.5 p-4 lg:p-8">
+    <PageHeader title={data?.seller ? data.seller.business_name : "Sell on Agro AI Mart"} />
+    <p className="text-sm text-ink-soft">Applications, category access, and product reviews are handled by Agro AI. Unapproved products are never published.</p>
     {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</div>}
     {notice && <div role="status" className="rounded-xl border border-green-200 bg-green-50 p-3 text-sm text-green-900">{notice}</div>}
-    {!data?.seller ? <section className="rounded-2xl border border-line bg-white p-4">
-      <h2 className="font-semibold">Seller application</h2>
+    {!data?.seller ? <section className="card">
+      <h2 className="section-title">Seller application</h2>
       <p className="my-2 text-xs text-ink-soft">Your registration is reviewed before you can list products. Documents stay private.</p>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="text-xs">Seller type<select className={input} value={form.seller_type} onChange={e => setField("seller_type", e.target.value)}>
@@ -108,7 +108,7 @@ export default function MartSeller() {
             inputMode={key === "pincode" ? "numeric" : undefined} onChange={e => setField(key, key === "pincode" ? e.target.value.replace(/\D/g, "") : e.target.value)} /></label>)}
         <div className="sm:col-span-2"><label className="text-xs">Mobile number<input className={input} value={form.mobile} onChange={e => { setField("mobile", e.target.value); setOtpSent(false); setField("otp", ""); }} /></label>
           <div className="mt-2 flex gap-2"><button type="button" className={secondary} disabled={busy} onClick={() => void run(() => sellerRequest("/phone/send-otp", { method: "POST", body: JSON.stringify({ phone: form.mobile }) }), "SMS verification sent.").then(() => setOtpSent(true))}>Send verification code</button>
-          {otpSent && <input aria-label="SMS verification code" className="w-40 rounded-lg border border-line px-3 py-2 text-sm" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={form.otp} onChange={e => setField("otp", e.target.value.replace(/\D/g, ""))} placeholder="6-digit code" />}</div></div>
+          {otpSent && <input aria-label="SMS verification code" className="field !w-40" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={form.otp} onChange={e => setField("otp", e.target.value.replace(/\D/g, ""))} placeholder="6-digit code" />}</div></div>
       </div>
       <label className="mt-3 flex items-start gap-2 text-xs"><input type="checkbox" checked={form.accept_seller_terms} onChange={e => setField("accept_seller_terms", e.target.checked)} />I accept the seller terms.</label>
       <label className="mt-2 flex items-start gap-2 text-xs"><input type="checkbox" checked={form.declare_information_true} onChange={e => setField("declare_information_true", e.target.checked)} />I confirm that the details and documents are accurate.</label>
@@ -116,8 +116,8 @@ export default function MartSeller() {
         email: form.email || null, mobile: form.mobile, otp: form.otp,
         gstin: form.gstin || null, pan: form.pan || null, upi_id: form.upi_id || null, licences: [] }) }), "Application created. Upload the required documents below, then submit it for review.")}>Create seller application</button>
     </section> : <>
-      <section className="rounded-2xl border border-line bg-white p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="font-semibold">{data.seller.business_name}</h2><p className="text-xs text-ink-soft">Seller ID {data.seller.seller_code} · {data.seller.seller_type.replace(/_/g, " ")}</p></div><Status value={data.seller.status} /></div>
+      <section className="card">
+        <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="section-title">{data.seller.business_name}</h2><p className="text-xs text-ink-soft">Seller ID {data.seller.seller_code} · {data.seller.seller_type.replace(/_/g, " ")}</p></div><Status value={data.seller.status} /></div>
         {data.seller.status_reason && <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm">Review feedback: {data.seller.status_reason}</p>}
         <h3 className="mt-4 text-sm font-semibold">Private verification documents</h3>
         <div className="mt-2 grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
@@ -131,18 +131,22 @@ export default function MartSeller() {
         {data.licences.length > 0 && <p className="mt-2 text-xs text-ink-soft">Licences: {data.licences.map(l => `${l.licence_type.replace(/_/g, " ")} (${l.status})`).join(" · ")}</p>}
         <button disabled={busy || !["draft","needs_info"].includes(data.seller.status)} className={`${button} mt-4`} onClick={() => void run(() => sellerRequest("/me/submit", { method: "POST" }), "Seller application submitted for review.")}>Submit application for review</button>
       </section>
-      <section className="rounded-2xl border border-line bg-white p-4">
-        <h2 className="font-semibold">Category permissions</h2><p className="my-1 text-xs text-ink-soft">Request eligible categories. Admin approval is required before listing.</p>
+      <section className="card">
+        <h2 className="section-title">Category permissions</h2><p className="my-1 text-xs text-ink-soft">Request eligible categories. Admin approval is required before listing.</p>
         <div className="flex flex-col gap-2">{categories.map(c => <div key={c.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-line py-2 text-sm">
           <span>{c.icon} {c.name}{!c.publishing_enabled ? " · listing intake paused" : ""}</span><Status value={c.permission || "not requested"} />
           {!c.permission && c.allowed_for_my_type && <button className={secondary} disabled={busy || !c.publishing_enabled} onClick={() => void run(() => sellerRequest("/me/categories", { method: "POST", body: JSON.stringify({ category_id: c.id }) }), "Category permission requested.")}>Request access</button>}
         </div>)}</div>
       </section>
       {data.seller.status === "approved" && <>
-        <section className="rounded-2xl border border-line bg-white p-4"><h2 className="font-semibold">Products</h2>
+        <div className="grid grid-cols-2 gap-2.5">
+          <div className="card !p-3"><p className="text-xs text-ink-soft">Listings</p><p className="font-display text-2xl font-bold">{products.length}</p></div>
+          <div className="card !p-3"><p className="text-xs text-ink-soft">Live in Mart</p><p className="font-display text-2xl font-bold">{products.filter(p => p.status === "approved").length}</p></div>
+        </div>
+        <section className="card"><h2 className="section-title">Products</h2>
           {products.length ? <div className="mt-3 flex flex-col gap-3">{products.map(p => <SellerProduct key={p.id} product={p} busy={busy} run={run} refresh={refresh} />)}</div> : <p className="mt-2 text-sm text-ink-soft">You have no products yet.</p>}
         </section>
-        <section className="rounded-2xl border border-line bg-white p-4"><h2 className="font-semibold">Create a product draft</h2><p className="my-1 text-xs text-ink-soft">Use actual product photos and verified details. The listing stays private until photo and product review are complete.</p>
+        <section className="card"><h2 className="section-title">Create a product draft</h2><p className="my-1 text-xs text-ink-soft">Use actual product photos and verified details. The listing stays private until photo and product review are complete.</p>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="text-xs sm:col-span-2">Approved category<select className={input} value={selectedCategory} onChange={e => { setSelectedCategory(e.target.value); setAttrs({}); }}><option value="">Choose category</option>{categories.filter(c => c.permission === "approved" && c.publishing_enabled && c.allowed_for_my_type).map(c => <option value={c.id} key={c.id}>{c.name}</option>)}</select></label>
             <Field label="Product name" value={productForm.name} set={v => setProductForm({ ...productForm, name: v })} />

@@ -1,148 +1,136 @@
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import OpenedNotice from "../components/OpenedNotice";
 import { useApp } from "../lib/AppContext";
+import { lg } from "../lib/logisticsApi";
+import { useLg } from "../lib/logisticsText";
+import { AgroLogo } from "../components/AgroLogo";
+import { Icon, type IconName } from "../components/Icon";
+import { getDiagnosisQuota, type DiagnosisQuota } from "../lib/ai";
+import { getDiagnosisHistory, type DiagnosisHistoryItem } from "../lib/phase2Api";
 import { calculateProfileCompletion } from "../lib/farmerProfile";
 
-const SHORTCUTS = [
-  { to: "/diagnose", icon: "🍃", label: "Diagnose crop", sub: "Photo → disease + treatment" },
-  { to: "/weather", icon: "🌦️", label: "Weather", sub: "5-day village forecast" },
-  { to: "/market", icon: "🌾", label: "Mandi Market", sub: "Price + trend" },
-  { to: "/pest-radar", icon: "🐛", label: "Pest Radar", sub: "Community reports" }
+const BANNERS: { to: string; tag: string; title: string; text: string; cta: string; icon: IconName; card: string; button: string }[] = [
+  { to: "/transport", tag: "Transport", title: "Harvest ready? Book a truck", text: "See the full fare first. Pay the driver directly.", cta: "Book now", icon: "truck", card: "bg-forest text-cream", button: "bg-saffron text-ink" },
+  { to: "/mart", tag: "Agro AI Mart", title: "Fresh from farms near you", text: "Buy from verified sellers.", cta: "Shop now", icon: "shop", card: "bg-saffron text-ink", button: "bg-forest text-white" },
+  { to: "/mart/seller", tag: "For sellers", title: "Got produce to sell?", text: "Reach buyers on Agro AI Mart.", cta: "Start selling", icon: "leaf", card: "bg-ink text-cream", button: "bg-saffron text-ink" },
 ];
 
+const SHORTCUTS: { to: string; icon: IconName; label: string; sub: string }[] = [
+  { to: "/diagnose", icon: "scan", label: "Diagnose crop", sub: "Photo → instant analysis" },
+  { to: "/agro-gpt", icon: "chat", label: "Ask Agro GPT", sub: "In your language" },
+  { to: "/weather", icon: "cloud", label: "Weather", sub: "Live local forecast" },
+  { to: "/market", icon: "trend", label: "Mandi prices", sub: "Latest reported rates" },
+];
+
+function greeting() {
+  const hour = new Date().getHours();
+  return hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+}
+
 export default function Home() {
-  const { location, setLocation, profile, farms, crops } = useApp();
+  const { profile, farms } = useApp();
   const navigate = useNavigate();
+  const { t } = useLg();
+  const [isDriver, setIsDriver] = useState(false);   // the server says yes only for an approved driver account
+  const [quota, setQuota] = useState<DiagnosisQuota | null>(null);
+  const [reports, setReports] = useState<DiagnosisHistoryItem[] | null>(null);
+
+  useEffect(() => {
+    lg.get("/driver/me").then(() => setIsDriver(true)).catch(() => setIsDriver(false));
+    getDiagnosisQuota().then(setQuota).catch(() => setQuota(null));
+    getDiagnosisHistory().then((r) => setReports(r.items)).catch(() => setReports(null));
+  }, []);
 
   const completion = calculateProfileCompletion(profile, farms);
   const isProfileIncomplete = !profile || profile.onboarding_status !== "complete";
-  const hasSatelliteMeasurement = farms.some((f) => f.measurement_method === "satellite");
+  const firstName = profile?.full_name?.split(" ")[0];
 
   return (
-    <div className="flex flex-col gap-4 p-4 lg:grid lg:grid-cols-4 lg:gap-6 lg:p-8">
-      {/* Onboarding Incomplete Alert Banner */}
-      {isProfileIncomplete && (
-        <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-between shadow-sm animate-fade-in lg:col-span-4">
-          <div>
-            <p className="text-xs font-bold text-amber-900">
-              🌱 Complete your Farmer Profile ({completion.percentage}%)
-            </p>
-            <p className="text-[11px] text-amber-700">
-              Add your village, land area & crops for tailored advisories.
-            </p>
-          </div>
-          <button
-            onClick={() => navigate("/onboarding")}
-            className="px-3 py-1.5 bg-forest text-sand font-bold text-xs rounded-xl shadow hover:bg-forest-light active:scale-95 transition-all whitespace-nowrap ml-2"
-          >
-            Setup →
+    <div className="flex flex-col gap-3.5 py-3 lg:py-6">
+      <div className="no-scrollbar flex snap-x snap-mandatory gap-3 overflow-x-auto scroll-px-4 px-4">
+        {BANNERS.map((b) => (
+          <button key={b.to} onClick={() => navigate(b.to)} className={`relative flex h-[196px] w-[86%] max-w-[320px] shrink-0 snap-start flex-col items-start overflow-hidden rounded-[22px] p-4 text-left ${b.card}`}>
+            <span className="text-[11px] font-bold uppercase tracking-wide opacity-85">{b.tag}</span>
+            <span className="mt-1.5 max-w-[210px] font-display text-[23px] font-bold leading-tight">{b.title}</span>
+            <span className="mt-1.5 max-w-[190px] text-[12.5px] leading-snug opacity-90">{b.text}</span>
+            <span className={`mt-auto inline-flex h-11 items-center gap-1.5 rounded-full px-4 text-sm font-bold ${b.button}`}>{b.cta}<Icon name="chevron" size={16} /></span>
+            <Icon name={b.icon} size={84} className="absolute bottom-3 right-3 opacity-30" />
           </button>
-        </div>
-      )}
+        ))}
+      </div>
 
-      {/* Optional Satellite Boundary Suggestion */}
-      {!isProfileIncomplete && !hasSatelliteMeasurement && (
-        <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-between shadow-sm lg:col-span-4">
-          <div>
-            <p className="text-xs font-bold text-emerald-950">
-              🛰️ Enhance your farm insights
-            </p>
-            <p className="text-[11px] text-emerald-800">
-              Add your farm boundary using satellite detection to unlock more personalized farm insights.
-            </p>
-          </div>
-          <button
-            onClick={() => navigate("/profile")}
-            className="px-3 py-1.5 bg-forest text-sand font-bold text-xs rounded-xl shadow hover:bg-forest-light active:scale-95 transition-all whitespace-nowrap ml-2"
-          >
-            Add Boundary
+      <div className="flex flex-col gap-3.5 px-4">
+        <OpenedNotice />
+
+        {isDriver && (
+          <button onClick={() => navigate("/driver")} className="card flex items-center justify-between gap-3 !border-forest text-left">
+            <span>
+              <span className="block text-sm font-semibold">{t("driverMode")}</span>
+              <span className="text-xs text-ink-soft">{t("driverModeHint")}</span>
+            </span>
+            <Icon name="chevron" size={18} />
           </button>
-        </div>
-      )}
+        )}
 
-      {/* Hero Card */}
-      <div className="bg-gradient-to-br from-forest to-forest-deep text-white rounded-3xl p-5 shadow-sm lg:col-span-4 lg:p-8">
-        <div className="text-xs text-[#B9CBB4] mb-1">
-          {profile?.full_name ? `Namaste, ${profile.full_name} 🙏` : "Namaste 🙏"} · {profile?.village || location}
-        </div>
-        <h2 className="text-xl font-bold font-serif leading-snug mb-3">
-          {profile?.village ? (
-            <>
-              Smart farming decisions for{" "}
-              <span className="text-sand">{profile.village}</span>.
-            </>
-          ) : (
-            <>
-              Every rich farmer has a team.
-              <br />
-              Now, so do you.
-            </>
-          )}
-        </h2>
+        {isProfileIncomplete && (
+          <button onClick={() => navigate("/onboarding")} className="card flex items-center justify-between gap-3 !bg-saffron-pale text-left">
+            <span>
+              <span className="block text-sm font-semibold">Complete your profile ({completion.percentage}%)</span>
+              <span className="text-xs text-ink-soft">Add your village, land and crops for better advice.</span>
+            </span>
+            <Icon name="chevron" size={18} />
+          </button>
+        )}
 
-        {crops.length > 0 && (
-          <div className="flex flex-wrap gap-1.5 mb-3">
-            {crops.map((c) => (
-              <span
-                key={c.crop_name}
-                className="bg-white/15 text-sand text-[11px] font-semibold px-2.5 py-0.5 rounded-full"
-              >
-                🌱 {c.crop_name}
-              </span>
-            ))}
+        <div className="relative rounded-[20px] bg-forest p-4 text-cream">
+          <AgroLogo className="absolute right-3.5 top-3.5 h-11 w-11 rounded-full bg-white object-cover" />
+          <p className="text-xs opacity-85">{greeting()}{firstName ? `, ${firstName}` : ""}</p>
+          <h1 className="mt-1 max-w-[240px] font-display text-[21px] font-bold leading-tight">What's happening on your farm today?</h1>
+        </div>
+
+        {quota && (
+          <div className="card !border-l-4 !border-l-forest !py-3">
+            <p className="text-sm font-semibold">Free Plan · Leaf Diagnosis</p>
+            <p className="text-xs text-ink-soft">{quota.remaining_diagnoses} of {quota.daily_limit} left today · resets at midnight IST</p>
           </div>
         )}
 
-        <button
-          onClick={() => navigate("/agro-gpt")}
-          className="w-full flex items-center gap-2.5 bg-white/10 hover:bg-white/15 border border-white/20 rounded-full px-4 py-2.5 text-xs text-[#EAF1E5] transition-all"
-        >
-          <span>🎙️</span>
-          <span className="truncate">Ask Agro GPT anything about your farm…</span>
-        </button>
-      </div>
-
-      {/* Quick Actions */}
-      <div className="lg:col-span-4">
-        <div className="text-xs font-bold text-ink-soft mb-2 uppercase tracking-wider">
-          Quick actions
-        </div>
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
           {SHORTCUTS.map((s) => (
-            <div
-              key={s.to}
-              onClick={() => navigate(s.to)}
-              className="bg-white rounded-2xl p-3.5 shadow-soft border border-line flex flex-col gap-1.5 cursor-pointer hover:border-forest/30 transition-all"
-            >
-              <span className="text-xl">{s.icon}</span>
-              <span className="text-sm font-semibold text-forest">{s.label}</span>
-              <span className="text-[11px] text-ink-soft">{s.sub}</span>
-            </div>
+            <button key={s.to} onClick={() => navigate(s.to)} className="card flex flex-col items-start gap-1 !p-3.5 text-left">
+              <span className="mb-1 flex h-10 w-10 items-center justify-center rounded-xl bg-leaf-pale text-forest"><Icon name={s.icon} size={22} /></span>
+              <span className="text-sm font-semibold">{s.label}</span>
+              <span className="text-[11.5px] text-ink-soft">{s.sub}</span>
+            </button>
           ))}
         </div>
-      </div>
 
-      {/* Location Setting Card */}
-      <div className="bg-white rounded-2xl p-4 shadow-soft border border-line lg:col-span-2">
-        <div className="flex items-center justify-between mb-1">
-          <h3 className="text-xs font-bold text-forest uppercase tracking-wider">
-            Your Farm Location
-          </h3>
-          <button
-            onClick={() => navigate("/profile")}
-            className="text-xs font-semibold text-forest underline hover:text-forest-light"
-          >
-            Manage profile
-          </button>
-        </div>
-        <p className="text-xs text-ink-soft mb-2.5">
-          Agro GPT, Weather, Market and Pest Radar automatically adapt to your village.
-        </p>
-        <input
-          value={location}
-          onChange={(e) => setLocation(e.target.value)}
-          placeholder="Village / district"
-          className="w-full border border-line rounded-xl px-3.5 py-2 text-xs bg-cream focus:outline-none focus:ring-1 focus:ring-forest text-ink font-medium"
-        />
+        <button onClick={() => navigate("/schemes")} className="card flex items-center gap-3 !border-l-4 !border-l-saffron text-left">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-saffron-pale text-forest"><Icon name="bank" size={22} /></span>
+          <span className="flex-1">
+            <span className="block text-sm font-semibold">Government Schemes &amp; Subsidies</span>
+            <span className="text-xs text-ink-soft">PM-KISAN, PMFBY and state benefits</span>
+          </span>
+          <Icon name="chevron" size={18} />
+        </button>
+
+        <h2 className="section-title mt-1">Your reports</h2>
+        {reports && reports.length > 0 ? (
+          <div className="card divide-y divide-line !py-1">
+            {reports.slice(0, 3).map((r) => (
+              <button key={r.id} onClick={() => navigate("/diagnose")} className="flex w-full items-center justify-between gap-3 py-3 text-left">
+                <span>
+                  <span className="block text-sm font-semibold">{r.crop || "Crop check"}</span>
+                  <span className="text-xs text-ink-soft">{r.disease || "—"}</span>
+                </span>
+                <span className="text-xs text-ink-soft">{r.created_at ? new Date(r.created_at).toLocaleDateString() : ""}</span>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <p className="card text-sm text-ink-soft">No diagnosis reports yet. Run a crop diagnosis to start building your farm history.</p>
+        )}
       </div>
     </div>
   );

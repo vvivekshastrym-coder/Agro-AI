@@ -15,6 +15,7 @@ import os
 from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
@@ -26,6 +27,7 @@ from ..database.models import (
 )
 from ..services import driver_network as N
 from ..services import driver_storage as storage
+from ..services import governance as G
 from ..services import driver_validators as V
 from .admin import require_admin
 
@@ -199,6 +201,14 @@ async def export_waitlist(request: Request, db: Session = Depends(get_db), admin
         "Content-Disposition": 'attachment; filename="logistics-waitlist.csv"', "Cache-Control": "no-store"})
 
 
+def _ask_super(db: Session, admin: AdminUser, request: Request, change_type: str, payload: Dict[str, Any]):
+    change = G.propose(db, admin, change_type, payload, "Requested from Driver applications",
+                       check_permission=False, request=request)
+    return JSONResponse(status_code=202, content={
+        "pending_approval": True, "change_id": change.id,
+        "message": "Sent to the Super Admin for approval. Nothing changes until then."})
+
+
 # ─── Settings: booking switch & vehicle types ───────────────────────────────
 class BookingSettings(BaseModel):
     logistics_booking_enabled: bool
@@ -210,16 +220,9 @@ async def update_booking_settings(body: BookingSettings, request: Request, db: S
                                   admin: AdminUser = Depends(require_platform_admin)):
     if body.play_store_url and not body.play_store_url.startswith("https://play.google.com/"):
         raise _err(422, "INVALID_URL", "Play Store link must start with https://play.google.com/.")
-    row = db.query(PlatformFeature).filter(PlatformFeature.key == N.BOOKING_FLAG_KEY).first()
-    before = N.booking_settings(db)
-    if row is None:
-        row = PlatformFeature(key=N.BOOKING_FLAG_KEY, name="Logistics booking (app)", state="disabled", config={})
-        db.add(row)
-    row.state = "enabled" if body.logistics_booking_enabled else "disabled"
-    row.config = {**(row.config or {}), "play_store_url": body.play_store_url}
-    row.changed_by = admin.user_id
-    row.revision = (row.revision or 0) + 1
-    db.flush()
+    if not G.is_super(admin):
+        return _ask_super(db, admin, request, "lg_booking_flag", body.model_dump())
+    before = N.save_booking_settings(db, body.model_dump(), admin.user_id)
     ip, ua = _meta(request)
     N.audit(db, actor_id=admin.user_id, actor_role=_role_value(admin), action="driver_network.settings_changed",
             entity="platform_feature", entity_id=N.BOOKING_FLAG_KEY, before=before, after=N.booking_settings(db),
@@ -240,14 +243,9 @@ class VehicleTypeBody(BaseModel):
 @router.put("/vehicle-types")
 async def upsert_vehicle_type(body: VehicleTypeBody, request: Request, db: Session = Depends(get_db),
                               admin: AdminUser = Depends(require_platform_admin)):
-    N.ensure_vehicle_types(db)
-    row = db.query(DriverVehicleType).filter(DriverVehicleType.key == body.key).first()
-    before = None if row is None else {"label": row.label, "is_active": row.is_active}
-    if row is None:
-        row = DriverVehicleType(key=body.key)
-        db.add(row)
-    row.label, row.requires_fitness, row.requires_permit = body.label.strip(), body.requires_fitness, body.requires_permit
-    row.sort_order, row.is_active = body.sort_order, body.is_active
+    if not G.is_super(admin):
+        return _ask_super(db, admin, request, "lg_vehicle_type", body.model_dump())
+    before = N.save_vehicle_type(db, body.model_dump())
     ip, ua = _meta(request)
     N.audit(db, actor_id=admin.user_id, actor_role=_role_value(admin), action="driver_network.vehicle_type_saved",
             entity="driver_vehicle_type", entity_id=body.key, before=before, after=body.model_dump(), ip=ip, user_agent=ua)

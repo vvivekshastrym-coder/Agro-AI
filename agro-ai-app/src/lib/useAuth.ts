@@ -108,8 +108,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return false;
     }
     try {
+      // A stalled network must not leave "Signing you in..." on screen forever.
       const res = await fetch(apiUrl("/api/auth/me"), {
         headers: { Authorization: `Bearer ${tok}` },
+        signal: AbortSignal.timeout(10000),
       });
       if (!res.ok) {
         if (res.status === 401) clearLocalAuthStorage();
@@ -149,10 +151,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let mounted = true;
 
+    // Last-resort guard: whatever hangs below, stop showing the loading screen after 15s.
+    const failSafe = window.setTimeout(() => { if (mounted) setLoading(false); }, 15000);
+
     async function bootstrap() {
       if (isSupabaseConfigured) {
         try {
-          const { data } = await supabase.auth.getSession();
+          const { data } = await Promise.race([
+            supabase.auth.getSession(),
+            new Promise<never>((_, reject) => window.setTimeout(() => reject(new Error("session timeout")), 8000)),
+          ]);
           if (!mounted) return;
           const currentSession = data?.session ?? null;
           if (currentSession?.user && currentSession.access_token) {
@@ -212,6 +220,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     return () => {
       mounted = false;
+      window.clearTimeout(failSafe);
       sub?.data.subscription.unsubscribe();
       window.removeEventListener(AUTH_CHANGE_EVENT, onCustomAuth);
     };

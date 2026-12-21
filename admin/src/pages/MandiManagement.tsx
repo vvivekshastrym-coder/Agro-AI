@@ -14,6 +14,7 @@ async function apiJson<T = any>(url: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 import { useAdminAuth } from '../context/AdminAuthContext';
+import { MandiPublishPanel } from './MandiPublishPanel';
 import {
   TrendingUp,
   PlusCircle,
@@ -36,7 +37,8 @@ type SubTab =
   | 'conflicts'
   | 'history'
   | 'monitoring'
-  | 'freshness';
+  | 'freshness'
+  | 'publish';
 
 interface MarketItem {
   id: string;
@@ -57,7 +59,7 @@ export const MandiManagement: React.FC = () => {
   const { profile } = useAdminAuth();
   const role = profile?.role || 'staff';
   const isSuperAdmin = role === 'super_admin';
-  const canVerify = role === 'super_admin' || role === 'supervisor';
+  const canVerify = role === 'super_admin' || role === 'admin' || role === 'supervisor';
 
   const [subTab, setSubTab] = useState<SubTab>('overview');
   const [statusMsg, setStatusMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
@@ -240,7 +242,11 @@ export const MandiManagement: React.FC = () => {
       }
       setStatusMsg({
         type: 'ok',
-        text: `Saved (${res.verification_status})${res.suspicious_flagged ? ' — Flagged for >40% change vs 7-report median.' : '.'}`,
+        text: res.verification_status === 'verified'
+          ? 'Published. Farmers can see this price now. You can undo it from tab I for a short time.'
+          : res.verification_status === 'pending_verification'
+            ? `Held for a second check: ${(res.hold_reasons || []).join('; ') || 'automatic hold'}.`
+            : `Saved (${res.verification_status}).`,
       });
       loadOverview();
     } catch (e: any) {
@@ -320,6 +326,7 @@ export const MandiManagement: React.FC = () => {
     { id: 'history', label: 'F. Price History', icon: <History size={15} /> },
     { id: 'monitoring', label: 'G. Source Monitoring', icon: <Activity size={15} /> },
     { id: 'freshness', label: 'H. Freshness Rules', icon: <Clock size={15} /> },
+    { id: 'publish', label: 'I. Bulk Upload, Undo & Holds', icon: <RefreshCw size={15} /> },
   ];
 
   return (
@@ -596,6 +603,11 @@ export const MandiManagement: React.FC = () => {
                       <div className="text-xs text-gray-500">Min ₹{item.min_price} · Max ₹{item.max_price}</div>
                     </div>
                   </div>
+                  {item.hold_reasons?.length > 0 && (
+                    <div className="text-xs bg-orange-50 text-orange-800 p-2 rounded">
+                      Held because: {item.hold_reasons.join('; ')}{item.bulk_batch_id ? ` (bulk file ${item.bulk_batch_id})` : ''}
+                    </div>
+                  )}
                   {item.latest_official_price && (
                     <div className="text-xs bg-amber-50 text-amber-800 p-2 rounded">
                       Latest Official Price: ₹{item.latest_official_price.modal_price} ({item.latest_official_price.source_name}, {item.latest_official_price.reporting_date})
@@ -766,6 +778,8 @@ export const MandiManagement: React.FC = () => {
           )}
         </div>
       )}
+
+      {subTab === 'publish' && <MandiPublishPanel role={role} />}
 
       {/* H. FRESHNESS RULES EDITOR */}
       {subTab === 'freshness' && (

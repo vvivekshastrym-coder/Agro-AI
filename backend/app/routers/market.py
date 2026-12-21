@@ -677,6 +677,85 @@ async def get_mandi_prices(
     to_date: Optional[date] = None,
     db: Session = Depends(get_db)
 ):
+    """App Mandi screen. Phase 2: also returns the published prices the website shows (/api/markets/prices),
+    so staff-entered prices reach the app; a government row wins over a staff row for the same date."""
+    base = await _legacy_mandi_prices(state, commodity, district, market, from_date, to_date, db)
+    try:
+        return _merge_shared_mandi(base, db, state=state, commodity=commodity, district=district, market=market,
+                                   from_date=from_date, to_date=to_date)
+    except Exception as exc:  # never lose the legacy answer because of the merge
+        logger.warning("Shared mandi merge skipped: %s", type(exc).__name__)
+        return base
+
+
+def _merge_shared_mandi(base: Dict[str, Any], db: Session, *, state, commodity, district, market, from_date, to_date) -> Dict[str, Any]:
+    from ..services.markets.mandi_publish import best_rows, display_label, farmer_visible_filter, get_publish_settings, is_stale
+    from ..services.markets.manual_mandi_service import ensure_mandi_manual_schema, resolve_canonical_commodity
+
+    ensure_mandi_manual_schema(db)
+    q = db.query(MandiPriceRecord).filter(farmer_visible_filter())
+    if state:
+        q = q.filter(MandiPriceRecord.state.ilike(state.strip()))
+    if commodity:
+        comm = resolve_canonical_commodity(db, commodity)
+        q = q.filter(MandiPriceRecord.commodity == comm.canonical_name) if comm else q.filter(MandiPriceRecord.commodity.ilike(f"%{commodity.strip()}%"))
+    if district:
+        q = q.filter(MandiPriceRecord.district.ilike(f"%{district.strip()}%"))
+    if market:
+        q = q.filter(MandiPriceRecord.market.ilike(f"%{market.strip()}%"))
+    if from_date:
+        q = q.filter(MandiPriceRecord.market_date >= from_date.isoformat())
+    if to_date:
+        q = q.filter(MandiPriceRecord.market_date <= to_date.isoformat())
+    rows = best_rows(q.order_by(MandiPriceRecord.market_date.desc()).limit(200).all())
+    out = dict(base)
+    records = [dict(r) for r in (base.get("records") or [])]
+    seen = {((r.get("market_name") or "").lower(), (r.get("commodity") or "").lower(), r.get("price_date")) for r in records}
+    stale_days = get_publish_settings(db).stale_days
+    for r in records:  # legacy rows get the same label and stale flag
+        md = dict(r.get("metadata") or {})
+        md.setdefault("label", f"{md.get('source') or 'Market source'}, {r.get('price_date') or 'date unknown'}")
+        md["stale"] = is_stale(r.get("price_date"), stale_days)
+        r["metadata"] = md
+    added = 0
+    for rec in rows:
+        rep = rec.reporting_date or rec.market_date
+        key = ((rec.market or "").lower(), (rec.commodity or "").lower(), rep)
+        if key in seen:
+            continue  # the government/legacy row for that day wins
+        seen.add(key)
+        added += 1
+        records.append({
+            "id": rec.id, "commodity": rec.commodity, "variety": rec.variety or "Standard", "market_name": rec.market,
+            "district": rec.district, "state": rec.state,
+            "min_price": rec.min_price_original if rec.min_price_original is not None else rec.min_price,
+            "max_price": rec.max_price_original if rec.max_price_original is not None else rec.max_price,
+            "modal_price": rec.modal_price_original if rec.modal_price_original is not None else rec.modal_price,
+            "unit": rec.unit_original or rec.unit, "price_date": rep,
+            "metadata": {
+                "source": display_label(rec), "label": display_label(rec),
+                "retrieved_at": (rec.retrieved_at or rec.fetched_at).isoformat() if (rec.retrieved_at or rec.fetched_at) else None,
+                "freshness": "STALE" if is_stale(rep, stale_days) else _mandi_freshness(date.fromisoformat(rep[:10])),
+                "stale": is_stale(rep, stale_days),
+                "data_type": "MANUAL_STAFF" if rec.is_manual else "OFFICIAL_WHOLESALE",
+            },
+        })
+    records.sort(key=lambda x: x.get("price_date") or "", reverse=True)
+    out["records"] = records
+    if records:
+        out["available"] = True
+        out.pop("status", None)
+        out.pop("message", None)
+        if not base.get("available"):
+            # Nothing came from the legacy/government path, so its source name must not label staff rows.
+            out["source"] = records[0]["metadata"].get("source")
+        else:
+            out.setdefault("source", records[0]["metadata"].get("source"))
+        out["latest_observation_date"] = max((x["price_date"] for x in records if x.get("price_date")), default=None)
+    return out
+
+
+async def _legacy_mandi_prices(state, commodity, district, market, from_date, to_date, db: Session):
     """
     GET /api/market/mandi
     Backwards compatible endpoint returning genuine mandi prices.

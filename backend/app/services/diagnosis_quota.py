@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from ..database.models import DiagnosisQuotaConfig, DiagnosisQuotaDaily, DiagnosisRequestLog, DiagnosisReport
 
 IST = ZoneInfo("Asia/Kolkata")
-FREE_DAILY_LIMIT = 10
+FREE_DAILY_LIMIT = 3  # owner decision (build plan Part 3): 3 free cases per account per day, web and app
 LEASE_TIMEOUT = timedelta(seconds=15)
 STALE_REQUEST_AFTER = LEASE_TIMEOUT
 
@@ -115,6 +115,17 @@ def reserve_request(db: Session, user_id: str, request_id: str, request_hash: st
         req.created_at = now
         req.heartbeat_at = now
         req.retry_count = (req.retry_count or 0) + 1
+
+    # Spend guardrail: an honest "temporarily limited" answer once the owner's AI budget is used up.
+    from .ai_limits import check_spend_cap
+    try:
+        check_spend_cap(db)
+    except HTTPException:
+        req.state = "rejected_budget"
+        req.error_category = "AI_TEMPORARILY_LIMITED"
+        req.completed_at = now
+        db.commit()
+        raise
 
     usage_insert = _dialect_insert(db, DiagnosisQuotaDaily).values(
         id=__import__("uuid").uuid4().hex, user_id=user_id, ist_date=day_key,
@@ -258,6 +269,8 @@ def complete_request(
     req.completed_at = datetime.now(timezone.utc)
     db.commit()
     db.refresh(report)
+    from .ai_limits import record_spend
+    record_spend(db, "diagnosis")
 
 
 def _report_payload(report: DiagnosisReport, request_id: str) -> dict:

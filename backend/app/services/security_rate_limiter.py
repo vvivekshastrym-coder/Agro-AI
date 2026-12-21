@@ -24,10 +24,13 @@ from ..database.models import (
 )
 
 DEFAULT_FEATURE_CONFIGS = [
-    ("logistics_booking", True, "preview_app_required", "full"),
+    ("logistics_booking", False, "preview_app_required", "full"),  # Global OFF until the Super Admin opens it
     ("agro_mart_ordering", True, "full", "full"),
     ("agro_gpt", True, "full", "full"),
     ("membership_plans", True, "full", "full"),
+    # Google address lookup. Off until the Super Admin switches it on.
+    ("maps_address_search", False, "full", "full"),
+    ("farm_boundary", False, "full", "full"),
 ]
 
 

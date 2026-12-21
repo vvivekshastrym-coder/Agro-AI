@@ -6,6 +6,9 @@ os.environ["DATABASE_URL"] = f"sqlite:///{test_db_path}"
 os.environ["SUPABASE_JWKS_URL"] = "https://example.invalid/jwks"
 os.environ.pop("SUPABASE_JWT_SECRET", None)
 os.environ["ENVIRONMENT"] = "test"
+# Tests must never reach Google with a developer's real key (billable calls).
+os.environ["GOOGLE_MAPS_SERVER_KEY"] = ""
+os.environ["GOOGLE_MAPS_API_KEY"] = ""
 os.environ["ALLOW_DEMO_SEED"] = "1"
 # Tests use the documented non-production head-admin password. Pin it so a developer's local
 # backend/.env (load_dotenv never overrides variables that are already set) cannot change results.
@@ -59,5 +62,31 @@ def _clear_shared_otp_limits():
         db.commit()
     except Exception:
         db.rollback()
+    finally:
+        db.close()
+
+
+@_pytest.fixture
+def logistics_app_gate_open():
+    """Opens the Super Admin app-access switch for logistics (Global ON, App full) for one test,
+    then restores it. Booking stays closed by default in production and in the other tests."""
+    from app.database.connection import SessionLocal
+    from app.database.models import AppFeatureConfig
+    from app.services.security_rate_limiter import ensure_phase_a_schema
+    db = SessionLocal()
+    try:
+        ensure_phase_a_schema(db)
+        cfg = db.query(AppFeatureConfig).filter(AppFeatureConfig.feature_key == "logistics_booking").first()
+        before = (cfg.enabled_globally, cfg.app_mode)
+        cfg.enabled_globally, cfg.app_mode = True, "full"
+        db.commit()
+    finally:
+        db.close()
+    yield
+    db = SessionLocal()
+    try:
+        cfg = db.query(AppFeatureConfig).filter(AppFeatureConfig.feature_key == "logistics_booking").first()
+        cfg.enabled_globally, cfg.app_mode = before
+        db.commit()
     finally:
         db.close()

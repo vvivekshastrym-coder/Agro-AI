@@ -29,7 +29,7 @@ router = APIRouter()
 
 class FeatureConfigUpdateBody(BaseModel):
     enabled_globally: Optional[bool] = None
-    web_mode: Optional[str] = Field(None, pattern="^(full|preview_app_required)$")
+    web_mode: Optional[str] = Field(None, pattern="^(off|preview_app_required|full)$")
     app_mode: Optional[str] = Field(None, pattern="^(full|disabled)$")
     play_store_url: Optional[str] = None
     android_package_id: Optional[str] = None
@@ -118,7 +118,9 @@ async def update_feature_config(
     if not cfg:
         raise HTTPException(status_code=404, detail="Feature config not found.")
 
-    for field_name, val in body.model_dump(exclude_none=True).items():
+    changes = body.model_dump(exclude_none=True)
+    old_values = {k: getattr(cfg, k) for k in changes}
+    for field_name, val in changes.items():
         setattr(cfg, field_name, val)
     cfg.updated_by = admin_rec.user_id
 
@@ -130,7 +132,7 @@ async def update_feature_config(
             action="app_feature_config_updated",
             target_entity="app_feature_configs",
             target_id=feature_key,
-            details=body.model_dump(exclude_none=True),
+            details={"old": old_values, "new": changes},
         )
     )
     db.commit()

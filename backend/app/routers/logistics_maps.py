@@ -13,15 +13,27 @@ from ..auth.deps import get_current_user
 from ..database.connection import get_db
 from ..database.models import (
     AdminAuditLog,
+    AdminUser,
+    AdminUserRole,
+    AppFeatureConfig,
+    Driver,
     DriverLocation,
     FarmGatePin,
     LogisticsTrip,
+    MapBudgetConfig,
     TripEvent,
     TripLocationConsent,
     User,
+    VerificationStatus,
 )
-from ..services.map_provider import get_map_provider, validate_india_coords
+from ..services.map_provider import (
+    configured_key,
+    get_map_provider,
+    get_routing_provider,
+    validate_india_coords,
+)
 from ..services.security_rate_limiter import check_rate_limit, ensure_phase_a_schema
+from .admin import require_admin
 
 router = APIRouter()
 
@@ -38,6 +50,113 @@ ACTIVE_TRIP_STATUSES = {
     "accepted", "arrived_at_pickup", "picked_up", "in_transit", "arrived",
     "DRIVER_ASSIGNED", "DRIVER_EN_ROUTE", "ARRIVED", "LOADING", "IN_TRANSIT", "ARRIVED_DESTINATION", "UNLOADING",
 }
+
+
+# Route matrix is billed per origin x destination pair.
+MAX_MATRIX_ELEMENTS = 10
+
+
+def _status_value(trip: LogisticsTrip) -> str:
+    return trip.status.value if hasattr(trip.status, "value") else str(trip.status)
+
+
+def _assigned_driver_trip(db: Session, trip_id: str, user: User) -> LogisticsTrip:
+    """The trip, only if this user is the driver assigned to it. Same 404 for unknown and not-yours."""
+    trip = (
+        db.query(LogisticsTrip)
+        .join(Driver, Driver.id == LogisticsTrip.driver_id)
+        .filter(LogisticsTrip.id == trip_id, Driver.user_id == user.id)
+        .first()
+    )
+    if not trip:
+        raise HTTPException(status_code=404, detail="Trip not found.")
+    return trip
+
+
+ADDRESS_SEARCH_FLAG = "maps_address_search"
+
+
+def _address_search_on(db: Session) -> bool:
+    flag = db.query(AppFeatureConfig).filter(AppFeatureConfig.feature_key == ADDRESS_SEARCH_FLAG).first()
+    budget = db.query(MapBudgetConfig).filter(MapBudgetConfig.id == "default").first()
+    return bool(
+        flag and flag.enabled_globally and flag.app_mode == "full"
+        and configured_key() and not (budget and budget.hard_stop_active)
+    )
+
+
+def _require_address_search(db: Session) -> None:
+    if not _address_search_on(db):
+        raise HTTPException(status_code=503, detail="Address lookup is unavailable.")
+
+
+def _limit_lookups(db: Session, request: Request, user: User, kind: str, per_minute: int, per_day: int) -> None:
+    for suffix, limit, window in (("", per_minute, 60), ("_day", per_day, 86400)):
+        check_rate_limit(
+            db,
+            bucket_key=f"maps_{kind}{suffix}:{user.id}",
+            limit=limit,
+            window_seconds=window,
+            user_id=user.id,
+            ip_address=_client_ip(request),
+            endpoint=f"/api/maps/{kind}",
+        )
+
+
+class AutocompleteBody(BaseModel):
+    query: str = Field(..., min_length=3, max_length=120)
+
+
+class ReverseBody(BaseModel):
+    lat: float
+    lng: float
+
+
+@router.get("/status")
+async def maps_status(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    ensure_phase_a_schema(db)
+    return {"address_search": _address_search_on(db)}
+
+
+@router.post("/autocomplete")
+async def autocomplete_address(
+    body: AutocompleteBody,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    ensure_phase_a_schema(db)
+    _require_address_search(db)
+    _limit_lookups(db, request, user, "autocomplete", per_minute=30, per_day=200)
+    return get_map_provider(db).autocomplete(body.query.strip()).__dict__
+
+
+@router.post("/reverse")
+async def reverse_geocode_point(
+    body: ReverseBody,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    ensure_phase_a_schema(db)
+    _require_address_search(db)
+    _limit_lookups(db, request, user, "reverse", per_minute=10, per_day=50)
+    try:
+        validate_india_coords(body.lat, body.lng)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Location is outside India.")
+    return get_map_provider(db).reverse_geocode(body.lat, body.lng).__dict__
+
+
+@router.delete("/farm-pins/{pin_id}")
+async def delete_farm_pin(pin_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    ensure_phase_a_schema(db)
+    pin = db.query(FarmGatePin).filter(FarmGatePin.id == pin_id, FarmGatePin.user_id == user.id).first()
+    if not pin:
+        raise HTTPException(status_code=404, detail="Farm pin not found.")
+    db.delete(pin)
+    db.commit()
+    return {"deleted": pin_id}
 
 
 class FarmPinBody(BaseModel):
@@ -153,7 +272,19 @@ async def driver_verify_farm_pin(
 ):
     ensure_phase_a_schema(db)
     pin = db.query(FarmGatePin).filter(FarmGatePin.id == pin_id).first()
-    if not pin:
+    driver = (
+        db.query(Driver)
+        .filter(Driver.user_id == user.id, Driver.verification_status == VerificationStatus.verified)
+        .first()
+    )
+    # Only an approved driver currently on a trip for the pin's owner may confirm the pin.
+    on_job = bool(pin and driver) and any(
+        _status_value(t) in ACTIVE_TRIP_STATUSES
+        for t in db.query(LogisticsTrip)
+        .filter(LogisticsTrip.driver_id == driver.id, LogisticsTrip.farmer_id == pin.user_id)
+        .all()
+    )
+    if not on_job:
         raise HTTPException(status_code=404, detail="Farm pin not found.")
     pin.verified_by_driver = True
     pin.verified_by_driver_id = user.id
@@ -170,14 +301,8 @@ async def geocode_address(
     user: User = Depends(get_current_user),
 ):
     ensure_phase_a_schema(db)
-    check_rate_limit(
-        db,
-        bucket_key=f"maps_geocode:{user.id}",
-        limit=60,
-        user_id=user.id,
-        ip_address=_client_ip(request),
-        endpoint="/api/maps/geocode",
-    )
+    _require_address_search(db)
+    _limit_lookups(db, request, user, "geocode", per_minute=10, per_day=50)
     provider = get_map_provider(db)
     res = provider.geocode(body.address, body.pincode)
     return res.__dict__
@@ -188,8 +313,10 @@ async def compute_route(
     body: RouteBody,
     request: Request,
     db: Session = Depends(get_db),
+    admin_rec: AdminUser = Depends(require_admin(AdminUserRole.super_admin)),
     user: User = Depends(get_current_user),
 ):
+    # Connection testing only. Booking distances must be calculated server-side from the booking.
     ensure_phase_a_schema(db)
     check_rate_limit(
         db,
@@ -205,7 +332,7 @@ async def compute_route(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
-    provider = get_map_provider(db)
+    provider = get_routing_provider(db)
     res = provider.route(body.origin_lat, body.origin_lng, body.dest_lat, body.dest_lng, body.vehicle_type)
     return res.__dict__
 
@@ -215,6 +342,7 @@ async def compute_route_matrix(
     body: RouteMatrixBody,
     request: Request,
     db: Session = Depends(get_db),
+    admin_rec: AdminUser = Depends(require_admin(AdminUserRole.super_admin)),
     user: User = Depends(get_current_user),
 ):
     ensure_phase_a_schema(db)
@@ -226,13 +354,18 @@ async def compute_route_matrix(
         ip_address=_client_ip(request),
         endpoint="/api/maps/route-matrix",
     )
+    if not 1 <= len(body.origins) * len(body.destinations) <= MAX_MATRIX_ELEMENTS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"A route matrix needs 1 to {MAX_MATRIX_ELEMENTS} origin and destination pairs.",
+        )
     try:
         for pt in body.origins + body.destinations:
             validate_india_coords(pt["lat"], pt["lng"])
     except (ValueError, KeyError) as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
-    provider = get_map_provider(db)
+    provider = get_routing_provider(db)
     res = provider.route_matrix(body.origins, body.destinations)
     return res.__dict__
 
@@ -246,9 +379,13 @@ async def set_trip_location_consent(
 ):
     """Driver explicitly opts in/out of foreground location sharing for an active trip."""
     ensure_phase_a_schema(db)
+    trip = _assigned_driver_trip(db, trip_id, user)
+    if body.consent_granted and _status_value(trip) not in ACTIVE_TRIP_STATUSES:
+        raise HTTPException(status_code=409, detail="Location can only be shared during an active trip.")
     now = datetime.now(timezone.utc)
     consent = db.query(TripLocationConsent).filter(TripLocationConsent.trip_id == trip_id).first()
     if consent:
+        consent.driver_id = user.id
         consent.consent_granted = body.consent_granted
         consent.sharing_active = body.consent_granted
         consent.granted_at = now if body.consent_granted else consent.granted_at
@@ -292,18 +429,20 @@ async def get_trip_driver_location(
         raise HTTPException(status_code=403, detail="Driver location is only visible during an active trip.")
 
     consent = db.query(TripLocationConsent).filter(TripLocationConsent.trip_id == trip_id).first()
-    if not consent or not consent.sharing_active:
+    assigned = db.query(Driver).filter(Driver.id == trip.driver_id).first()
+    # Consent given by a previously assigned driver does not carry over to a new one.
+    if not consent or not consent.sharing_active or not assigned or consent.driver_id != assigned.user_id:
         return {"available": False, "reason": "Driver has not enabled foreground location sharing for this trip."}
 
     loc = (
         db.query(DriverLocation)
-        .filter(DriverLocation.driver_id == trip.driver_id)
+        .filter(DriverLocation.driver_id == trip.driver_id, DriverLocation.trip_id == trip_id)
         .order_by(DriverLocation.recorded_at.desc())
         .first()
     )
     if not loc:
         return {"available": False, "reason": "Driver location unavailable."}
-    return {"available": True, "lat": loc.lat, "lng": loc.lng, "recorded_at": loc.recorded_at.isoformat()}
+    return {"available": True, "lat": loc.lat, "lng": loc.lon, "recorded_at": loc.recorded_at.isoformat()}
 
 
 @router.post("/trips/{trip_id}/status")
@@ -319,9 +458,10 @@ async def update_trip_delivery_status(
     if clean_status not in VALID_DELIVERY_STATUSES:
         raise HTTPException(status_code=400, detail=f"Invalid status. Allowed: {sorted(VALID_DELIVERY_STATUSES)}")
 
-    trip = db.query(LogisticsTrip).filter(LogisticsTrip.id == trip_id).first()
-    if not trip:
-        raise HTTPException(status_code=404, detail="Trip not found.")
+    trip = _assigned_driver_trip(db, trip_id, user)
+    # A finished trip accepts only the closing statuses, which also stop location sharing.
+    if _status_value(trip) not in ACTIVE_TRIP_STATUSES and clean_status not in ("delivered", "cancelled"):
+        raise HTTPException(status_code=409, detail="This trip is no longer active.")
 
     now = datetime.now(timezone.utc)
     if clean_status in ("delivered", "cancelled"):

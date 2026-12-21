@@ -867,7 +867,7 @@
           <li><a href="/login?as=driver" id="lxLogin">Partner Login</a></li>
         </ul>
       </div>
-      <button class="lang-btn" onclick="go('diagnose')" style="background:var(--sand);border-color:var(--sand-dark);font-weight:600;" title="Free diagnosis allowance">Free · 10/day</button>
+      <button class="lang-btn" onclick="go('diagnose')" style="background:var(--sand);border-color:var(--sand-dark);font-weight:600;" title="Free diagnosis allowance">Free · 3/day</button>
       <button class="lang-btn" onclick="openLangModal()">🌐 <span id="topLangLabel">EN</span></button>
       <button class="lang-btn" onclick="go('account')" style="padding:7px 10px;" id="topAcctBtn" title="Account">👤</button>
     </div>
@@ -1171,9 +1171,9 @@
       <div class="card" id="diagQuotaCard" style="margin:0 0 12px;padding:12px 16px;border-left:4px solid var(--forest);background:#F9FBF9;display:flex;justify-content:space-between;align-items:center;">
         <div>
           <div style="font-weight:700;font-size:13px;color:var(--forest-dark);" id="diagQuotaTitle">Free Plan · Daily Allowance</div>
-          <div class="muted" style="font-size:12px;" id="diagQuotaText">10 diagnoses per calendar day · Resets at midnight IST</div>
+          <div class="muted" style="font-size:12px;" id="diagQuotaText">3 diagnoses per calendar day · Resets at midnight IST</div>
         </div>
-        <span class="pill pill-forest" id="diagQuotaBadge" style="font-size:12px;">10 / day</span>
+        <span class="pill pill-forest" id="diagQuotaBadge" style="font-size:12px;">3 / day</span>
       </div>
       <div class="upload-zone" id="uploadZone" onclick="triggerUpload()">
         <div id="uploadInner">
@@ -1211,6 +1211,7 @@
       </div>
 
       <div id="diagnoseResultArea"></div>
+      <div id="diagHistoryArea" style="margin-top:14px;"></div>
     </section>
 
     <!-- ============ AGRO GPT ============ -->
@@ -1793,7 +1794,7 @@
     <section class="view" data-view="drone" style="display:none;">
       <button class="backlink" onclick="go('home')" id="droneBackBtn">← Back</button>
       <h2 class="display" style="font-size:22px;margin:0 0 4px;" id="droneTitle">Drone Services</h2>
-      <p class="muted" style="margin:0 0 16px;" id="droneSub">Book DGCA-approved drone pilots for spraying and surveying.</p>
+      <p class="muted" style="margin:0 0 16px;" id="droneSub">Request drone spraying and surveying from checked service providers.</p>
 
       <div class="card" style="margin-bottom:14px;">
         <span class="field-label" id="droneAreaLabel">Farm size (acres)</span>
@@ -1845,146 +1846,15 @@
 
     <section class="view" data-view="logistics" style="display:none;">
       <button class="backlink" onclick="go('home')" id="lBackBtn">← Back</button>
-      <h2 class="display" style="font-size:22px;margin:0 0 4px;" id="lTitle">Agro AI Logistics</h2>
-      <p class="muted" style="margin:0 0 12px;" id="lSub">Book verified agricultural transport. Real GPS tracking included.</p>
-      <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;background:#FFF8EC;border:1px solid #EADFC8;border-radius:12px;padding:12px 14px;margin-bottom:16px;">
-        <div style="font-size:13px;color:var(--ink);">
-          <strong>🚛 Own a vehicle or transport company?</strong> Register your fleet on the Agro AI Logistics Partner Network.
-        </div>
-        <a href="/logistics" style="background:var(--forest);color:#fff;text-decoration:none;padding:8px 14px;border-radius:9px;font-size:12.5px;font-weight:700;">Become a Driver / Partner →</a>
+      <div class="card" id="lGetTheAppCard" style="text-align:center;padding:24px;">
+        <div style="font-size:34px;">📱</div>
+        <h2 class="display" style="font-size:20px;margin:8px 0 6px;" id="lTitle">Transport booking is in the Agro AI app</h2>
+        <p class="muted" style="margin:0 0 14px;">This feature is available in the Agro AI Android app.</p>
+        <p class="muted" style="margin:0 0 14px;">ಈ ಸೌಲಭ್ಯ Agro AI Android ಆ್ಯಪ್‌ನಲ್ಲಿ ಲಭ್ಯವಿದೆ.</p>
+        <button class="btn btn-primary" onclick="if(window.AgroAppAccess){window.AgroAppAccess.checkAndPrompt('logistics_booking');}">Get the app</button>
       </div>
-
-      <!-- STEP INDICATOR -->
-      <div id="logisticsSteps" style="display:flex;gap:0;margin-bottom:20px;border-radius:12px;overflow:hidden;border:1.5px solid var(--line);">
-        <div class="lstep active" id="lstep1" style="flex:1;text-align:center;padding:10px 4px;font-size:12px;font-weight:700;background:var(--forest);color:#fff;cursor:pointer;" onclick="lGoStep(1)">1. Route</div>
-        <div class="lstep" id="lstep2" style="flex:1;text-align:center;padding:10px 4px;font-size:12px;font-weight:700;background:var(--cream);color:var(--ink-soft);cursor:default;" onclick="lGoStep(2)">2. Vehicles</div>
-        <div class="lstep" id="lstep3" style="flex:1;text-align:center;padding:10px 4px;font-size:12px;font-weight:700;background:var(--cream);color:var(--ink-soft);cursor:default;" onclick="lGoStep(3)">3. Fare</div>
-        <div class="lstep" id="lstep4" style="flex:1;text-align:center;padding:10px 4px;font-size:12px;font-weight:700;background:var(--cream);color:var(--ink-soft);cursor:default;" onclick="lGoStep(4)">4. Track</div>
-      </div>
-
-      <!-- STEP 1: ROUTE ENTRY -->
-      <div id="lStep1" class="l-panel">
-        <!-- Shared Location Sync Banner -->
-        <div id="lSharedLocBanner" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;background:#EEF7F0;border:1px solid #C6E3CC;border-radius:12px;padding:9px 12px;margin-bottom:12px;font-size:12px;">
-          <div>
-            <span style="font-weight:700;color:var(--forest);">📍 Shared Location:</span>
-            <span id="lSharedLocBannerText" style="color:var(--ink);">Mandya, Karnataka</span>
-          </div>
-          <button type="button" class="btn btn-outline" style="padding:4px 10px;font-size:11px;border-radius:999px;" onclick="lApplySharedLocationAsPickup(true)">Use as Pickup</button>
-        </div>
-
-        <!-- Permission / Error / Accuracy Status Banner -->
-        <div id="lLocStatusBanner" style="display:none;margin-bottom:12px;padding:9px 12px;border-radius:10px;font-size:12px;line-height:1.4;"></div>
-
-        <div class="card" style="margin-bottom:14px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
-            <span class="field-label" id="lPickupLabel" style="margin:0;">📍 Pickup / Origin location</span>
-            <button type="button" class="btn btn-outline" style="padding:4px 10px;font-size:11px;border-radius:999px;font-weight:700;" onclick="lUseGPS('pickup')" id="lPickupGpsBtn">📍 Use My Current Location</button>
-          </div>
-          <div style="position:relative;">
-            <div style="display:flex;gap:8px;align-items:center;">
-              <input class="field-input" id="lPickupAddr" placeholder="Search village, town, farm, or APMC (e.g. Hosahalli, Mandya)" autocomplete="off" oninput="onLogisticsLocationInput('pickup', this.value)" onfocus="onLogisticsLocationInput('pickup', this.value)" style="flex:1;margin:0;">
-              <button type="button" onclick="clearLogisticsLocationInput('pickup')" style="background:none;border:1px solid var(--line);border-radius:8px;padding:8px 10px;cursor:pointer;font-size:12px;color:var(--ink-soft);" title="Clear pickup">✕</button>
-            </div>
-            <div id="lPickupDropdown" style="display:none;position:absolute;top:100%;left:0;right:0;z-index:80;background:#fff;border:1.5px solid var(--line);border-radius:10px;margin-top:4px;max-height:220px;overflow-y:auto;box-shadow:0 8px 24px rgba(0,0,0,0.12);"></div>
-          </div>
-          <div id="lPickupCoords" class="muted" style="font-size:11px;margin-top:5px;"></div>
-
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px;margin-bottom:4px;">
-            <span class="field-label" id="lDestLabel" style="margin:0;">🏁 Destination (APMC Market / Town / Buyer)</span>
-            <button type="button" class="btn btn-outline" style="padding:4px 10px;font-size:11px;border-radius:999px;" onclick="lUseGPS('dest')" id="lDestGpsBtn">📡 GPS</button>
-          </div>
-          <div style="position:relative;">
-            <div style="display:flex;gap:8px;align-items:center;">
-              <input class="field-input" id="lDestAddr" placeholder="Search destination market, town, or district (e.g. Bandipalya APMC, Kolar)" autocomplete="off" oninput="onLogisticsLocationInput('dest', this.value)" onfocus="onLogisticsLocationInput('dest', this.value)" style="flex:1;margin:0;">
-              <button type="button" onclick="clearLogisticsLocationInput('dest')" style="background:none;border:1px solid var(--line);border-radius:8px;padding:8px 10px;cursor:pointer;font-size:12px;color:var(--ink-soft);" title="Clear destination">✕</button>
-            </div>
-            <div id="lDestDropdown" style="display:none;position:absolute;top:100%;left:0;right:0;z-index:80;background:#fff;border:1.5px solid var(--line);border-radius:10px;margin-top:4px;max-height:220px;overflow-y:auto;box-shadow:0 8px 24px rgba(0,0,0,0.12);"></div>
-          </div>
-          <div id="lDestCoords" class="muted" style="font-size:11px;margin-top:5px;"></div>
-
-          <div style="margin-top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-            <button type="button" class="btn btn-outline" id="lCalcRouteBtn" onclick="lCalculateRoutePreview()" style="font-size:12px;padding:7px 12px;">🗺️ Calculate Route &amp; Distance</button>
-            <span class="muted" style="font-size:11px;">🔒 Customer GPS is used only as a one-time origin selection.</span>
-          </div>
-          <div id="lRoutePreviewCard" style="display:none;margin-top:10px;background:#F9F7F0;border:1px solid #E5DFCE;border-radius:10px;padding:10px 12px;font-size:12.5px;"></div>
-        </div>
-
-        <div class="card" style="margin-bottom:14px;">
-          <span class="field-label" id="lCropLabel">🌾 Crop being transported</span>
-          <select class="field-input" id="lCrop" style="margin-bottom:12px;">
-            <option value="Tomato">Tomato</option><option value="Onion">Onion</option><option value="Potato">Potato</option><option value="Wheat">Wheat</option>
-            <option value="Rice / Paddy">Rice / Paddy</option><option value="Cotton">Cotton</option><option value="Sugarcane">Sugarcane</option>
-            <option value="Maize">Maize</option><option value="Chilli">Chilli</option><option value="Groundnut">Groundnut</option><option value="Other">Other</option>
-          </select>
-          <span class="field-label" id="lQtyLabel">⚖️ Quantity (tons)</span>
-          <input class="field-input" id="lQty" type="number" step="0.1" min="0.1" placeholder="e.g. 2.5" style="margin-bottom:12px;">
-          <span class="field-label" id="lVehicleTypeLabel">🚛 Vehicle type needed</span>
-          <select class="field-input" id="lVehicleType">
-            <option value="Tata Ace">Tata Ace</option><option value="Mini Truck">Mini Truck</option><option value="Tata 407">Tata 407</option>
-            <option value="Tata 709">Tata 709</option><option value="Eicher">Eicher</option><option value="Tractor Trailer">Tractor Trailer</option>
-            <option value="Refrigerated Truck">Refrigerated Truck</option><option value="Large Truck">Large Truck</option>
-          </select>
-        </div>
-
-        <button class="btn btn-primary btn-block" id="lSearchDriversBtn" onclick="lSearchDrivers()">Search available drivers →</button>
-        <p class="fine-print" id="lVerifiedDriversNote" style="margin-top:8px;">Only <strong>verified Agro AI drivers</strong> are shown. No fake or unverified drivers.</p>
-      </div>
-
-      <!-- STEP 2: DRIVER OPTIONS -->
-      <div id="lStep2" class="l-panel" style="display:none;">
-        <div id="lRouteInfo" class="card" style="margin-bottom:14px;"></div>
-        <div id="lDriverList"></div>
-        <button class="btn btn-outline btn-block" id="lChangeRouteBtn" onclick="lGoStep(1)" style="margin-top:10px;">← Change route</button>
-      </div>
-
-      <!-- STEP 3: FARE BREAKDOWN + CONFIRM -->
-      <div id="lStep3" class="l-panel" style="display:none;">
-        <div class="card" style="margin-bottom:14px;" id="lFareCard"></div>
-        <div class="card" style="margin-bottom:14px;" id="lDriverCard"></div>
-        <div id="lTripPinWarning" style="background:#FFF3CD;border-radius:12px;padding:12px 14px;margin-bottom:14px;font-size:13px;color:#856404;">
-          ⚠️ Once booked, the driver will be notified and a 6-digit Trip PIN will be generated. Show this PIN to the driver at pickup to start loading.
-        </div>
-        <button class="btn btn-primary btn-block" id="lBookBtn" onclick="lConfirmBooking()">✅ Confirm booking</button>
-        <button class="btn btn-outline btn-block" id="lChangeDriverBtn" onclick="lGoStep(2)" style="margin-top:10px;">← Change driver</button>
-      </div>
-
-      <!-- STEP 4: LIVE TRIP TRACKER -->
-      <div id="lStep4" class="l-panel" style="display:none;">
-        <div class="card" style="margin-bottom:14px;" id="lTripStatusCard"></div>
-
-        <!-- Map placeholder — Google Maps key pending -->
-        <div id="lMapPlaceholder" style="background:linear-gradient(135deg,#1F4D2B 0%,#2d6b3f 100%);border-radius:16px;height:220px;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff;margin-bottom:14px;position:relative;overflow:hidden;">
-          <div style="font-size:36px;margin-bottom:8px;">🗺️</div>
-          <div style="font-weight:700;font-size:15px;" id="lMapTitle">Live Route Map</div>
-          <div id="lMapNote" style="font-size:12px;opacity:0.8;margin-top:4px;text-align:center;padding:0 20px;">Google Maps API key not yet configured. Map will appear here once added.</div>
-          <!-- Live driver dot animation -->
-          <div id="lDriverDot" style="display:none;position:absolute;bottom:30px;left:50%;transform:translateX(-50%);width:20px;height:20px;border-radius:50%;background:#E58A2D;border:3px solid #fff;box-shadow:0 0 0 4px rgba(229,138,45,0.3);animation:pulse 1.5s infinite;"></div>
-        </div>
-
-        <div class="card" style="margin-bottom:14px;" id="lDriverLocationCard">
-          <div class="muted">Waiting for driver location...</div>
-        </div>
-
-        <!-- Trip Actions -->
-        <div id="lTripActions" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px;"></div>
-
-        <!-- Trip Events Log -->
-        <div class="section-title" id="lTripEventsTitle">Trip events</div>
-        <div class="card" id="lEventsLog" style="font-size:13px;max-height:200px;overflow-y:auto;"></div>
-
-        <div style="margin-top:16px;display:flex;gap:10px;">
-          <button class="btn btn-outline" style="flex:1" id="lShareTripBtn" onclick="lShareTrip()">📤 Share trip</button>
-          <button class="btn" style="flex:1;background:#DC3545;color:#fff;" id="lSosBtn" onclick="lTriggerSOS()">🚨 SOS</button>
-        </div>
-      </div>
-
-      <!-- MY TRIPS -->
-      <div class="section-title" id="lMyTripsTitle" style="margin-top:24px;">My recent trips</div>
-      <div id="lMyTripsList" class="card"><div class="muted">Loading your trips...</div></div>
     </section>
 
-    <!-- ============ AGRO AI MART: CUSTOMER STOREFRONT ============ -->
     <section class="view" data-view="mart" style="display:none;padding-bottom:120px;">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
         <button class="backlink" onclick="go('home')" style="margin-bottom:0;">← Agro AI Home</button>
@@ -2082,7 +1952,6 @@
                  style="width:100%;padding:9px 12px;border:1px solid #cbd5e1;border-radius:10px;font-size:13px;margin-bottom:8px;outline:none;">
           <button class="btn btn-primary btn-block" style="padding:10px;font-size:13px;" onclick="submitMartWaitlist()">Notify Me on WhatsApp / SMS</button>
         </div>
-        <button class="btn btn-outline btn-block" style="font-size:12.5px;" onclick="switchMartPinToDemo()">Try Sample Serviceable PIN: 560001 / 571401</button>
       </div>
 
       <!-- Sticky Bottom Cart Floating Bar -->
@@ -2832,7 +2701,7 @@ const I18N = {
       "Uttar Pradesh": "Uttar Pradesh", "Andhra Pradesh": "Andhra Pradesh", "Tamil Nadu": "Tamil Nadu"
     },
     drone_title: "Drone Services",
-    drone_sub: "Book DGCA-approved drone pilots for spraying and surveying.",
+    drone_sub: "Request drone spraying and surveying from checked service providers.",
     drone_area_label: "Farm size (acres)",
     drone_opt_spray: "Pesticide / Nutrient Spray",
     drone_opt_scout: "Crop Health Scouting",
@@ -3097,7 +2966,7 @@ const I18N = {
       "Uttar Pradesh": "ಉತ್ತರ ಪ್ರದೇಶ", "Andhra Pradesh": "ಆಂಧ್ರಪ್ರದೇಶ", "Tamil Nadu": "ತಮಿಳುನಾಡು"
     },
     drone_title: "ಡ್ರೋನ್ ಸೇವೆಗಳು",
-    drone_sub: "ಕೀಟನಾಶಕ ಸಿಂಪಡಣೆ ಮತ್ತು ಸಮೀಕ್ಷೆಗೆ DGCA-ಅನುಮೋದಿತ ಡ್ರೋನ್ ಪೈಲಟ್‌ಗಳು.",
+    drone_sub: "ಕೀಟನಾಶಕ ಸಿಂಪಡಣೆ ಮತ್ತು ಸಮೀಕ್ಷೆಗೆ ಪರಿಶೀಲಿಸಿದ ಡ್ರೋನ್ ಸೇವಾದಾರರು.",
     drone_area_label: "ಜಮೀನಿನ ವಿಸ್ತೀರ್ಣ (ಎಕರೆ)",
     drone_opt_spray: "ಕೀಟನಾಶಕ / ಪೋಷಕಾಂಶ ಸಿಂಪಡಣೆ",
     drone_opt_scout: "ಬೆಳೆ ಆರೋಗ್ಯ ಸಮೀಕ್ಷೆ",
@@ -3272,7 +3141,7 @@ const I18N = {
       "acct_sign_out_btn": "साइन आउट करें",
       "acct_fine_print": "आपका कृषि डेटा पूरी तरह सुरक्षित और एन्क्रिप्टेड है। यह किसी तीसरे पक्ष को कभी नहीं बेचा जाता।",
       "drone_title": "ड्रोन सेवाएं",
-      "drone_sub": "कीटनाशक छिड़काव और खेत सर्वेक्षण के लिए DGCA-प्रमाणित पायलट बुक करें।",
+      "drone_sub": "कीटनाशक छिड़काव और खेत सर्वेक्षण के लिए जाँचे गए ड्रोन सेवा प्रदाताओं से अनुरोध करें।",
       "drone_area_label": "खेत का आकार (एकड़)",
       "drone_opt_spray": "कीटनाशक / पोषक तत्व छिड़काव",
       "drone_opt_scout": "फसल स्वास्थ्य सर्वेक्षण",
@@ -3614,18 +3483,6 @@ function go(view){
   if(view === 'schemes') loadGovernmentSchemesView();
   if(view === 'mart') loadCustomerMart();
   if(view === 'mart-seller') loadFarmerSellerPortal();
-  if(view === 'logistics') {
-    if(typeof isRegisteredFarmer === 'function' && !isRegisteredFarmer()) {
-      showRegisteredFarmerModal('Logistics');
-      return;
-    }
-    setTimeout(() => {
-      if(typeof lSyncSharedBanner === 'function') lSyncSharedBanner();
-      if(typeof lGoStep === 'function') lGoStep(lState && lState.tripId ? 4 : 1);
-      if(typeof lLoadMyTrips === 'function') lLoadMyTrips();
-      if(lState && lState.tripId && typeof lPollTrip === 'function') lPollTrip();
-    }, 50);
-  }
 
   window.scrollTo(0,0);
 }
@@ -3798,18 +3655,43 @@ function renderSchemesList(schemes, filter) {
           </ul>
         </details>
 
+        <!-- Phase 2: source, last check and recheck reminder (same fields as the app) -->
+        <div style="font-size:11.5px;color:#4B5563;margin-bottom:8px;">
+          ${s.last_verified_at ? 'Checked by our team on ' + escHtml(new Date(s.last_verified_at).toLocaleDateString('en-IN', { dateStyle: 'medium' })) : 'Not yet checked by our team'}
+          · <a href="${escHtml(s.official_source_url || s.application_portal)}" target="_blank" rel="noopener noreferrer">Official page ↗</a>
+        </div>
+        ${s.needs_recheck && s.last_verified_at ? `<div style="font-size:11.5px;background:#FEF3C7;color:#92400E;border-radius:8px;padding:6px 10px;margin-bottom:8px;">${escHtml(s.recheck_note || 'Details may have changed.')} Please check the official page.</div>` : ''}
+
         <!-- Action Buttons -->
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <a href="${s.application_portal}" target="_blank" rel="noopener noreferrer" class="btn btn-primary" style="flex:1;text-align:center;text-decoration:none;padding:8px 12px;font-size:13px;font-weight:600;white-space:nowrap;">
             Apply on Official Portal ↗
           </a>
+          <button class="btn btn-outline" type="button" style="padding:8px 12px;font-size:13px;white-space:nowrap;" onclick="reportSchemeOutdated(${escHtml(JSON.stringify(s.slug))}, this)">
+            Looks out of date?
+          </button>
           <button class="btn btn-outline" type="button" style="padding:8px 12px;font-size:13px;white-space:nowrap;" onclick="askAgroGptAboutScheme('${s.title.replace(/'/g, "\\'")}')">
             💬 Ask Agro GPT
           </button>
         </div>
       </div>
     `;
-  }).join('');
+  }).join('') + (schemes && schemes.length && schemes[0].disclaimer
+    ? `<p class="muted" style="font-size:11.5px;margin:10px 2px 0;">${escHtml(schemes[0].disclaimer)}</p>` : '');
+}
+
+async function reportSchemeOutdated(slug, btn) {
+  const note = window.prompt('What looks out of date? (optional)');
+  if (note === null) return;
+  try {
+    const res = await fetch(`/api/schemes/${encodeURIComponent(slug)}/report-outdated`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ note }),
+    });
+    if (btn) btn.textContent = res.ok ? 'Thank you, our team will check' : (res.status === 429 ? 'Too many reports, try later' : 'Could not send');
+    if (btn && res.ok) btn.disabled = true;
+  } catch (e) {
+    if (btn) btn.textContent = 'Could not send';
+  }
 }
 
 function askAgroGptAboutScheme(title) {
@@ -4239,17 +4121,17 @@ async function continueAsGuest(){
   session.role = session.role || 'farmer';
   session.method = 'Guest Demo';
   session.userId = session.userId || 'farmer_guest';
-  session.phone = '9876543210';
-  session.google = { name: 'Vivek', email: 'vivek@agroai.in' };
+  session.phone = '';
+  session.google = null;
   localStorage.setItem('agroAiSession', JSON.stringify(session));
 
   if(!farmerProfile){
     farmerProfile = {
-      name: 'Vivek',
-      village: 'Mandya',
-      state: 'Karnataka',
-      land: 5,
-      crop: 'Tomato',
+      name: 'Guest',
+      village: '',
+      state: '',
+      land: 0,
+      crop: '',
       lang: currentLang
     };
     localStorage.setItem('agroAiProfile', JSON.stringify(farmerProfile));
@@ -6006,7 +5888,54 @@ function renderGptLangBar(){
 }
 
 
+/* Phase 2: "My past checks", the same list the app shows (delete removes it in both places). */
+function diagBearer() {
+  return (typeof session !== 'undefined' && session && session.token) || localStorage.getItem('agroToken') || '';
+}
+
+async function loadDiagnosisHistory() {
+  const box = document.getElementById('diagHistoryArea');
+  if (!box) return;
+  const bearer = diagBearer();
+  if (!bearer) { box.innerHTML = ''; return; }
+  try {
+    const res = await fetch('/api/diagnosis/history/summary', { headers: { 'Authorization': 'Bearer ' + bearer }, cache: 'no-store' });
+    if (!res.ok) { box.innerHTML = ''; return; }
+    const items = (await res.json()).items || [];
+    box.innerHTML = `<div class="card" style="padding:12px 16px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+        <div style="font-weight:700;font-size:14px;color:var(--forest-dark);">My past checks</div>
+        ${items.length ? '<button type="button" class="btn btn-outline" style="font-size:12px;padding:5px 10px;" onclick="exportDiagnosisHistory()">Download (CSV)</button>' : ''}
+      </div>
+      ${items.length ? items.map(h => `<div style="display:flex;justify-content:space-between;gap:8px;border-top:1px solid var(--line);padding:8px 0;font-size:12.5px;">
+          <div><strong>${escHtml(h.disease || '—')}</strong>${h.crop ? ' · ' + escHtml(h.crop) : ''}<div class="muted" style="font-size:11.5px;">${h.created_at ? escHtml(new Date(h.created_at).toLocaleString('en-IN')) : ''}${h.severity ? ' · ' + escHtml(h.severity) : ''}</div></div>
+          <button type="button" style="background:none;border:none;color:#B91C1C;font-size:12px;cursor:pointer;" onclick="deleteDiagnosisReport(${escHtml(JSON.stringify(h.id))})">Delete</button>
+        </div>`).join('') : '<div class="muted" style="font-size:12.5px;margin-top:6px;">No checks yet.</div>'}
+    </div>`;
+  } catch (e) {
+    box.innerHTML = '';
+  }
+}
+
+async function deleteDiagnosisReport(id) {
+  if (!window.confirm('Delete this check? It is removed from the app too.')) return;
+  const res = await fetch(`/api/diagnosis/history/${encodeURIComponent(id)}`, { method: 'DELETE', headers: { 'Authorization': 'Bearer ' + diagBearer() } }).catch(() => null);
+  if (!res || !res.ok) { alert('Could not delete. Check your connection.'); return; }
+  loadDiagnosisHistory();
+}
+
+async function exportDiagnosisHistory() {
+  const res = await fetch('/api/diagnosis/history/export.csv', { headers: { 'Authorization': 'Bearer ' + diagBearer() } }).catch(() => null);
+  if (!res || !res.ok) { alert('Could not download. Check your connection.'); return; }
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement('a');
+  a.href = url; a.download = 'agro-ai-diagnosis-history.csv';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
 async function refreshDiagnosisQuotaUI() {
+  if (typeof loadDiagnosisHistory === 'function') loadDiagnosisHistory();
   const textEl = document.getElementById('diagQuotaText');
   const badgeEl = document.getElementById('diagQuotaBadge');
   const analyzeBtn = document.getElementById('analyzeBtn');
@@ -6017,8 +5946,8 @@ async function refreshDiagnosisQuotaUI() {
     const res = await fetch('/api/diagnosis/quota', { headers, cache: 'no-store' });
     if (res.ok) {
       const q = await res.json();
-      const remaining = q.remaining_diagnoses !== undefined ? q.remaining_diagnoses : Math.max(0, (q.daily_limit || 10) - (q.successful_diagnoses_used || 0));
-      const limit = q.daily_limit || 10;
+      const remaining = q.remaining_diagnoses !== undefined ? q.remaining_diagnoses : Math.max(0, (q.daily_limit || 3) - (q.successful_diagnoses_used || 0));
+      const limit = q.daily_limit || 3;
       textEl.textContent = `${remaining} remaining out of ${limit} · Resets at midnight IST`;
       if (badgeEl) badgeEl.textContent = `${remaining} left today`;
       if (remaining <= 0 && analyzeBtn) {
@@ -6026,10 +5955,10 @@ async function refreshDiagnosisQuotaUI() {
         analyzeBtn.title = "Daily diagnosis limit of 10 reached. Resets at midnight IST.";
       }
     } else {
-      textEl.textContent = '10 diagnoses per calendar day · Resets at midnight IST';
+      textEl.textContent = '3 diagnoses per calendar day · Resets at midnight IST';
     }
   } catch (err) {
-    textEl.textContent = '10 diagnoses per calendar day · Resets at midnight IST';
+    textEl.textContent = '3 diagnoses per calendar day · Resets at midnight IST';
   }
 }
 
@@ -8145,7 +8074,7 @@ async function fetchMandiPrice(marketName, commodity) {
       'Recently';
 
     area.innerHTML = `
-      <div class="card" style="margin-top:14px;border:1.5px solid #bbf7d0;background:#ffffff;">
+      <div class="card" style="margin-top:14px;border:1.5px solid #bbf7d0;background:#ffffff;${top.stale ? 'opacity:.6;filter:grayscale(1);' : ''}">
         <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:6px;gap:8px;flex-wrap:wrap;">
           <div>
             <div style="font-weight:700;font-size:17px;color:var(--forest);">
@@ -8184,8 +8113,13 @@ async function fetchMandiPrice(marketName, commodity) {
 
         <div style="font-size:11.5px;color:var(--ink-soft);display:flex;flex-direction:column;gap:3px;border-top:1px solid var(--line);padding-top:8px;">
           <div><strong>Market reported:</strong> ${escHtml(top.reporting_date)} · <strong>Last updated:</strong> ${escHtml(fetchedTimeFormatted)}</div>
-          <div><strong>Source:</strong> ${escHtml(top.source_name)} · <strong>Label:</strong> ${escHtml(top.source_label)} · <strong>Status:</strong> ${escHtml(top.verification_status)}</div>
+          <div><strong>Source:</strong> ${escHtml(top.display_label || top.source_name)} · <strong>Label:</strong> ${escHtml(top.source_label)} · <strong>Status:</strong> ${escHtml(top.verification_status)}</div>
         </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
+          <button type="button" class="btn btn-outline" style="font-size:12px;padding:6px 12px;" onclick="mandiShowMonthly(${escHtml(JSON.stringify(top.market))}, ${escHtml(JSON.stringify(top.commodity))})">${isKn ? 'ತಿಂಗಳ ಸಾರಾಂಶ' : (isHi ? 'मासिक सारांश' : 'Monthly summary')}</button>
+          <button type="button" class="btn btn-outline" style="font-size:12px;padding:6px 12px;" onclick="mandiReportWrong(${escHtml(JSON.stringify(top.id))}, this)">${isKn ? 'ಈ ಬೆಲೆ ತಪ್ಪಾಗಿದೆಯೇ?' : (isHi ? 'यह भाव गलत लगता है?' : 'Price looks wrong?')}</button>
+        </div>
+        <div id="mandiMonthlyArea" style="margin-top:8px;"></div>
       </div>`;
       return;
   } catch (e) {
@@ -8199,6 +8133,40 @@ async function fetchMandiPrice(marketName, commodity) {
           ${isKn ? 'ಮಾರುಕಟ್ಟೆ ಸರ್ವರ್ ಲಭ್ಯವಿಲ್ಲ. ದಯವಿಟ್ಟು ಸ್ವಲ್ಪ ಸಮಯದ ನಂತರ ಪ್ರಯತ್ನಿಸಿ.' : (isHi ? 'मंडी सर्वर अनुपलब्ध है। कृपया थोड़ी देर बाद प्रयास करें।' : 'Market server is currently unreachable. Please retry shortly.')}
         </div>
       </div>`;
+  }
+}
+
+/* Phase 2: monthly summary and "price looks wrong" report (same backend as the app). */
+async function mandiShowMonthly(market, commodity) {
+  const box = document.getElementById('mandiMonthlyArea');
+  if (!box) return;
+  box.innerHTML = '<div class="muted" style="font-size:12px;">Loading…</div>';
+  try {
+    const res = await fetch(`/api/markets/monthly?market=${encodeURIComponent(market)}&commodity=${encodeURIComponent(commodity)}&months=6`);
+    if (res.status === 429) { box.innerHTML = '<div class="muted" style="font-size:12px;">Too many requests. Try again in a minute.</div>'; return; }
+    const data = await res.json();
+    const months = (data.months || []).slice().reverse();
+    if (!months.length) { box.innerHTML = '<div class="muted" style="font-size:12px;">No published prices in the last 6 months.</div>'; return; }
+    box.innerHTML = `<table style="width:100%;font-size:12px;border-collapse:collapse;">
+      <tr style="text-align:left;"><th>Month</th><th>Avg modal</th><th>Low</th><th>High</th><th>Days</th><th>Change</th></tr>
+      ${months.map(m => `<tr><td>${escHtml(m.month)}</td><td>₹${Number(m.average_modal).toLocaleString('en-IN')}</td><td>₹${Number(m.lowest_min).toLocaleString('en-IN')}</td><td>₹${Number(m.highest_max).toLocaleString('en-IN')}</td><td>${m.days_reported}${m.limited_data ? ' <span class="muted">(limited data)</span>' : ''}</td><td>${m.change_from_previous_pct == null ? '—' : (m.change_from_previous_pct > 0 ? '+' : '') + m.change_from_previous_pct + '%'}</td></tr>`).join('')}
+    </table><div class="muted" style="font-size:11px;margin-top:4px;">${escHtml(data.note || '')}</div>`;
+  } catch (e) {
+    box.innerHTML = '<div class="muted" style="font-size:12px;">Could not load the monthly summary.</div>';
+  }
+}
+
+async function mandiReportWrong(priceId, btn) {
+  const note = window.prompt('What looks wrong? (optional)');
+  if (note === null) return;
+  try {
+    const res = await fetch(`/api/markets/prices/${encodeURIComponent(priceId)}/report`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ note }),
+    });
+    if (btn) btn.textContent = res.ok ? 'Thank you, our team will check' : (res.status === 429 ? 'Too many reports, try later' : 'Could not send');
+    if (btn && res.ok) btn.disabled = true;
+  } catch (e) {
+    if (btn) btn.textContent = 'Could not send';
   }
 }
 
@@ -8235,7 +8203,7 @@ async function loadDroneOperators(){
       area.innerHTML = `
         <div class="card">
           <div style="font-weight:700;margin-bottom:6px;">${isKn ? 'ನಿಮ್ಮ ಪ್ರದೇಶದಲ್ಲಿ ನೇರ ಡ್ರೋನ್ ಸೇವೆ ಸದ್ಯಕ್ಕೆ ಲಭ್ಯವಿಲ್ಲ' : (isHi ? 'आपके क्षेत्र में कोई ड्रोन ऑपरेटर उपलब्ध नहीं है' : 'No drone operators available in your area')}</div>
-          <p class="muted" style="font-size:13px;margin-bottom:12px;">${isKn ? 'ನಿಮ್ಮ ಗ್ರಾಮಕ್ಕೆ ಪರಿಶೀಲಿಸಿದ DGCA ಡ್ರೋನ್ ಪೈಲಟ್‌ಗಳನ್ನು ನಿಯೋಜಿಸಲು ವಿನಂತಿ ಸಲ್ಲಿಸಿ.' : (isHi ? 'अपने खेत के लिए डीजीसीए-सत्यापित ड्रोन छिड़काव का अनुरोध करें।' : 'Request DGCA-verified drone spraying for your farm to be scheduled.')}</p>
+          <p class="muted" style="font-size:13px;margin-bottom:12px;">${isKn ? 'ನಿಮ್ಮ ಗ್ರಾಮಕ್ಕೆ ಡ್ರೋನ್ ಸಿಂಪಡಣೆ ವಿನಂತಿ ಸಲ್ಲಿಸಿ.' : (isHi ? 'अपने खेत के लिए ड्रोन छिड़काव का अनुरोध करें।' : 'Request drone spraying for your farm to be scheduled.')}</p>
           <button class="btn btn-primary btn-block" onclick="showToast('${isKn ? 'ಡ್ರೋನ್ ವಿನಂತಿಯನ್ನು ಸ್ವೀಕರಿಸಲಾಗಿದೆ! ನಮ್ಮ ತಂಡ ಸಂಪರ್ಕಿಸುತ್ತದೆ.' : (isHi ? 'ड्रोन अनुरोध सबमिट हो गया! हमारी टीम संपर्क करेगी।' : 'Drone request submitted! Our team will contact you.')}')">${isKn ? 'ಡ್ರೋನ್ ಸೇವೆ ವಿನಂತಿಸಿ' : (isHi ? 'ड्रोन सेवा अनुरोध करें' : 'Request Drone Booking')}</button>
         </div>`;
       return;
@@ -8250,7 +8218,7 @@ async function loadDroneOperators(){
           <span class="pill pill-forest">⭐ ${op.rating || 4.8}</span>
         </div>
         <div style="font-size:13px;margin:8px 0;">
-          <div>🛸 <strong>${isKn ? 'ಡ್ರೋನ್ ಮಾದರಿ' : (isHi ? 'ड्रोन मॉडल' : 'Drone model')}:</strong> ${escHtml(op.drone_model || 'DGCA Sprayer')}</div>
+          <div>🛸 <strong>${isKn ? 'ಡ್ರೋನ್ ಮಾದರಿ' : (isHi ? 'ड्रोन मॉडल' : 'Drone model')}:</strong> ${escHtml(op.drone_model || '—')}</div>
           <div>💰 <strong>${isKn ? 'ಎಕರೆ ದರ' : (isHi ? 'दर/एकड़' : 'Rate/acre')}:</strong> ₹${op.rate_per_acre}</div>
           <div>📍 <strong>${isKn ? 'ದೂರ' : (isHi ? 'दूरी' : 'Distance')}:</strong> ${op.distance_km || '—'} km</div>
         </div>
@@ -8751,6 +8719,7 @@ function openMoreItem(id){
   if(id === 'inputs'){ go('inputs'); return; }
   if(id === 'logistics'){ go('logistics'); return; }
   if(id === 'pest'){ go('pest'); return; }
+  if(id === 'satellite' && window.AgroFeatureAccess && AgroFeatureAccess.needsApp('satellite')){ go('satellite'); return; }
   const item = MORE_ITEMS.find(m=>m.id===id);
   if(!item) return;
   const isKn = currentLang === 'kn';

@@ -1,6 +1,9 @@
-import { NavLink, useLocation, useNavigate } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { NavLink, useLocation, useNavigate, Link } from "react-router-dom";
+import { LgKey, useLg } from "../lib/logisticsText";
 import { useApp } from "../lib/AppContext";
-import { signOut } from "../lib/useAuth";
+import { getDiagnosisQuota } from "../lib/ai";
+import { Icon, type IconName } from "./Icon";
 import { AgroLogo } from "./AgroLogo";
 
 const LANGS = [
@@ -12,60 +15,41 @@ const LANGS = [
 ];
 
 export function TopBar() {
-  const { language, setLanguage, profile } = useApp();
+  const { language, setLanguage } = useApp();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const [dailyLimit, setDailyLimit] = useState<number | null>(null);
+  const code = LANGS.find((l) => language.toLowerCase().startsWith(l.code) || language === l.label)?.code ?? "en";
+
+  useEffect(() => {
+    getDiagnosisQuota().then((q) => setDailyLimit(q.daily_limit)).catch(() => setDailyLimit(null));
+  }, []);
+
+  // The design shows this header on the six main tabs only; inner screens carry their own title.
+  if (!TABS.some((t) => t.to === pathname)) return null;
 
   return (
-    <>
-      <div className="flex items-center justify-between px-4 pt-3.5 pb-2.5 bg-forest text-white">
-        <div
-          onClick={() => navigate("/")}
-          className="flex items-center gap-2 cursor-pointer"
-        >
-          <AgroLogo className="w-7 h-7 rounded-full object-cover border border-white/30" textClassName="text-xs font-bold text-white" />
-          <span className="font-display font-bold text-lg tracking-tight">Agro AI</span>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => navigate("/profile")}
-            className="flex items-center gap-1.5 bg-white/10 hover:bg-white/20 active:scale-95 border border-white/20 rounded-full px-3 py-1 text-xs text-[#EAF1E5] transition-all"
-          >
-            <span>👨‍🌾</span>
-            <span className="max-w-[100px] truncate font-semibold">
-              {profile?.full_name ? profile.full_name.split(" ")[0] : "Profile"}
-            </span>
-          </button>
-          <button
-            onClick={async () => {
-              await signOut();
-              navigate("/login");
-            }}
-            className="text-[11px] bg-white/10 border border-white/20 rounded-full px-2.5 py-1 text-sand hover:bg-white/20 active:scale-95 transition-all"
-            title="Sign out"
-          >
-            Exit
-          </button>
-        </div>
+    <header className="flex h-[68px] items-center justify-between gap-2 border-b border-line bg-cream px-3.5">
+      <button onClick={() => navigate("/")} className="flex items-center gap-2">
+        <AgroLogo className="h-10 w-10 rounded-full bg-white object-cover" textClassName="text-xs font-bold text-forest" />
+        <span className="whitespace-nowrap font-display text-[19px] font-bold text-forest">Agro AI</span>
+      </button>
+      <div className="flex items-center gap-1.5">
+        {dailyLimit !== null && (
+          <button onClick={() => navigate("/diagnose")} className="pill !border-forest !px-3 !text-forest">Free · {dailyLimit}/day</button>
+        )}
+        <label className="pill relative !px-3">
+          <Icon name="globe" size={16} className="text-forest" />
+          {code.toUpperCase()}
+          <select aria-label="Language" value={code} onChange={(e) => setLanguage(e.target.value)} className="absolute inset-0 cursor-pointer opacity-0">
+            {LANGS.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}
+          </select>
+        </label>
+        <button onClick={() => navigate("/profile")} aria-label="Account" className="flex h-11 w-11 items-center justify-center rounded-full border border-line bg-white text-forest">
+          <Icon name="user" />
+        </button>
       </div>
-
-      {/* Language pill bar */}
-      <div className="flex gap-2 overflow-x-auto no-scrollbar px-4 py-2 bg-forest-deep">
-        {LANGS.map((l) => (
-          <button
-            key={l.code}
-            onClick={() => setLanguage(l.code)}
-            className={`flex-shrink-0 rounded-full px-3 py-1 text-xs font-semibold transition-all ${
-              language === l.code || (l.code === "kn" && language.toLowerCase().includes("kannada")) || (l.code === "en" && language.toLowerCase().includes("english"))
-                ? "bg-saffron text-[#3A2408]"
-                : "bg-white/10 text-[#CFE0C9] hover:bg-white/15"
-            }`}
-          >
-            {l.label}
-          </button>
-        ))}
-      </div>
-    </>
+    </header>
   );
 }
 
@@ -128,30 +112,65 @@ export function DesktopHeader() {
   );
 }
 
-const TABS = [
-  { to: "/", label: "Home", icon: "🏠", end: true },
-  { to: "/diagnose", label: "Diagnose", icon: "🍃" },
-  { to: "/agro-gpt", label: "Agro GPT", icon: "💬" },
-  { to: "/weather", label: "Weather", icon: "🌦️" },
-  { to: "/more", label: "More", icon: "☰" }
+const TABS: { to: string; label: string; icon: IconName; end?: boolean }[] = [
+  { to: "/", label: "Home", icon: "home", end: true },
+  { to: "/diagnose", label: "Diagnose", icon: "scan" },
+  { to: "/agro-gpt", label: "Agro GPT", icon: "chat" },
+  { to: "/weather", label: "Weather", icon: "cloud" },
+  { to: "/more", label: "More", icon: "menu" }
 ];
 
-export function BottomNav() {
+const DRIVER_TABS: { tab: string; icon: IconName; label: LgKey }[] = [
+  { tab: "", icon: "truck", label: "tabJobs" },
+  { tab: "trips", icon: "pin", label: "tabTrips" },
+  { tab: "balance", icon: "card", label: "tabBalance" },
+  { tab: "profile", icon: "user", label: "tabProfile" }
+];
+
+/** Takes the place of the farmer's bottom bar while in driver mode. */
+export function DriverNav() {
+  const { search } = useLocation();
+  const { t } = useLg();
+  const current = new URLSearchParams(search).get("tab") || "";
   return (
-    <nav aria-label="Main navigation" className="bg-white border-t border-line flex justify-around pt-2 pb-[calc(0.6rem+env(safe-area-inset-bottom))] z-20 shadow-md">
+    <nav aria-label="Driver navigation" className="flex border-t border-line bg-white pb-[env(safe-area-inset-bottom)]">
+      {DRIVER_TABS.map((item) => {
+        const on = current === item.tab;
+        return (
+          <Link key={item.label} to={item.tab ? `/driver?tab=${item.tab}` : "/driver"} replace aria-current={on ? "page" : undefined}
+            className={`flex min-h-[64px] flex-1 flex-col items-center justify-center gap-1 text-[11px] font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-forest ${on ? "text-forest" : "text-ink-soft"}`}>
+            <span className={`rounded-full px-3.5 py-0.5 ${on ? "bg-leaf-pale" : ""}`}><Icon name={item.icon} size={22} /></span>
+            {t(item.label)}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
+export function BottomNav() {
+  const { pathname } = useLocation();
+  if (pathname === "/driver") return <DriverNav />;
+  return (
+    <nav aria-label="Main navigation" className="flex border-t border-line bg-white pb-[env(safe-area-inset-bottom)]">
       {TABS.map((t) => (
         <NavLink
           key={t.to}
           to={t.to}
           end={t.end}
           className={({ isActive }) =>
-            `min-h-11 min-w-11 flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-forest ${
+            `relative flex min-h-[64px] flex-1 flex-col items-center justify-center gap-1 text-[11px] font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-forest ${
               isActive ? "text-forest" : "text-ink-soft"
             }`
           }
         >
-          <span className="text-lg">{t.icon}</span>
-          {t.label}
+          {({ isActive }) => (
+            <>
+              {isActive && <span className="absolute top-0 h-[3px] w-6 rounded-full bg-saffron" />}
+              <Icon name={t.icon} size={22} />
+              {t.label}
+            </>
+          )}
         </NavLink>
       ))}
     </nav>

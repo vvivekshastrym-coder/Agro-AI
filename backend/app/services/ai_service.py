@@ -1178,7 +1178,9 @@ async def stream_agro_gpt_response(messages: list, context_data: dict, language:
         yield chunk
 
 def build_gpt_system_prompt(ctx: dict, language: str) -> str:
-    lang_name = {"en": "English", "hi": "Hindi", "kn": "Kannada", "te": "Telugu", "ta": "Tamil", "mr": "Marathi"}.get(language, language)
+    lang_name = {"en": "English", "hi": "Hindi", "kn": "Kannada", "te": "Telugu", "ta": "Tamil", "mr": "Marathi",
+                 "bn": "Bengali", "gu": "Gujarati", "pa": "Punjabi", "ml": "Malayalam", "or": "Odia",
+                 "as": "Assamese", "ur": "Urdu"}.get(language, language)
     
     prompt = f"You are Agro GPT, an expert farmer-focused agricultural AI companion.\n"
     if language == "kn":

@@ -211,7 +211,7 @@ def test_diagnosis_rejects_bad_mime():
     r = client.post("/api/diagnosis/analyze", files={"image": ("a.txt", b"hello", "text/plain")}, headers=auth(uid))
     assert r.status_code == 422
     quota = client.get("/api/diagnosis/quota", headers=auth(uid)).json()
-    assert quota["successful_diagnoses_used"] == 0 and quota["remaining_diagnoses"] == 10
+    assert quota["successful_diagnoses_used"] == 0 and quota["remaining_diagnoses"] == 3
 
 
 # ── logistics authorization ─────────────────────────────────

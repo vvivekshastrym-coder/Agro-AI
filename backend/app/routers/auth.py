@@ -1588,6 +1588,15 @@ async def delete_my_account(
     """
     uid = user.id
 
+    # Saved pickup points and farm outlines hold exact farm coordinates. A database that never got one of
+    # these tables has nothing to erase, and must not make account deletion fail.
+    from sqlalchemy import inspect as sa_inspect
+    from ..database.models import FarmBoundary, FarmGatePin
+    existing = sa_inspect(db.connection())
+    for model in (FarmGatePin, FarmBoundary):
+        if existing.has_table(model.__tablename__):
+            db.query(model).filter(model.user_id == uid).delete(synchronize_session=False)
+
     # 1. Delete user-owned farms, fields, diagnosis reports, chat history, and saved items
     db.query(DiagnosisReport).filter(DiagnosisReport.farmer_id == uid).delete(synchronize_session=False)
     user_farms = db.query(Farm).filter(Farm.user_id == uid).all()

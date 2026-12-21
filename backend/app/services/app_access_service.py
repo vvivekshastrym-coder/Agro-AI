@@ -32,6 +32,17 @@ def evaluate_feature_access(
         }
 
     if not cfg.enabled_globally:
+        if client_platform.lower() not in ("android", "ios", "capacitor") and cfg.web_mode == "preview_app_required":
+            # Closed everywhere, but the website still shows only the "Get the app" card.
+            return {
+                "feature_key": feature_key,
+                "allowed": False,
+                "mode": "preview_app_required",
+                "reason": "This feature is available in the Agro AI Android app.",
+                "coming_soon": True,
+                "play_store_url": None,
+                "android_package_id": None,
+            }
         return {
             "feature_key": feature_key,
             "allowed": False,
@@ -61,6 +72,16 @@ def evaluate_feature_access(
         if cfg.play_listing_verified and cfg.play_store_url.strip() and cfg.android_package_id.strip()
         else None
     )
+    if cfg.web_mode == "off":
+        return {
+            "feature_key": feature_key,
+            "allowed": False,
+            "mode": "off",
+            "reason": "This feature is not available on the website.",
+            "coming_soon": False,
+            "play_store_url": None,
+            "android_package_id": None,
+        }
     if cfg.web_mode == "preview_app_required":
         return {
             "feature_key": feature_key,

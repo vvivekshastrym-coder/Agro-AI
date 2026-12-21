@@ -7,6 +7,55 @@ import { getAccessToken } from "./api";
 
 let agroChatConversationId: string | null = null;
 
+export const CHAT_LANGS = [
+  { code: "en", label: "English" }, { code: "hi", label: "हिंदी" }, { code: "kn", label: "ಕನ್ನಡ" },
+  { code: "te", label: "తెలుగు" }, { code: "ta", label: "தமிழ்" }, { code: "mr", label: "मराठी" },
+  { code: "bn", label: "বাংলা" }, { code: "gu", label: "ગુજરાતી" }, { code: "pa", label: "ਪੰਜਾਬੀ" },
+  { code: "ml", label: "മലയാളം" }, { code: "or", label: "ଓଡ଼ିଆ" }, { code: "as", label: "অসমীয়া" },
+  { code: "ur", label: "اردو" },
+];
+
+export function chatLangCode(language: string) {
+  const lang = (language || "").toLowerCase();
+  if (lang.startsWith("kannada")) return "kn";
+  return CHAT_LANGS.find((l) => lang === l.code || lang.startsWith(`${l.code}-`))?.code ?? "en";
+}
+
+export function setAgroChatConversation(id: string | null) {
+  agroChatConversationId = id;
+}
+
+export function getAgroChatConversation() {
+  return agroChatConversationId;
+}
+
+export type ChatSummary = { id: string; title: string; language: string; created_at: string | null };
+
+async function conversationRequest(path: string, method = "GET") {
+  const accessToken = await getAccessToken();
+  if (!accessToken) throw new Error("Sign in to see your chats.");
+  const apiBase = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || "https://www.agroai.live").replace(/\/+$/, "");
+  const response = await fetch(`${apiBase}/api/agro-gpt/conversations${path}`, {
+    method, headers: { Authorization: `Bearer ${accessToken}` }, cache: "no-store",
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data?.detail?.error?.message || "Could not load your chats.");
+  return data;
+}
+
+export async function listAgroChats(): Promise<ChatSummary[]> {
+  return (await conversationRequest("")).conversations ?? [];
+}
+
+export async function getAgroChat(id: string): Promise<Array<{ role: string; content: string }>> {
+  return (await conversationRequest(`/${encodeURIComponent(id)}`)).messages ?? [];
+}
+
+export async function deleteAgroChat(id: string) {
+  await conversationRequest(`/${encodeURIComponent(id)}`, "DELETE");
+  if (agroChatConversationId === id) agroChatConversationId = null;
+}
+
 export async function agroChat(
   message: string,
   language: string,
@@ -16,8 +65,7 @@ export async function agroChat(
   void farmSummary; // the backend loads the farmer's own profile/farm context server-side
   const accessToken = await getAccessToken();
   if (!accessToken) throw new Error("Sign in to chat with Agro GPT.");
-  const lang = (language || "").toLowerCase();
-  const languageCode = lang.startsWith("kn") || lang.startsWith("kannada") ? "kn" : lang.startsWith("hi") ? "hi" : "en";
+  const languageCode = chatLangCode(language);
   const apiBase = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || "https://www.agroai.live").replace(/\/+$/, "");
   const response = await fetch(`${apiBase}/api/agro-gpt/chat`, {
     method: "POST",
@@ -158,14 +206,14 @@ export async function mandiPrice(crop: string, state: string, language: string) 
     records: Array<{
       id: string; commodity: string; variety?: string; market_name: string; district?: string;
       state: string; min_price: number; max_price: number; modal_price: number; unit: string;
-      price_date: string | null; metadata?: { source?: string; retrieved_at?: string | null; freshness?: string; data_type?: string };
+      price_date: string | null; metadata?: { source?: string; label?: string; stale?: boolean; retrieved_at?: string | null; freshness?: string; data_type?: string };
     }>;
   };
 }
 
 /** Open-Meteo is free, keyless, and CORS-friendly — called directly from the browser. */
 export async function fetchWeather(lat: number, lon: number) {
-  const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weathercode&timezone=auto&forecast_days=5`;
+  const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weathercode&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,precipitation,weathercode&daily=sunrise,sunset&timezone=auto&forecast_days=7`;
   const res = await fetch(url);
   if (!res.ok) throw new Error("Weather request failed");
   return res.json();

@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../lib/useAuth";
+import { maps } from "../lib/mapsApi";
 import { useApp } from "../lib/AppContext";
 import { getDictionary } from "../lib/i18n";
 import { AgroLogo } from "../components/AgroLogo";
+import { Icon } from "../components/Icon";
 import {
   FarmerProfile,
   Farm,
@@ -64,9 +66,6 @@ export default function Onboarding() {
   });
   const [cropSearch, setCropSearch] = useState("");
   const [customCropName, setCustomCropName] = useState("");
-  const [landInputMode, setLandInputMode] = useState<"manual" | "satellite">("manual");
-  const [satLoading, setSatLoading] = useState(false);
-  const [satNotice, setSatNotice] = useState<string | null>(null);
 
   const t = getDictionary(prefLang);
 
@@ -142,31 +141,22 @@ export default function Onboarding() {
       async (position) => {
         try {
           const { latitude, longitude } = position.coords;
-          // Approximate district/state lookup via Nominatim
-          const res = await fetch(
-            `https://nominatim.openstreetmap.org/reverse?lat=${latitude}&lon=${longitude}&format=json`,
-            { headers: { "User-Agent": "AgroAI/1.0" } }
-          );
-          if (res.ok) {
-            const data = await res.json();
-            const addr = data.address || {};
-            const detectedState = addr.state || "Karnataka";
-            const detectedDistrict = addr.state_district || addr.county || addr.city || "";
-            const detectedVillage = addr.village || addr.suburb || addr.town || "";
+          // Looked up by our server (Google Maps); the phone never sends coordinates to a third party itself.
+          const res = await maps.reverse(latitude, longitude);
+          if (!res.available) throw new Error("unavailable");
+          const detectedDistrict = res.district || "";
+          const detectedVillage = res.village || "";
 
-            setStateName(detectedState);
-            // Match with Karnataka districts if available
-            const matchedDist = Object.keys(KARNATAKA_LOCATION_DATA).find(
-              (d) => d.toLowerCase() === detectedDistrict.toLowerCase()
-            );
-            if (matchedDist) setDistrict(matchedDist);
-            if (detectedVillage) setVillage(detectedVillage);
-            setGpsNote(`✓ Location matched: ${detectedVillage ? detectedVillage + ", " : ""}${detectedDistrict || detectedState}`);
-          } else {
-            setGpsNote(`✓ Coordinates detected (${latitude.toFixed(2)}, ${longitude.toFixed(2)})`);
-          }
+          if (res.state) setStateName(res.state);
+          // Match with Karnataka districts if available
+          const matchedDist = Object.keys(KARNATAKA_LOCATION_DATA).find(
+            (d) => d.toLowerCase() === detectedDistrict.toLowerCase()
+          );
+          if (matchedDist) setDistrict(matchedDist);
+          if (detectedVillage) setVillage(detectedVillage);
+          setGpsNote(`✓ Google Maps: ${[detectedVillage, detectedDistrict || res.state].filter(Boolean).join(", ")}. Please check it.`);
         } catch {
-          setGpsNote("Location retrieved via GPS. Please confirm district & village.");
+          setGpsNote("Address lookup is unavailable. Please choose your district and type your village.");
         } finally {
           setGpsDetecting(false);
         }
@@ -237,7 +227,7 @@ export default function Onboarding() {
     return true;
   };
 
-  // Step 3 Validation: Land area and satellite detection are optional
+  // Step 3 Validation: Land area is optional
   const validateStep3 = () => {
     const mainFarm = farms[0];
     if (mainFarm && typeof mainFarm.area_value === "number" && mainFarm.area_value < 0) {
@@ -399,40 +389,29 @@ export default function Onboarding() {
       </aside>
       <section className="min-w-0">
       {/* Sticky Header with Progress Bar */}
-      <header className="sticky top-0 bg-white/95 backdrop-blur border-b border-forest/10 px-4 py-3 z-20">
-        <div className="flex items-center justify-between max-w-md mx-auto lg:max-w-[720px]">
-          <div className="flex items-center gap-2">
-            <span className="w-7 h-7 rounded-full bg-forest text-sand font-bold text-xs flex items-center justify-center">
-              {step < 5 ? step : "✓"}
-            </span>
-            <div>
-              <h1 className="text-sm font-bold text-forest font-serif">{t.onboardingHeader}</h1>
-              <p className="text-[11px] text-ink-soft">
-                {step === 5 ? "Review & Confirm" : `Step ${step} of 4`}
-              </p>
-            </div>
-          </div>
+      <header className="sticky top-0 z-20 bg-cream px-4 pb-2 pt-3">
+        <div className="mx-auto flex max-w-md items-center gap-3 lg:max-w-[720px]">
           <button
-            onClick={() => saveCurrentDraft(true)}
-            disabled={savingDraft}
-            className="text-xs font-semibold text-forest hover:text-forest-light px-3 py-1.5 rounded-full border border-forest/20 hover:bg-forest/5 active:scale-95 transition-all"
+            type="button"
+            onClick={() => (step > 1 ? setStep((v) => (v - 1) as any) : navigate(-1))}
+            aria-label="Back"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-line bg-white"
           >
-            {savingDraft ? "Saving…" : t.saveAndExit}
+            <Icon name="chevron" className="rotate-180" />
           </button>
+          <h1 className="flex-1 font-display text-lg font-bold">{t.onboardingHeader}</h1>
         </div>
-
-        {/* Progress Line */}
-        <div className="w-full bg-forest/10 h-1.5 rounded-full mt-2.5 overflow-hidden max-w-md mx-auto lg:max-w-[720px]">
-          <div
-            className="bg-forest h-full transition-all duration-300"
-            style={{ width: `${Math.min(100, (step / 4) * 100)}%` }}
-          />
+        <div className="mx-auto mt-3 max-w-md lg:max-w-[720px]">
+          <div className="flex gap-1.5">
+            {[1, 2, 3, 4].map((n) => <span key={n} className={`h-1 flex-1 rounded-full ${n <= step ? "bg-forest" : "bg-line"}`} />)}
+          </div>
+          <p className="mt-1.5 text-xs text-ink-soft">{step === 5 ? "Review & Confirm" : `Step ${step} of 4`}</p>
         </div>
       </header>
 
       {/* Floating Status Notification */}
       {statusMessage && (
-        <div className="fixed top-16 left-1/2 -translate-x-1/2 bg-forest text-sand text-xs font-medium px-4 py-2 rounded-full shadow-lg z-30 animate-fade-in">
+        <div className="fixed top-16 left-1/2 -translate-x-1/2 bg-forest text-white text-xs font-medium px-4 py-2 rounded-full shadow-lg z-30 animate-fade-in">
           {statusMessage}
         </div>
       )}
@@ -449,7 +428,7 @@ export default function Onboarding() {
         {step === 1 && (
           <div className="space-y-5 animate-fade-in">
             <div>
-              <h2 className="text-xl font-bold font-serif text-forest">{t.stepBasicsTitle}</h2>
+              <h2 className="page-title">{t.stepBasicsTitle}</h2>
               <p className="text-xs text-ink-soft mt-1">{t.stepBasicsSub}</p>
             </div>
 
@@ -460,7 +439,7 @@ export default function Onboarding() {
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 placeholder={t.fullNamePlaceholder}
-                className="w-full h-12 px-4 rounded-xl border border-forest/20 bg-white text-ink text-sm focus:outline-none focus:ring-2 focus:ring-forest font-medium"
+                className="field"
               />
             </div>
 
@@ -476,8 +455,8 @@ export default function Onboarding() {
                       onClick={() => setPrefLang(lang.code)}
                       className={`w-full p-3.5 rounded-xl border text-left flex items-center justify-between transition-all ${
                         isSelected
-                          ? "border-forest bg-forest/10 ring-2 ring-forest"
-                          : "border-forest/15 bg-white hover:bg-forest/5"
+                          ? "border-[1.5px] border-forest"
+                          : "border-line bg-white"
                       }`}
                     >
                       <div>
@@ -507,17 +486,17 @@ export default function Onboarding() {
         {step === 2 && (
           <div className="space-y-4 animate-fade-in">
             <div>
-              <h2 className="text-xl font-bold font-serif text-forest">{t.stepLocationTitle}</h2>
+              <h2 className="page-title">{t.stepLocationTitle}</h2>
               <p className="text-xs text-ink-soft mt-1">{t.stepLocationSub}</p>
             </div>
 
             {/* GPS Optional Detection */}
-            <div className="p-3.5 rounded-xl bg-forest/5 border border-forest/15 space-y-2">
+            <div className="p-3.5 rounded-xl bg-forest/5 border border-line space-y-2">
               <button
                 type="button"
                 onClick={handleDetectGPS}
                 disabled={gpsDetecting}
-                className="w-full h-11 bg-white hover:bg-forest/5 active:bg-forest/10 border border-forest/20 text-forest font-semibold text-xs rounded-lg flex items-center justify-center gap-2 transition-colors shadow-sm"
+                className="w-full h-11 bg-white hover:bg-forest/5 active:bg-forest/10 border border-line text-forest font-semibold text-xs rounded-lg flex items-center justify-center gap-2 transition-colors shadow-sm"
               >
                 {gpsDetecting ? t.gpsDetecting : t.gpsDetectBtn}
               </button>
@@ -531,7 +510,7 @@ export default function Onboarding() {
               <select
                 value={stateName}
                 onChange={(e) => setStateName(e.target.value)}
-                className="w-full h-12 px-3 rounded-xl border border-forest/20 bg-white text-ink text-sm focus:outline-none focus:ring-2 focus:ring-forest font-medium"
+                className="field"
               >
                 <option value="Karnataka">Karnataka (ಕರ್ನಾಟಕ)</option>
                 <option value="Andhra Pradesh">Andhra Pradesh</option>
@@ -551,7 +530,7 @@ export default function Onboarding() {
                     setDistrict(e.target.value);
                     setTaluk(""); // Reset taluk when district changes
                   }}
-                  className="w-full h-12 px-3 rounded-xl border border-forest/20 bg-white text-ink text-sm focus:outline-none focus:ring-2 focus:ring-forest font-medium"
+                  className="field"
                 >
                   {Object.keys(KARNATAKA_LOCATION_DATA).map((d) => (
                     <option key={d} value={d}>
@@ -565,7 +544,7 @@ export default function Onboarding() {
                   value={district}
                   onChange={(e) => setDistrict(e.target.value)}
                   placeholder="Enter district name"
-                  className="w-full h-12 px-4 rounded-xl border border-forest/20 bg-white text-ink text-sm focus:outline-none focus:ring-2 focus:ring-forest font-medium"
+                  className="field"
                 />
               )}
             </div>
@@ -577,7 +556,7 @@ export default function Onboarding() {
                 <select
                   value={taluk}
                   onChange={(e) => setTaluk(e.target.value)}
-                  className="w-full h-12 px-3 rounded-xl border border-forest/20 bg-white text-ink text-sm focus:outline-none focus:ring-2 focus:ring-forest font-medium"
+                  className="field"
                 >
                   <option value="">{t.selectTaluk}</option>
                   {availableTaluks.map((tlk) => (
@@ -592,7 +571,7 @@ export default function Onboarding() {
                   value={taluk}
                   onChange={(e) => setTaluk(e.target.value)}
                   placeholder="Enter Taluk / Tehsil"
-                  className="w-full h-12 px-4 rounded-xl border border-forest/20 bg-white text-ink text-sm focus:outline-none focus:ring-2 focus:ring-forest font-medium"
+                  className="field"
                 />
               )}
             </div>
@@ -605,7 +584,7 @@ export default function Onboarding() {
                 value={village}
                 onChange={(e) => setVillage(e.target.value)}
                 placeholder={t.villagePlaceholder}
-                className="w-full h-12 px-4 rounded-xl border border-forest/20 bg-white text-ink text-sm focus:outline-none focus:ring-2 focus:ring-forest font-medium"
+                className="field"
               />
             </div>
           </div>
@@ -615,7 +594,7 @@ export default function Onboarding() {
         {step === 3 && (
           <div className="space-y-4 animate-fade-in">
             <div>
-              <h2 className="text-xl font-bold font-serif text-forest">{t.stepFarmTitle}</h2>
+              <h2 className="page-title">{t.stepFarmTitle}</h2>
               <p className="text-xs text-ink-soft mt-1">{t.stepFarmSub}</p>
             </div>
 
@@ -629,8 +608,8 @@ export default function Onboarding() {
                     onClick={() => setCurrentFarmIdx(idx)}
                     className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors ${
                       currentFarmIdx === idx
-                        ? "bg-forest text-sand"
-                        : "bg-white border border-forest/20 text-forest"
+                        ? "bg-forest text-white"
+                        : "bg-white border border-line text-forest"
                     }`}
                   >
                     {f.name || `Farm ${idx + 1}`}
@@ -641,7 +620,7 @@ export default function Onboarding() {
 
             {/* Current Farm Fields */}
             {farms[currentFarmIdx] && (
-              <div className="p-4 rounded-2xl bg-white border border-forest/15 space-y-4 shadow-sm">
+              <div className="card space-y-4">
                 <div>
                   <label className="block text-xs font-bold text-ink mb-1">
                     {t.farmNumberTitle} Name
@@ -651,12 +630,12 @@ export default function Onboarding() {
                     value={farms[currentFarmIdx].name}
                     onChange={(e) => updateFarm(currentFarmIdx, { name: e.target.value })}
                     placeholder="e.g. Main Plot"
-                    className="w-full h-11 px-3.5 rounded-xl border border-forest/20 text-sm font-medium text-ink focus:outline-none focus:ring-2 focus:ring-forest"
+                    className="field"
                   />
                 </div>
 
-                {/* Land Area (Optional: Satellite Detection, Manual Entry, or Skip) */}
-                <div className="rounded-2xl border border-forest/15 bg-cream/60 p-4 space-y-3">
+                {/* Land Area (Optional: Manual Entry or Skip) */}
+                <div className="rounded-2xl border border-line bg-cream/60 p-4 space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <div>
                       <span className="text-xs font-bold text-ink">{t.landAreaLabel}</span>
@@ -671,7 +650,6 @@ export default function Onboarding() {
                           area_value: null,
                           measurement_method: "skipped"
                         });
-                        setSatNotice(null);
                         setErrorMessage(null);
                         setStep(4);
                       }}
@@ -681,116 +659,7 @@ export default function Onboarding() {
                     </button>
                   </div>
 
-                  {/* Two independent choices */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setLandInputMode("satellite");
-                        setSatNotice(null);
-                      }}
-                      className={`text-left rounded-xl border p-3 transition-all ${
-                        landInputMode === "satellite"
-                          ? "border-forest bg-white shadow-sm ring-1 ring-forest"
-                          : "border-line bg-white/80 hover:border-forest/40"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-forest">🛰️ Satellite Land Detection</span>
-                        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
-                          Recommended
-                        </span>
-                      </div>
-                      <p className="mt-1 text-[11px] text-ink-soft leading-snug">
-                        Detect your farmland using satellite imagery for an estimated acreage and better farm insights.
-                      </p>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setLandInputMode("manual");
-                        setSatNotice(null);
-                      }}
-                      className={`text-left rounded-xl border p-3 transition-all ${
-                        landInputMode === "manual"
-                          ? "border-forest bg-white shadow-sm ring-1 ring-forest"
-                          : "border-line bg-white/80 hover:border-forest/40"
-                      }`}
-                    >
-                      <span className="text-xs font-bold text-forest">✍️ Enter Land Area Manually</span>
-                      <p className="mt-1 text-[11px] text-ink-soft leading-snug">
-                        Enter the land area you already know in Acres, Guntas, Hectares, or Sq. ft.
-                      </p>
-                    </button>
-                  </div>
-
-                  {landInputMode === "satellite" && (
-                    <div className="rounded-xl border border-forest/20 bg-white p-3 space-y-2.5">
-                      <p className="text-[11px] text-ink-soft leading-relaxed">
-                        <strong>Detect your farmland using satellite imagery:</strong> Select your farm location ({village || district || "Karnataka"}) to query satellite imagery and estimate your parcel area. You can edit or override any estimate, or switch to manual entry anytime.
-                      </p>
-                      <div className="flex flex-wrap gap-2">
-                        <button
-                          type="button"
-                          disabled={satLoading}
-                          onClick={async () => {
-                            setSatLoading(true);
-                            setSatNotice(null);
-                            try {
-                              const res = await fetch(
-                                `/api/satellite/ndvi?village=${encodeURIComponent(village || district || "Mandya")}`
-                              );
-                              if (res.ok) {
-                                const satData = await res.json();
-                                if (typeof satData.estimated_acres === "number" && satData.estimated_acres > 0) {
-                                  updateFarm(currentFarmIdx, {
-                                    area_value: satData.estimated_acres,
-                                    area_unit: "acres",
-                                    measurement_method: "satellite"
-                                  });
-                                  setSatNotice(
-                                    `Satellite estimate: ~${satData.estimated_acres} acres (estimated from geospatial boundary). You can edit this value below.`
-                                  );
-                                } else {
-                                  setSatNotice(
-                                    "Satellite boundary estimation requires selecting your parcel on the map, or you can enter your area manually below."
-                                  );
-                                }
-                              } else {
-                                setSatNotice(
-                                  "Satellite imagery service is currently unavailable. Please enter your land area manually or skip for now."
-                                );
-                              }
-                            } catch {
-                              setSatNotice(
-                                "Satellite imagery service is unreachable right now. You can enter your land area manually or skip for now."
-                              );
-                            } finally {
-                              setSatLoading(false);
-                            }
-                          }}
-                          className="rounded-lg bg-forest px-3.5 py-2 text-xs font-bold text-white hover:bg-forest-deep disabled:opacity-50"
-                        >
-                          {satLoading ? "Checking satellite imagery…" : "Check Satellite Imagery"}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setLandInputMode("manual")}
-                          className="rounded-lg border border-line px-3 py-2 text-xs font-semibold text-ink-soft hover:bg-cream"
-                        >
-                          Switch to Manual Entry
-                        </button>
-                      </div>
-                      {satNotice && (
-                        <p className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] text-amber-900">
-                          {satNotice}
-                        </p>
-                      )}
-                    </div>
-                  )}
-
-                  {/* Numeric Input + Unit Selector (Available for both Manual & Satellite override) */}
+                  {/* Numeric Input + Unit Selector */}
                   <div>
                     <div className="flex gap-2">
                       <input
@@ -801,18 +670,18 @@ export default function Onboarding() {
                         onChange={(e) =>
                           updateFarm(currentFarmIdx, {
                             area_value: e.target.value === "" ? "" : parseFloat(e.target.value),
-                            measurement_method: landInputMode
+                            measurement_method: "manual"
                           })
                         }
                         placeholder="e.g. 3.5 (optional)"
-                        className="flex-1 h-12 px-4 rounded-xl border border-forest/20 bg-white text-sm font-medium text-ink focus:outline-none focus:ring-2 focus:ring-forest"
+                        className="field flex-1"
                       />
                       <select
                         value={farms[currentFarmIdx].area_unit}
                         onChange={(e) =>
                           updateFarm(currentFarmIdx, { area_unit: e.target.value as any })
                         }
-                        className="w-36 h-12 px-3 rounded-xl border border-forest/20 bg-white text-forest text-xs font-bold focus:outline-none focus:ring-2 focus:ring-forest"
+                        className="w-36 h-12 px-3 rounded-xl border border-line bg-white text-forest text-xs font-bold focus:outline-none focus:ring-2 focus:ring-forest"
                       >
                         <option value="acres">Acres (ಎಕರೆ)</option>
                         <option value="guntas">Guntas (ಗುಂಟೆ)</option>
@@ -829,9 +698,6 @@ export default function Onboarding() {
                             farms[currentFarmIdx].area_unit
                           )}{" "}
                           acres
-                          {farms[currentFarmIdx].measurement_method === "satellite"
-                            ? " (Satellite estimate)"
-                            : ""}
                         </p>
                       )}
                   </div>
@@ -850,7 +716,7 @@ export default function Onboarding() {
                           onClick={() => updateFarm(currentFarmIdx, { ownership: opt.id as any })}
                           className={`h-11 rounded-xl text-xs font-bold border transition-all ${
                             isSel
-                              ? "bg-forest text-sand border-forest"
+                              ? "bg-forest text-white border-forest"
                               : "bg-forest/5 text-ink-soft border-transparent hover:bg-forest/10"
                           }`}
                         >
@@ -883,7 +749,7 @@ export default function Onboarding() {
                           className={`p-2.5 rounded-xl text-xs font-medium border text-left transition-all flex items-center justify-between ${
                             isChecked
                               ? "border-forest bg-forest/10 text-forest font-bold"
-                              : "border-forest/15 bg-white text-ink-soft hover:bg-forest/5"
+                              : "border-line bg-white text-ink-soft hover:bg-forest/5"
                           }`}
                         >
                           <span>{ft.label}</span>
@@ -916,7 +782,7 @@ export default function Onboarding() {
                           className={`p-2.5 rounded-xl text-xs font-medium border text-left transition-all flex items-center justify-between ${
                             isChecked
                               ? "border-forest bg-forest/10 text-forest font-bold"
-                              : "border-forest/15 bg-white text-ink-soft hover:bg-forest/5"
+                              : "border-line bg-white text-ink-soft hover:bg-forest/5"
                           }`}
                         >
                           <span>{ir.label}</span>
@@ -945,13 +811,13 @@ export default function Onboarding() {
           <div className="space-y-4 animate-fade-in">
             <div className="flex items-start justify-between">
               <div>
-                <h2 className="text-xl font-bold font-serif text-forest">{t.stepCropsTitle}</h2>
+                <h2 className="page-title">{t.stepCropsTitle}</h2>
                 <p className="text-xs text-ink-soft mt-1">{t.stepCropsSub}</p>
               </div>
               <button
                 type="button"
                 onClick={() => setStep(5)}
-                className="text-xs font-bold text-forest underline hover:text-forest-light whitespace-nowrap pl-2 pt-1"
+                className="text-xs font-bold text-forest underline  whitespace-nowrap pl-2 pt-1"
               >
                 {t.skipAddLater}
               </button>
@@ -967,8 +833,8 @@ export default function Onboarding() {
                     onClick={() => setCurrentFarmIdx(idx)}
                     className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap ${
                       currentFarmIdx === idx
-                        ? "bg-forest text-sand"
-                        : "bg-white border border-forest/20 text-forest"
+                        ? "bg-forest text-white"
+                        : "bg-white border border-line text-forest"
                     }`}
                   >
                     {f.name || `Farm ${idx + 1}`}
@@ -983,7 +849,7 @@ export default function Onboarding() {
               value={cropSearch}
               onChange={(e) => setCropSearch(e.target.value)}
               placeholder={t.searchCropsPlaceholder}
-              className="w-full h-11 px-4 rounded-xl border border-forest/20 bg-white text-xs font-medium text-ink focus:outline-none focus:ring-2 focus:ring-forest"
+              className="field"
             />
 
             {/* Crop Chips Selection */}
@@ -1001,8 +867,8 @@ export default function Onboarding() {
                     onClick={() => toggleCrop(cName)}
                     className={`px-3.5 py-2 rounded-full text-xs font-semibold border transition-all ${
                       isSelected
-                        ? "bg-forest text-sand border-forest shadow-sm"
-                        : "bg-white text-ink border-forest/15 hover:bg-forest/5"
+                        ? "bg-forest text-white border-forest shadow-sm"
+                        : "bg-white text-ink border-line hover:bg-forest/5"
                     }`}
                   >
                     {isSelected ? `✓ ${cName}` : `+ ${cName}`}
@@ -1018,12 +884,12 @@ export default function Onboarding() {
                 value={customCropName}
                 onChange={(e) => setCustomCropName(e.target.value)}
                 placeholder={t.customCropPlaceholder}
-                className="flex-1 h-11 px-3.5 rounded-xl border border-forest/20 bg-white text-xs text-ink focus:outline-none focus:ring-2 focus:ring-forest"
+                className="field flex-1"
               />
               <button
                 type="button"
                 onClick={addCustomCrop}
-                className="px-4 h-11 bg-forest text-sand text-xs font-bold rounded-xl hover:bg-forest-light transition-colors"
+                className="px-4 h-11 bg-forest text-white text-xs font-bold rounded-xl  transition-colors"
               >
                 Add
               </button>
@@ -1032,16 +898,16 @@ export default function Onboarding() {
             {/* Config for selected crops (Optional sowing date and area) */}
             {currentCrops.length > 0 && (
               <div className="pt-2 space-y-3">
-                <h3 className="text-xs font-bold text-forest uppercase tracking-wider">
+                <h3 className="section-title">
                   Selected Crops ({currentCrops.length})
                 </h3>
                 {currentCrops.map((crop) => (
                   <div
                     key={crop.crop_name}
-                    className="p-3.5 rounded-xl bg-white border border-forest/15 space-y-2.5 shadow-sm"
+                    className="card space-y-2.5"
                   >
                     <div className="flex items-center justify-between">
-                      <span className="text-sm font-bold text-forest">🌱 {crop.crop_name}</span>
+                      <span className="text-sm font-bold text-forest">{crop.crop_name}</span>
                       <button
                         type="button"
                         onClick={() => toggleCrop(crop.crop_name)}
@@ -1067,7 +933,7 @@ export default function Onboarding() {
                             })
                           }
                           placeholder="e.g. 1.5"
-                          className="w-full h-9 px-2.5 rounded-lg border border-forest/20 text-xs text-ink focus:outline-none focus:ring-1 focus:ring-forest"
+                          className="field"
                         />
                       </div>
                       <div>
@@ -1080,7 +946,7 @@ export default function Onboarding() {
                           onChange={(e) =>
                             updateCropDetails(crop.crop_name, { sown_on: e.target.value })
                           }
-                          className="w-full h-9 px-2.5 rounded-lg border border-forest/20 text-xs text-ink focus:outline-none focus:ring-1 focus:ring-forest"
+                          className="field"
                         />
                       </div>
                     </div>
@@ -1095,19 +961,19 @@ export default function Onboarding() {
         {step === 5 && (
           <div className="space-y-4 animate-fade-in">
             <div>
-              <h2 className="text-xl font-bold font-serif text-forest">{t.reviewTitle}</h2>
+              <h2 className="page-title">{t.reviewTitle}</h2>
               <p className="text-xs text-ink-soft mt-1">{t.reviewSub}</p>
             </div>
 
             {/* Profile Completion Card */}
-            <div className="p-4 rounded-2xl bg-forest text-sand space-y-2 shadow-md">
+            <div className="p-4 rounded-2xl bg-forest text-white space-y-2 shadow-md">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold opacity-90">{t.profileCompletion}</span>
                 <span className="text-xl font-bold font-serif">{completion.percentage}%</span>
               </div>
               <div className="w-full bg-white/20 h-2 rounded-full overflow-hidden">
                 <div
-                  className="bg-sand h-full transition-all duration-300"
+                  className="bg-white h-full transition-all duration-300"
                   style={{ width: `${completion.percentage}%` }}
                 />
               </div>
@@ -1120,13 +986,13 @@ export default function Onboarding() {
 
             {/* Review Sections */}
             {/* 1. Basics */}
-            <div className="p-3.5 rounded-xl bg-white border border-forest/15 space-y-1 shadow-sm">
+            <div className="card space-y-1">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-forest">1. Basics</span>
                 <button
                   type="button"
                   onClick={() => setStep(1)}
-                  className="text-xs font-semibold text-forest underline hover:text-forest-light"
+                  className="text-xs font-semibold text-forest underline "
                 >
                   {t.editStep}
                 </button>
@@ -1138,13 +1004,13 @@ export default function Onboarding() {
             </div>
 
             {/* 2. Location */}
-            <div className="p-3.5 rounded-xl bg-white border border-forest/15 space-y-1 shadow-sm">
+            <div className="card space-y-1">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-forest">2. Location</span>
                 <button
                   type="button"
                   onClick={() => setStep(2)}
-                  className="text-xs font-semibold text-forest underline hover:text-forest-light"
+                  className="text-xs font-semibold text-forest underline "
                 >
                   {t.editStep}
                 </button>
@@ -1157,19 +1023,19 @@ export default function Onboarding() {
             </div>
 
             {/* 3. Farm & Irrigation */}
-            <div className="p-3.5 rounded-xl bg-white border border-forest/15 space-y-2 shadow-sm">
+            <div className="card space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-forest">3. Farm Details</span>
                 <button
                   type="button"
                   onClick={() => setStep(3)}
-                  className="text-xs font-semibold text-forest underline hover:text-forest-light"
+                  className="text-xs font-semibold text-forest underline "
                 >
                   {t.editStep}
                 </button>
               </div>
               {farms.map((f, i) => (
-                <div key={i} className="text-xs text-ink-soft border-t border-forest/10 pt-1.5">
+                <div key={i} className="text-xs text-ink-soft border-t border-line pt-1.5">
                   <p className="font-bold text-forest text-xs">{f.name}</p>
                   <p>
                     Area: {f.area_value || "—"} {f.area_unit} ({f.ownership})
@@ -1183,13 +1049,13 @@ export default function Onboarding() {
             </div>
 
             {/* 4. Crops */}
-            <div className="p-3.5 rounded-xl bg-white border border-forest/15 space-y-2 shadow-sm">
+            <div className="card space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-forest">4. Standing Crops</span>
                 <button
                   type="button"
                   onClick={() => setStep(4)}
-                  className="text-xs font-semibold text-forest underline hover:text-forest-light"
+                  className="text-xs font-semibold text-forest underline "
                 >
                   {t.editStep}
                 </button>
@@ -1203,7 +1069,7 @@ export default function Onboarding() {
                         key={i}
                         className="px-2.5 py-1 bg-forest/10 text-forest font-semibold rounded-full text-xs"
                       >
-                        🌱 {c.crop_name}
+                        {c.crop_name}
                         {c.area_value ? ` (${c.area_value} ac)` : ""}
                       </span>
                     ))}
@@ -1228,17 +1094,25 @@ export default function Onboarding() {
             </div>
           </div>
         )}
+        <button
+          type="button"
+          onClick={() => saveCurrentDraft(true)}
+          disabled={savingDraft}
+          className="mt-5 w-full py-3 text-sm font-semibold text-ink-soft"
+        >
+          {savingDraft ? "Saving…" : t.saveAndExit}
+        </button>
       </main>
 
       {/* Sticky Bottom Actions */}
-      <footer className="fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur border-t border-forest/10 p-4 z-20 lg:left-[380px]">
+      <footer className="fixed bottom-0 left-0 right-0 bg-cream border-t border-line p-4 z-20 lg:left-[380px]">
         <div className="max-w-md mx-auto flex items-center gap-3 lg:max-w-[720px]">
           {step > 1 && (
             <button
               type="button"
               onClick={handleBack}
               disabled={submitting}
-              className="w-1/3 h-12 rounded-xl border border-forest/20 text-forest font-bold text-xs hover:bg-forest/5 active:scale-95 transition-all"
+              className="btn-outline !w-1/3"
             >
               {t.backBtn}
             </button>
@@ -1248,7 +1122,7 @@ export default function Onboarding() {
             <button
               type="button"
               onClick={handleNext}
-              className="flex-1 h-12 rounded-xl bg-forest hover:bg-forest-light active:scale-[0.99] text-sand font-bold text-sm shadow-md transition-all flex items-center justify-center gap-2"
+              className="btn-primary flex-1"
             >
               <span>{t.nextBtn}</span>
               <span>→</span>
@@ -1258,7 +1132,7 @@ export default function Onboarding() {
               type="button"
               onClick={handleFinalSubmit}
               disabled={submitting || completion.percentage < 50}
-              className="flex-1 h-12 rounded-xl bg-forest hover:bg-forest-light active:scale-[0.99] text-sand font-bold text-sm shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+              className="btn-primary flex-1"
             >
               <span>{submitting ? t.submitting : t.submitProfile}</span>
               <span>✓</span>

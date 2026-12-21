@@ -459,16 +459,16 @@ const SettingsPanel: React.FC<{ setNotice: (n: { kind: 'ok' | 'err'; text: strin
   const save = async () => {
     if (enabled && !window.confirm('Turn ON transport booking for farmers in the app?')) return;
     try {
-      await readJson(await adminFetch('/api/admin/drivers/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      const saved = await readJson(await adminFetch('/api/admin/drivers/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ logistics_booking_enabled: enabled, play_store_url: url.trim() || null }) }));
-      setNotice({ kind: 'ok', text: 'Booking settings saved (audit-logged).' }); void load();
+      setNotice({ kind: 'ok', text: saved.pending_approval ? saved.message : 'Booking settings saved (audit-logged).' }); void load();
     } catch (e: any) { setNotice({ kind: 'err', text: e.message }); }
   };
   const addType = async () => {
     try {
-      await readJson(await adminFetch('/api/admin/drivers/vehicle-types', { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      const saved = await readJson(await adminFetch('/api/admin/drivers/vehicle-types', { method: 'PUT', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...nt, sort_order: 200, is_active: true }) }));
-      setNt({ key: '', label: '', requires_fitness: true, requires_permit: true }); setNotice({ kind: 'ok', text: 'Vehicle type saved.' }); void load();
+      setNt({ key: '', label: '', requires_fitness: true, requires_permit: true }); setNotice({ kind: 'ok', text: saved.pending_approval ? saved.message : 'Vehicle type saved.' }); void load();
     } catch (e: any) { setNotice({ kind: 'err', text: e.message }); }
   };
   return (

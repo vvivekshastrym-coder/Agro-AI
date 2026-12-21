@@ -399,9 +399,9 @@ def test_tomato_and_unvalidated_crops_diagnosed_with_general_vision(monkeypatch)
     assert "General Model" in res["model_findings"]["model_used"] or "General Vision" in res["model_findings"]["model_used"]
     assert len(res["organic_treatment"]) > 0
     assert res["chemical_treatment"] == []
-    assert res["quota"]["daily_limit"] == 10
+    assert res["quota"]["daily_limit"] == 3
     assert res["quota"]["successful_diagnoses_used"] == 1
-    assert res["quota"]["remaining_diagnoses"] == 9
+    assert res["quota"]["remaining_diagnoses"] == 2
 
 
 def test_no_crop_hint_without_cloud_vision_asks_confirmation_instead_of_guessing_tomato(monkeypatch):

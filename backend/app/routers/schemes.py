@@ -11,7 +11,7 @@ import uuid
 import logging
 
 from ..database.connection import get_db, SessionLocal
-from ..database.models import User, GovernmentScheme, LandParcel, LandDocument, SchemeApplication
+from ..database.models import User, GovernmentScheme, LandParcel, LandDocument, SchemeApplication, SchemeOutdatedReport
 from ..auth.deps import get_current_user, get_optional_current_user
 
 logger = logging.getLogger(__name__)
@@ -396,6 +396,31 @@ def ensure_schemes_seeded(db: Session):
         logger.warning(f"Error seeding schemes: {e}")
 
 
+SCHEME_STALE_DAYS = 90
+SCHEME_DISCLAIMER = (
+    "Scheme rules, amounts and dates are set by the government and can change. Check the official page "
+    "before you apply. Agro AI does not process applications."
+)
+
+
+def scheme_trust_fields(s: GovernmentScheme) -> Dict[str, Any]:
+    """Phase 2: the same source/verification fields on the website and in the app."""
+    verified = s.last_verified_at
+    if verified is not None and verified.tzinfo is None:
+        verified = verified.replace(tzinfo=datetime.timezone.utc)
+    age_days = (datetime.datetime.now(datetime.timezone.utc) - verified).days if verified else None
+    return {
+        "official_source_url": s.official_source_url or s.application_portal,
+        "last_verified_at": verified.isoformat() if verified else None,
+        "needs_recheck": verified is None or age_days > SCHEME_STALE_DAYS,
+        "recheck_note": (
+            "Not yet checked by our team against the official page." if verified is None
+            else (f"Last checked {age_days} days ago; details may have changed." if age_days > SCHEME_STALE_DAYS else None)
+        ),
+        "disclaimer": SCHEME_DISCLAIMER,
+    }
+
+
 class ProfileCriteria(BaseModel):
     state: Optional[str] = "Karnataka"
     land_acres: Optional[float] = 3.5
@@ -572,7 +597,8 @@ async def list_government_schemes(
             "eligible_crops": s.eligible_crops or [],
             "application_portal": s.application_portal,
             "required_documents": s.required_documents or [],
-            "key_highlights": s.key_highlights or []
+            "key_highlights": s.key_highlights or [],
+            **scheme_trust_fields(s),
         }
         for s in schemes
     ]
@@ -644,7 +670,8 @@ async def get_my_scheme_eligibility(
             "application_process": s.application_process,
             "required_documents": s.required_documents or [],
             "key_highlights": s.key_highlights or [],
-            "eligibility": eval_res
+            "eligibility": eval_res,
+            **scheme_trust_fields(s),
         })
 
     # Sort: Eligible first, then potentially eligible, then by score descending
@@ -699,7 +726,8 @@ async def check_custom_eligibility(
             "application_process": s.application_process,
             "required_documents": s.required_documents or [],
             "key_highlights": s.key_highlights or [],
-            "eligibility": eval_res
+            "eligibility": eval_res,
+            **scheme_trust_fields(s),
         })
 
     evaluated.sort(key=lambda x: x["eligibility"]["score"], reverse=True)
@@ -988,6 +1016,35 @@ async def get_scheme_updates(user: User = Depends(get_current_user), db: Session
     return {"alerts": alerts, "source": "Agro AI Profile & Official Portal Directory"}
 
 
+class OutdatedReportIn(BaseModel):
+    note: str = Field("", max_length=500)
+
+
+@router.post("/{slug}/report-outdated", status_code=201)
+async def report_scheme_outdated(
+    slug: str,
+    body: OutdatedReportIn,
+    request: Request,
+    user: Optional[User] = Depends(get_optional_current_user),
+    db: Session = Depends(get_db),
+):
+    """POST /api/schemes/{slug}/report-outdated: 'this information looks out of date'. Goes to the content
+    team's queue (Admin → Content & Schemes). Limited to 5 reports per IP per 10 minutes."""
+    from ..auth.admin_security import get_client_ip
+    from ..services.security_rate_limiter import check_rate_limit
+
+    ip = get_client_ip(request) or "unknown"
+    check_rate_limit(db, bucket_key=f"scheme_report:{ip}", limit=5, window_seconds=600, ip_address=ip,
+                     user_id=getattr(user, "id", None), endpoint="/api/schemes/report-outdated")
+    s = db.query(GovernmentScheme).filter(GovernmentScheme.slug == slug.lower()).first()
+    if not s:
+        raise HTTPException(status_code=404, detail={"error": {"code": "SCHEME_NOT_FOUND", "message": "Scheme not found."}})
+    db.add(SchemeOutdatedReport(id=str(uuid.uuid4()), scheme_id=s.id, note=(body.note or "").strip()[:500] or None,
+                                reporter_user_id=getattr(user, "id", None), status="open"))
+    db.commit()
+    return {"ok": True, "message": "Thank you. Our team will check the official page."}
+
+
 @router.get("/{slug}")
 async def get_scheme_by_slug(
     slug: str,
@@ -1022,5 +1079,6 @@ async def get_scheme_by_slug(
         "application_process": s.application_process,
         "required_documents": s.required_documents or [],
         "key_highlights": s.key_highlights or [],
-        "is_active": s.is_active
+        "is_active": s.is_active,
+        **scheme_trust_fields(s),
     }

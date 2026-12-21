@@ -104,6 +104,42 @@ else:
             apply_farmer_app_migration(engine)
     except Exception as _fa_err:
         logger.warning("Farmer app PostgreSQL migration notice: %s", _fa_err)
+    try:
+        if "governance_v1" not in _applied_migrations:
+            from .database.governance_migration import apply_governance_migration
+            apply_governance_migration(engine)
+    except Exception as _gv_err:
+        logger.warning("Governance PostgreSQL migration notice: %s", _gv_err)
+    try:
+        if "logistics_core_v1" not in _applied_migrations:
+            from .database.logistics_core_migration import apply_logistics_core_migration
+            apply_logistics_core_migration(engine)
+    except Exception as _lc_err:
+        logger.warning("Logistics core PostgreSQL migration notice: %s", _lc_err)
+    try:
+        if "phase2_content_mandi_v1" not in _applied_migrations:
+            from .database.phase2_migration import apply_phase2_migration
+            apply_phase2_migration(engine)
+    except Exception as _p2_err:
+        logger.warning("Phase 2 PostgreSQL migration notice: %s", _p2_err)
+    try:
+        if "farm_boundaries_v1" not in _applied_migrations:
+            from .database.farm_boundary_migration import apply_farm_boundary_migration
+            apply_farm_boundary_migration(engine)
+    except Exception as _fb_err:
+        logger.warning("Farm boundary PostgreSQL migration notice: %s", _fb_err)
+    try:
+        if "logistics_sync_v1" not in _applied_migrations:
+            from .database.logistics_sync_migration import apply_logistics_sync_migration
+            apply_logistics_sync_migration(engine)
+    except Exception as _ls_err:
+        logger.warning("Logistics sync PostgreSQL migration notice: %s", _ls_err)
+    try:
+        if "logistics_fee_slabs_v1" not in _applied_migrations:
+            from .database.logistics_fee_slabs_migration import apply_logistics_fee_slabs_migration
+            apply_logistics_fee_slabs_migration(engine)
+    except Exception as _lf_err:
+        logger.warning("Logistics fee slabs PostgreSQL migration notice: %s", _lf_err)
 
 # ─── Rate Limiter ─────────────────────────────────────────────
 limiter = Limiter(key_func=get_remote_address)
@@ -356,6 +392,9 @@ app.include_router(datasets_internal.router, prefix='/api/internal/datasets', ta
 from .routers import company_partners as company_partners_router, admin_company_partners as admin_company_partners_router
 app.include_router(company_partners_router.router, prefix='/api/logistics/company-application', tags=['Transport Company Partners'])  # before logistics.router
 app.include_router(admin_company_partners_router.router, prefix='/api/admin/logistics/companies', tags=['Transport Company Partners Admin'])  # before admin.router
+from .routers import logistics_v2 as logistics_v2_router
+app.include_router(logistics_v2_router.router, prefix='/api/logistics/v2', tags=['Logistics Core (Phase 1)'])  # before logistics.router
+app.include_router(logistics_v2_router.share_router, prefix='/api/trip-share', tags=['Trip Share'])
 app.include_router(logistics.router,   prefix='/api/logistics',   tags=['Logistics'])
 app.include_router(marketplace.router, prefix='/api/market',      tags=['Input Marketplace'])
 app.include_router(drone.router,       prefix='/api/drone',       tags=['Drone Scout'])
@@ -372,6 +411,8 @@ from .routers import drivers as drivers_router, admin_drivers as admin_drivers_r
 app.include_router(admin_mandi_router.router, prefix='/api/admin/mandi', tags=['Mandi Management Admin'])  # before admin.router
 app.include_router(admin_logistics_maps_router.router, prefix='/api/admin/logistics-maps', tags=['Logistics Maps Super Admin'])  # before admin.router
 app.include_router(logistics_maps_router.router, prefix='/api/maps', tags=['Logistics Maps'])
+from .routers import farm_boundaries as farm_boundaries_router
+app.include_router(farm_boundaries_router.router, prefix='/api/farm-boundaries', tags=['Farm Boundaries'])
 app.include_router(app_access_router.router, prefix='/api/access', tags=['App Access & Waitlist'])
 app.include_router(admin_drivers_router.router, prefix='/api/admin/drivers', tags=['Driver Network Admin'])  # before admin.router
 app.include_router(admin_drivers_router.internal_router, prefix='/api/internal/drivers', tags=['Driver Network Jobs'])
@@ -386,6 +427,15 @@ app.include_router(mart_v1_phase3_router.router, prefix='/api/mart/v1', tags=['A
 app.include_router(admin_mart_v1_orders_router.router, prefix='/api/admin/mart/v1', tags=['Agro AI Mart Admin (Phase 2)'])
 app.include_router(admin_mart_v1_orders_router.internal_router, prefix='/api/internal/mart', tags=['Agro AI Mart Jobs'])
 app.include_router(mart_v1_orders_router.router, prefix='/api/mart/v1', tags=['Agro AI Mart (Phase 2)'])
+from .routers import admin_governance as admin_governance_router, coming_soon as coming_soon_router
+app.include_router(admin_governance_router.router, prefix='/api/admin/governance', tags=['Admin Governance'])  # before admin.router
+from .routers import admin_logistics_v2 as admin_logistics_v2_router
+app.include_router(admin_logistics_v2_router.router, prefix='/api/admin/logistics/v2', tags=['Logistics Core Admin'])  # before admin.router
+app.include_router(admin_logistics_v2_router.internal_router, prefix='/api/internal/logistics', tags=['Logistics Core Jobs'])
+from .routers import admin_content as admin_content_router
+app.include_router(admin_content_router.router, prefix='/api/admin/content', tags=['Content & Schemes Admin'])  # before admin.router
+app.include_router(admin_content_router.public_router, prefix='/api/content', tags=['Content'])
+app.include_router(coming_soon_router.router, prefix='/api/coming-soon', tags=['Coming Soon'])
 app.include_router(admin.router,       prefix='/api/admin',       tags=['Admin Console'])
 app.include_router(plans.router,       prefix='/api/plans',       tags=['Subscription Plans'])
 app.include_router(payments.router,    prefix='/api/payments',    tags=['Payments'])
@@ -650,6 +700,16 @@ async def serve_driver_partner_terms():
 @app.get("/login", include_in_schema=False)
 async def serve_login():
     """Login screen of the web app (/login?as=driver preselects the Driver variant)."""
+    f = os.path.join(project_root, "index.html")
+    if os.path.isfile(f):
+        return FileResponse(f, headers={"Cache-Control": "no-store"})
+    raise HTTPException(status_code=404, detail="Page not found")
+
+
+@app.get("/auth/callback", include_in_schema=False)
+async def serve_auth_callback():
+    """OAuth return URL. index.html finishes the Supabase code exchange client-side.
+    Mirrors the /auth/callback -> /index.html rewrite in vercel.json for local runs."""
     f = os.path.join(project_root, "index.html")
     if os.path.isfile(f):
         return FileResponse(f, headers={"Cache-Control": "no-store"})

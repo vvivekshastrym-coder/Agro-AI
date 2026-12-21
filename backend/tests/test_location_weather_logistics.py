@@ -103,6 +103,27 @@ def _enable_app_logistics_booking():
         db.close()
 
 
+def _seed_test_driver_near_mandya():
+    """TEST-ONLY verified online driver with one vehicle (is_test user). Real code never creates drivers."""
+    import datetime as _dt
+    db = SessionLocal()
+    try:
+        uid = str(uuid.uuid4())
+        db.add(User(id=uid, email=f"{uid}@t.test", role=UserRole.driver, is_test=True))
+        db.flush()
+        d = Driver(id=str(uuid.uuid4()), user_id=uid, driving_licence_number="TEST-LICENCE",
+                   verification_status=VerificationStatus.verified, is_online=True, is_busy=False,
+                   current_lat=12.5260, current_lon=76.8980, last_heartbeat=_dt.datetime.utcnow())
+        db.add(d)
+        db.flush()
+        db.add(Vehicle(id=str(uuid.uuid4()), driver_id=d.id, vehicle_type="Tata Ace",
+                       registration_number="TEST-" + uid[:6], payload_capacity_tons=1.0, fuel_type="Diesel",
+                       fuel_efficiency_kmpl=12.0, rate_per_km=22.0, base_charge=400.0, is_active=True))
+        db.commit()
+    finally:
+        db.close()
+
+
 APP_CLIENT = {"x-client-platform": "android"}
 
 
@@ -715,6 +736,7 @@ def test_24_manually_search_both_origin_and_destination_without_gps(monkeypatch)
     """
     _use_route_provider(monkeypatch, lambda *a: (68.5, 70))
     _enable_app_logistics_booking()
+    _seed_test_driver_near_mandya()
 
     uid = str(uuid.uuid4())
     client.get("/api/auth/me", headers=auth(uid))

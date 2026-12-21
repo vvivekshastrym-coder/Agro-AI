@@ -1845,146 +1845,15 @@
 
     <section class="view" data-view="logistics" style="display:none;">
       <button class="backlink" onclick="go('home')" id="lBackBtn">← Back</button>
-      <h2 class="display" style="font-size:22px;margin:0 0 4px;" id="lTitle">Agro AI Logistics</h2>
-      <p class="muted" style="margin:0 0 12px;" id="lSub">Book verified agricultural transport. Real GPS tracking included.</p>
-      <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;background:#FFF8EC;border:1px solid #EADFC8;border-radius:12px;padding:12px 14px;margin-bottom:16px;">
-        <div style="font-size:13px;color:var(--ink);">
-          <strong>🚛 Own a vehicle or transport company?</strong> Register your fleet on the Agro AI Logistics Partner Network.
-        </div>
-        <a href="/logistics" style="background:var(--forest);color:#fff;text-decoration:none;padding:8px 14px;border-radius:9px;font-size:12.5px;font-weight:700;">Become a Driver / Partner →</a>
+      <div class="card" id="lGetTheAppCard" style="text-align:center;padding:24px;">
+        <div style="font-size:34px;">📱</div>
+        <h2 class="display" style="font-size:20px;margin:8px 0 6px;" id="lTitle">Transport booking is in the Agro AI app</h2>
+        <p class="muted" style="margin:0 0 14px;">This feature is available in the Agro AI Android app.</p>
+        <p class="muted" style="margin:0 0 14px;">ಈ ಸೌಲಭ್ಯ Agro AI Android ಆ್ಯಪ್‌ನಲ್ಲಿ ಲಭ್ಯವಿದೆ.</p>
+        <button class="btn btn-primary" onclick="if(window.AgroAppAccess){window.AgroAppAccess.checkAndPrompt('logistics_booking');}">Get the app</button>
       </div>
-
-      <!-- STEP INDICATOR -->
-      <div id="logisticsSteps" style="display:flex;gap:0;margin-bottom:20px;border-radius:12px;overflow:hidden;border:1.5px solid var(--line);">
-        <div class="lstep active" id="lstep1" style="flex:1;text-align:center;padding:10px 4px;font-size:12px;font-weight:700;background:var(--forest);color:#fff;cursor:pointer;" onclick="lGoStep(1)">1. Route</div>
-        <div class="lstep" id="lstep2" style="flex:1;text-align:center;padding:10px 4px;font-size:12px;font-weight:700;background:var(--cream);color:var(--ink-soft);cursor:default;" onclick="lGoStep(2)">2. Vehicles</div>
-        <div class="lstep" id="lstep3" style="flex:1;text-align:center;padding:10px 4px;font-size:12px;font-weight:700;background:var(--cream);color:var(--ink-soft);cursor:default;" onclick="lGoStep(3)">3. Fare</div>
-        <div class="lstep" id="lstep4" style="flex:1;text-align:center;padding:10px 4px;font-size:12px;font-weight:700;background:var(--cream);color:var(--ink-soft);cursor:default;" onclick="lGoStep(4)">4. Track</div>
-      </div>
-
-      <!-- STEP 1: ROUTE ENTRY -->
-      <div id="lStep1" class="l-panel">
-        <!-- Shared Location Sync Banner -->
-        <div id="lSharedLocBanner" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;background:#EEF7F0;border:1px solid #C6E3CC;border-radius:12px;padding:9px 12px;margin-bottom:12px;font-size:12px;">
-          <div>
-            <span style="font-weight:700;color:var(--forest);">📍 Shared Location:</span>
-            <span id="lSharedLocBannerText" style="color:var(--ink);">Mandya, Karnataka</span>
-          </div>
-          <button type="button" class="btn btn-outline" style="padding:4px 10px;font-size:11px;border-radius:999px;" onclick="lApplySharedLocationAsPickup(true)">Use as Pickup</button>
-        </div>
-
-        <!-- Permission / Error / Accuracy Status Banner -->
-        <div id="lLocStatusBanner" style="display:none;margin-bottom:12px;padding:9px 12px;border-radius:10px;font-size:12px;line-height:1.4;"></div>
-
-        <div class="card" style="margin-bottom:14px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
-            <span class="field-label" id="lPickupLabel" style="margin:0;">📍 Pickup / Origin location</span>
-            <button type="button" class="btn btn-outline" style="padding:4px 10px;font-size:11px;border-radius:999px;font-weight:700;" onclick="lUseGPS('pickup')" id="lPickupGpsBtn">📍 Use My Current Location</button>
-          </div>
-          <div style="position:relative;">
-            <div style="display:flex;gap:8px;align-items:center;">
-              <input class="field-input" id="lPickupAddr" placeholder="Search village, town, farm, or APMC (e.g. Hosahalli, Mandya)" autocomplete="off" oninput="onLogisticsLocationInput('pickup', this.value)" onfocus="onLogisticsLocationInput('pickup', this.value)" style="flex:1;margin:0;">
-              <button type="button" onclick="clearLogisticsLocationInput('pickup')" style="background:none;border:1px solid var(--line);border-radius:8px;padding:8px 10px;cursor:pointer;font-size:12px;color:var(--ink-soft);" title="Clear pickup">✕</button>
-            </div>
-            <div id="lPickupDropdown" style="display:none;position:absolute;top:100%;left:0;right:0;z-index:80;background:#fff;border:1.5px solid var(--line);border-radius:10px;margin-top:4px;max-height:220px;overflow-y:auto;box-shadow:0 8px 24px rgba(0,0,0,0.12);"></div>
-          </div>
-          <div id="lPickupCoords" class="muted" style="font-size:11px;margin-top:5px;"></div>
-
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px;margin-bottom:4px;">
-            <span class="field-label" id="lDestLabel" style="margin:0;">🏁 Destination (APMC Market / Town / Buyer)</span>
-            <button type="button" class="btn btn-outline" style="padding:4px 10px;font-size:11px;border-radius:999px;" onclick="lUseGPS('dest')" id="lDestGpsBtn">📡 GPS</button>
-          </div>
-          <div style="position:relative;">
-            <div style="display:flex;gap:8px;align-items:center;">
-              <input class="field-input" id="lDestAddr" placeholder="Search destination market, town, or district (e.g. Bandipalya APMC, Kolar)" autocomplete="off" oninput="onLogisticsLocationInput('dest', this.value)" onfocus="onLogisticsLocationInput('dest', this.value)" style="flex:1;margin:0;">
-              <button type="button" onclick="clearLogisticsLocationInput('dest')" style="background:none;border:1px solid var(--line);border-radius:8px;padding:8px 10px;cursor:pointer;font-size:12px;color:var(--ink-soft);" title="Clear destination">✕</button>
-            </div>
-            <div id="lDestDropdown" style="display:none;position:absolute;top:100%;left:0;right:0;z-index:80;background:#fff;border:1.5px solid var(--line);border-radius:10px;margin-top:4px;max-height:220px;overflow-y:auto;box-shadow:0 8px 24px rgba(0,0,0,0.12);"></div>
-          </div>
-          <div id="lDestCoords" class="muted" style="font-size:11px;margin-top:5px;"></div>
-
-          <div style="margin-top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-            <button type="button" class="btn btn-outline" id="lCalcRouteBtn" onclick="lCalculateRoutePreview()" style="font-size:12px;padding:7px 12px;">🗺️ Calculate Route &amp; Distance</button>
-            <span class="muted" style="font-size:11px;">🔒 Customer GPS is used only as a one-time origin selection.</span>
-          </div>
-          <div id="lRoutePreviewCard" style="display:none;margin-top:10px;background:#F9F7F0;border:1px solid #E5DFCE;border-radius:10px;padding:10px 12px;font-size:12.5px;"></div>
-        </div>
-
-        <div class="card" style="margin-bottom:14px;">
-          <span class="field-label" id="lCropLabel">🌾 Crop being transported</span>
-          <select class="field-input" id="lCrop" style="margin-bottom:12px;">
-            <option value="Tomato">Tomato</option><option value="Onion">Onion</option><option value="Potato">Potato</option><option value="Wheat">Wheat</option>
-            <option value="Rice / Paddy">Rice / Paddy</option><option value="Cotton">Cotton</option><option value="Sugarcane">Sugarcane</option>
-            <option value="Maize">Maize</option><option value="Chilli">Chilli</option><option value="Groundnut">Groundnut</option><option value="Other">Other</option>
-          </select>
-          <span class="field-label" id="lQtyLabel">⚖️ Quantity (tons)</span>
-          <input class="field-input" id="lQty" type="number" step="0.1" min="0.1" placeholder="e.g. 2.5" style="margin-bottom:12px;">
-          <span class="field-label" id="lVehicleTypeLabel">🚛 Vehicle type needed</span>
-          <select class="field-input" id="lVehicleType">
-            <option value="Tata Ace">Tata Ace</option><option value="Mini Truck">Mini Truck</option><option value="Tata 407">Tata 407</option>
-            <option value="Tata 709">Tata 709</option><option value="Eicher">Eicher</option><option value="Tractor Trailer">Tractor Trailer</option>
-            <option value="Refrigerated Truck">Refrigerated Truck</option><option value="Large Truck">Large Truck</option>
-          </select>
-        </div>
-
-        <button class="btn btn-primary btn-block" id="lSearchDriversBtn" onclick="lSearchDrivers()">Search available drivers →</button>
-        <p class="fine-print" id="lVerifiedDriversNote" style="margin-top:8px;">Only <strong>verified Agro AI drivers</strong> are shown. No fake or unverified drivers.</p>
-      </div>
-
-      <!-- STEP 2: DRIVER OPTIONS -->
-      <div id="lStep2" class="l-panel" style="display:none;">
-        <div id="lRouteInfo" class="card" style="margin-bottom:14px;"></div>
-        <div id="lDriverList"></div>
-        <button class="btn btn-outline btn-block" id="lChangeRouteBtn" onclick="lGoStep(1)" style="margin-top:10px;">← Change route</button>
-      </div>
-
-      <!-- STEP 3: FARE BREAKDOWN + CONFIRM -->
-      <div id="lStep3" class="l-panel" style="display:none;">
-        <div class="card" style="margin-bottom:14px;" id="lFareCard"></div>
-        <div class="card" style="margin-bottom:14px;" id="lDriverCard"></div>
-        <div id="lTripPinWarning" style="background:#FFF3CD;border-radius:12px;padding:12px 14px;margin-bottom:14px;font-size:13px;color:#856404;">
-          ⚠️ Once booked, the driver will be notified and a 6-digit Trip PIN will be generated. Show this PIN to the driver at pickup to start loading.
-        </div>
-        <button class="btn btn-primary btn-block" id="lBookBtn" onclick="lConfirmBooking()">✅ Confirm booking</button>
-        <button class="btn btn-outline btn-block" id="lChangeDriverBtn" onclick="lGoStep(2)" style="margin-top:10px;">← Change driver</button>
-      </div>
-
-      <!-- STEP 4: LIVE TRIP TRACKER -->
-      <div id="lStep4" class="l-panel" style="display:none;">
-        <div class="card" style="margin-bottom:14px;" id="lTripStatusCard"></div>
-
-        <!-- Map placeholder — Google Maps key pending -->
-        <div id="lMapPlaceholder" style="background:linear-gradient(135deg,#1F4D2B 0%,#2d6b3f 100%);border-radius:16px;height:220px;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff;margin-bottom:14px;position:relative;overflow:hidden;">
-          <div style="font-size:36px;margin-bottom:8px;">🗺️</div>
-          <div style="font-weight:700;font-size:15px;" id="lMapTitle">Live Route Map</div>
-          <div id="lMapNote" style="font-size:12px;opacity:0.8;margin-top:4px;text-align:center;padding:0 20px;">Google Maps API key not yet configured. Map will appear here once added.</div>
-          <!-- Live driver dot animation -->
-          <div id="lDriverDot" style="display:none;position:absolute;bottom:30px;left:50%;transform:translateX(-50%);width:20px;height:20px;border-radius:50%;background:#E58A2D;border:3px solid #fff;box-shadow:0 0 0 4px rgba(229,138,45,0.3);animation:pulse 1.5s infinite;"></div>
-        </div>
-
-        <div class="card" style="margin-bottom:14px;" id="lDriverLocationCard">
-          <div class="muted">Waiting for driver location...</div>
-        </div>
-
-        <!-- Trip Actions -->
-        <div id="lTripActions" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px;"></div>
-
-        <!-- Trip Events Log -->
-        <div class="section-title" id="lTripEventsTitle">Trip events</div>
-        <div class="card" id="lEventsLog" style="font-size:13px;max-height:200px;overflow-y:auto;"></div>
-
-        <div style="margin-top:16px;display:flex;gap:10px;">
-          <button class="btn btn-outline" style="flex:1" id="lShareTripBtn" onclick="lShareTrip()">📤 Share trip</button>
-          <button class="btn" style="flex:1;background:#DC3545;color:#fff;" id="lSosBtn" onclick="lTriggerSOS()">🚨 SOS</button>
-        </div>
-      </div>
-
-      <!-- MY TRIPS -->
-      <div class="section-title" id="lMyTripsTitle" style="margin-top:24px;">My recent trips</div>
-      <div id="lMyTripsList" class="card"><div class="muted">Loading your trips...</div></div>
     </section>
 
-    <!-- ============ AGRO AI MART: CUSTOMER STOREFRONT ============ -->
     <section class="view" data-view="mart" style="display:none;padding-bottom:120px;">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
         <button class="backlink" onclick="go('home')" style="margin-bottom:0;">← Agro AI Home</button>
@@ -2082,7 +1951,6 @@
                  style="width:100%;padding:9px 12px;border:1px solid #cbd5e1;border-radius:10px;font-size:13px;margin-bottom:8px;outline:none;">
           <button class="btn btn-primary btn-block" style="padding:10px;font-size:13px;" onclick="submitMartWaitlist()">Notify Me on WhatsApp / SMS</button>
         </div>
-        <button class="btn btn-outline btn-block" style="font-size:12.5px;" onclick="switchMartPinToDemo()">Try Sample Serviceable PIN: 560001 / 571401</button>
       </div>
 
       <!-- Sticky Bottom Cart Floating Bar -->
@@ -3614,18 +3482,6 @@ function go(view){
   if(view === 'schemes') loadGovernmentSchemesView();
   if(view === 'mart') loadCustomerMart();
   if(view === 'mart-seller') loadFarmerSellerPortal();
-  if(view === 'logistics') {
-    if(typeof isRegisteredFarmer === 'function' && !isRegisteredFarmer()) {
-      showRegisteredFarmerModal('Logistics');
-      return;
-    }
-    setTimeout(() => {
-      if(typeof lSyncSharedBanner === 'function') lSyncSharedBanner();
-      if(typeof lGoStep === 'function') lGoStep(lState && lState.tripId ? 4 : 1);
-      if(typeof lLoadMyTrips === 'function') lLoadMyTrips();
-      if(lState && lState.tripId && typeof lPollTrip === 'function') lPollTrip();
-    }, 50);
-  }
 
   window.scrollTo(0,0);
 }
@@ -4239,17 +4095,17 @@ async function continueAsGuest(){
   session.role = session.role || 'farmer';
   session.method = 'Guest Demo';
   session.userId = session.userId || 'farmer_guest';
-  session.phone = '9876543210';
-  session.google = { name: 'Vivek', email: 'vivek@agroai.in' };
+  session.phone = '';
+  session.google = null;
   localStorage.setItem('agroAiSession', JSON.stringify(session));
 
   if(!farmerProfile){
     farmerProfile = {
-      name: 'Vivek',
-      village: 'Mandya',
-      state: 'Karnataka',
-      land: 5,
-      crop: 'Tomato',
+      name: 'Guest',
+      village: '',
+      state: '',
+      land: 0,
+      crop: '',
       lang: currentLang
     };
     localStorage.setItem('agroAiProfile', JSON.stringify(farmerProfile));

@@ -2,7 +2,8 @@
 import logging
 from typing import Optional, List, Dict, Any
 
-from fastapi import APIRouter, Depends, Query, HTTPException, status
+from fastapi import APIRouter, Depends, Query, HTTPException, Request, status
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from ...database.connection import get_db
@@ -13,6 +14,22 @@ from .market_service import MandiMarketService
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+
+def _anon_read_limit(request: Request, db: Session = Depends(get_db)) -> None:
+    """Owner decision (Phase 2): anonymous website visitors may read prices, with a per-IP rate limit.
+    Signed-in requests (Authorization header) are not limited here."""
+    if request.headers.get("authorization"):
+        return
+    from ...auth.admin_security import get_client_ip
+    from ...services.security_rate_limiter import check_rate_limit
+    from .mandi_publish import get_publish_settings
+
+    ip = get_client_ip(request) or "unknown"
+    check_rate_limit(
+        db, bucket_key=f"mandi_anon_read:{ip}", limit=int(get_publish_settings(db).anon_reads_per_minute),
+        window_seconds=60, ip_address=ip, endpoint=request.url.path,
+    )
 
 
 @router.get("/prices")
@@ -28,6 +45,7 @@ def get_market_prices(
     page: int = Query(1, ge=1, description="Page number"),
     limit: int = Query(50, ge=1, le=50, description="Items per page (max 50)"),
     db: Session = Depends(get_db),
+    _rl: None = Depends(_anon_read_limit),
 ):
     """
     GET /api/markets/prices
@@ -52,6 +70,7 @@ def get_market_prices(
 def get_market_filters(
     state: Optional[str] = Query(None),
     db: Session = Depends(get_db),
+    _rl: None = Depends(_anon_read_limit),
 ):
     """
     GET /api/markets/filters
@@ -59,6 +78,47 @@ def get_market_filters(
     """
     from .manual_mandi_service import ManualMandiService
     return ManualMandiService.get_farmer_filters(db=db, state=state)
+
+
+@router.get("/monthly")
+def get_monthly_aggregates(
+    market: str = Query(..., min_length=2, max_length=150),
+    commodity: str = Query(..., min_length=2, max_length=100),
+    months: int = Query(12, ge=1, le=36),
+    db: Session = Depends(get_db),
+    _rl: None = Depends(_anon_read_limit),
+):
+    """GET /api/markets/monthly: average modal, lowest min, highest max, days reported and month-over-month
+    change for one market and commodity, from published prices only."""
+    from .mandi_publish import monthly_aggregates
+
+    return monthly_aggregates(db, market=market, commodity=commodity, months=months)
+
+
+class WrongPriceReport(BaseModel):
+    note: str = Field("", max_length=500)
+
+
+@router.post("/prices/{price_id}/report")
+def report_wrong_price(
+    price_id: str,
+    body: WrongPriceReport,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """POST /api/markets/prices/{id}/report: 'this price looks wrong'. Creates an open item in the staff
+    data-quality queue. Limited to 5 reports per IP per 10 minutes."""
+    from ...auth.admin_security import get_client_ip
+    from ...services.security_rate_limiter import check_rate_limit
+    from .mandi_publish import report_wrong_price as _report
+
+    ip = get_client_ip(request) or "unknown"
+    check_rate_limit(db, bucket_key=f"mandi_report:{ip}", limit=5, window_seconds=600, ip_address=ip,
+                     endpoint="/api/markets/prices/report")
+    try:
+        return _report(db, price_id=price_id, note=body.note, reporter="signed_in" if request.headers.get("authorization") else "anonymous")
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
 
 
 @router.get("/prices/{commodity}")
