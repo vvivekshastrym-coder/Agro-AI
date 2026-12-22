@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from typing import Optional, Dict, Any
 import datetime
 import json
+import os
 import uuid
 import hashlib
 import logging
@@ -21,6 +22,9 @@ from ..database.models import (
 )
 from ..auth.deps import get_current_user
 from ..services import mart_payments as G   # Cashfree helpers shared with the Mart (amounts, headers, signature)
+from ..services.subscription_billing import (
+    MIN_CHARGE_MINOR, activate_paid_order, cancel_subscription, compute_interval_end, plan_action,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -49,6 +53,8 @@ async def create_cashfree_order(amount_minor: int, currency: str, order_id: str,
         "order_currency": currency,
         "customer_details": {"customer_id": str(user.id)[:50], "customer_phone": phone or "9999999999"},
         "order_note": "Agro AI plan",
+        # Redirect Checkout brings the farmer back here. The page is never proof of payment: it asks the server to verify.
+        "order_meta": {"return_url": f"{(os.getenv('PUBLIC_SITE_URL') or 'https://www.agroai.live').rstrip('/')}/plans.html?order_id={{order_id}}"},
     }
     try:
         async with httpx.AsyncClient(timeout=10, base_url=G._BASES[G._env()], headers=G._headers()) as client:
@@ -100,19 +106,6 @@ class VerifyPaymentRequest(BaseModel):
     order_id: str = Field(..., min_length=1, max_length=100)
 
 
-def compute_interval_end(start: datetime.datetime, interval: str) -> datetime.datetime:
-    """Calculates subscription expiry date based on interval."""
-    if interval == "monthly":
-        return start + datetime.timedelta(days=30)
-    elif interval == "quarterly":
-        return start + datetime.timedelta(days=90)
-    elif interval == "yearly":
-        return start + datetime.timedelta(days=365)
-    elif interval == "lifetime":
-        return start + datetime.timedelta(days=3650)
-    return start + datetime.timedelta(days=30)
-
-
 @router.post("/create-order")
 async def create_payment_order(
     req: CreateOrderRequest,
@@ -130,7 +123,7 @@ async def create_payment_order(
         SubscriptionPlanVersion.is_published == True
     ).first()
 
-    if not version:
+    if not version or version.hidden or version.is_addon:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"error": {"code": "PLAN_NOT_FOUND", "message": "Published plan version not found."}}
@@ -167,12 +160,18 @@ async def create_payment_order(
                     amount_minor = max(0, version.price_minor - discount_minor)
                     coupon_applied = code_clean
 
+    # What this purchase means for the farmer's current plan: new, renewal, upgrade (with credit) or downgrade.
+    action = plan_action(db, user.id, version)
+    if action["kind"] == "upgrade" and action["credit_minor"]:
+        amount_minor = max(MIN_CHARGE_MINOR, amount_minor - action["credit_minor"])
+
     # Create the provider order server-side; never invent a provider reference.
     order_uuid = str(uuid.uuid4())
     provider_order = await create_cashfree_order(amount_minor, version.currency, order_uuid, user)
     provider_order_id = provider_order["id"]
 
-    order_notes = {}
+    order_notes = {"kind": action["kind"], "start_at": action["start_at"].isoformat(),
+                   "credit_minor": int(action["credit_minor"]), "list_price_minor": int(version.price_minor)}
     if coupon_applied:
         order_notes["coupon_code"] = coupon_applied
         order_notes["discount_minor"] = discount_minor
@@ -188,7 +187,8 @@ async def create_payment_order(
         provider_order_id=provider_order_id,
         receipt=order_uuid,
         status="created",
-        notes=order_notes
+        notes=order_notes,
+        environment=G._env(),   # sandbox orders are marked and never counted in real reports
     )
     db.add(order)
     db.commit()
@@ -210,7 +210,11 @@ async def create_payment_order(
         "mode": G._env(),
         "provider_configured": True,
         "plan_name": version.name,
-        "billing_interval": version.billing_interval
+        "billing_interval": version.billing_interval,
+        "purchase_kind": action["kind"],
+        "upgrade_credit_minor": int(action["credit_minor"]),
+        "starts_at": action["start_at"].isoformat(),
+        "environment": order.environment,
     }
 
 
@@ -257,75 +261,25 @@ async def verify_payment(
     ).first()
     if existing_tx and (existing_tx.order_id != order.id or existing_tx.user_id != user.id):
         raise HTTPException(status_code=409, detail={"error": {"code": "PAYMENT_ALREADY_LINKED", "message": "This payment is already linked to another order."}})
-    if order.status == "paid" and existing_tx:
-        existing_subscription = db.query(UserSubscription).filter(
-            UserSubscription.user_id == user.id,
-            UserSubscription.plan_version_id == order.plan_version_id,
-            UserSubscription.status == "active",
-        ).order_by(UserSubscription.created_at.desc()).first()
-        if existing_subscription:
-            db.refresh(existing_subscription)
-            return {
-                "success": True,
-                "subscription_id": existing_subscription.id,
-                "status": "active",
-                "current_period_end": existing_subscription.current_period_end.isoformat(),
-                "plan_name": existing_subscription.plan_version.name if existing_subscription.plan_version else "Premium Plan",
-            }
-    if order.status not in {"created", "attempted"}:
+    if order.status not in {"created", "attempted", "paid"}:
         raise HTTPException(status_code=409, detail={"error": {"code": "ORDER_NOT_PAYABLE", "message": "This order is not awaiting payment verification."}})
 
-    # 1. Update order status
-    order.status = "paid"
-
-    # 2. Record transaction idempotently
-    tx = existing_tx
-    if not tx:
-        tx = PaymentTransaction(
-            id=str(uuid.uuid4()),
-            order_id=order.id,
-            user_id=user.id,
-            provider="cashfree",
-            provider_payment_id=provider_payment_id,
-            amount_minor=order.amount_minor,
-            currency=order.currency,
-            status="success"
-        )
-        db.add(tx)
-
-    # 3. Activate subscription
-    version = db.query(SubscriptionPlanVersion).filter(SubscriptionPlanVersion.id == order.plan_version_id).first()
-    now = datetime.datetime.now(datetime.timezone.utc)
-    interval = version.billing_interval if version else "monthly"
-    period_end = compute_interval_end(now, interval)
-
-    # Deactivate existing active subscriptions
-    active_subs = db.query(UserSubscription).filter(
-        UserSubscription.user_id == user.id,
-        UserSubscription.status == "active"
-    ).all()
-    for s in active_subs:
-        s.status = "superseded"
-
-    new_sub = UserSubscription(
-        id=str(uuid.uuid4()),
-        user_id=user.id,
-        plan_version_id=order.plan_version_id,
-        status="active",
-        current_period_start=now,
-        current_period_end=period_end,
-        cancel_at_period_end=False
-    )
-    db.add(new_sub)
-
+    # Idempotent: a paid order returns the subscription it already bought and never buys twice.
+    try:
+        sub = activate_paid_order(db, order, provider_payment_id)
+    except ValueError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail={"error": {"code": "PLAN_VERSION_NOT_FOUND", "message": "The purchased plan version is unavailable."}})
     db.commit()
-
+    version = db.query(SubscriptionPlanVersion).filter(SubscriptionPlanVersion.id == order.plan_version_id).first()
     return {
         "success": True,
-        "subscription_id": new_sub.id,
+        "subscription_id": sub.id if sub else None,
         "status": "active",
-        "current_period_end": period_end.isoformat(),
-        "plan_name": version.name if version else "Premium Plan"
+        "starts_at": sub.current_period_start.isoformat() if sub and sub.current_period_start else None,
+        "current_period_end": sub.current_period_end.isoformat() if sub and sub.current_period_end else None,
+        "plan_name": version.name if version else "Premium Plan",
+        "purchase_kind": (order.notes or {}).get("kind", "new"),
     }
 
 
@@ -420,6 +374,8 @@ async def cashfree_webhook(
             raise HTTPException(status_code=404, detail={"error": {"code": "ORDER_NOT_FOUND", "message": "Provider order not found."}})
         if amount_minor != order.amount_minor or str(payment_part.get("payment_currency") or "INR") != order.currency:
             db.rollback()
+            from ..services.subscription_billing import raise_payment_alert
+            raise_payment_alert(db, f"pay_mismatch:{order.id}", "A Cashfree payment did not match the plan order amount. Check the payment before any refund.")
             raise HTTPException(status_code=409, detail={"error": {"code": "PAYMENT_AMOUNT_MISMATCH", "message": "Captured payment does not match the order amount and currency."}})
         tx = db.query(PaymentTransaction).filter(PaymentTransaction.provider_payment_id == provider_payment_id).first()
         if tx and (tx.order_id != order.id or tx.user_id != order.user_id):
@@ -429,31 +385,11 @@ async def cashfree_webhook(
             if order.status not in {"created", "attempted", "issue_reported"}:
                 db.rollback()
                 raise HTTPException(status_code=409, detail={"error": {"code": "ORDER_NOT_PAYABLE", "message": "This order cannot accept payment."}})
-            order.status = "paid"
-            if not tx:
-                db.add(PaymentTransaction(
-                    id=str(uuid.uuid4()), order_id=order.id, user_id=order.user_id,
-                    provider="cashfree", provider_payment_id=provider_payment_id,
-                    amount_minor=order.amount_minor, currency=order.currency, status="success"
-                ))
-            version = db.query(SubscriptionPlanVersion).filter(SubscriptionPlanVersion.id == order.plan_version_id).first()
-            if not version:
+            try:
+                activate_paid_order(db, order, provider_payment_id)
+            except ValueError:
                 db.rollback()
                 raise HTTPException(status_code=409, detail={"error": {"code": "PLAN_VERSION_NOT_FOUND", "message": "The purchased plan version is unavailable."}})
-            now = datetime.datetime.now(datetime.timezone.utc)
-            period_end = compute_interval_end(now, version.billing_interval)
-            active_subs = db.query(UserSubscription).filter(
-                UserSubscription.user_id == order.user_id,
-                UserSubscription.status == "active"
-            ).all()
-            for subscription in active_subs:
-                subscription.status = "superseded"
-            db.add(UserSubscription(
-                id=str(uuid.uuid4()), user_id=order.user_id,
-                plan_version_id=order.plan_version_id, status="active",
-                current_period_start=now, current_period_end=period_end,
-                cancel_at_period_end=False
-            ))
 
     db.commit()
     return {"status": "processed", "event_id": event_id}
@@ -598,3 +534,62 @@ async def get_payment_invoice(
         "issued_at": order.created_at.isoformat() if order.created_at else None,
     }
 
+
+# ── SCHEDULED JOBS (Vercel Cron with `Authorization: Bearer $CRON_SECRET`) ─────────────────────
+
+def _cron_ok(authorization: Optional[str]) -> None:
+    import hmac
+    secret = os.getenv("CRON_SECRET", "").strip()
+    if not secret:
+        raise HTTPException(status_code=503, detail={"error": {"code": "NOT_CONFIGURED", "message": "Scheduled jobs are not configured."}})
+    if not authorization or not hmac.compare_digest(authorization.strip(), f"Bearer {secret}"):
+        raise HTTPException(status_code=401, detail={"error": {"code": "UNAUTHORIZED", "message": "Not permitted."}})
+
+
+async def reconcile_pending_orders(db: Session) -> dict:
+    """Re-check unpaid plan orders with Cashfree: activate those that were paid after the farmer left the page,
+    and close the ones nobody paid within 48 hours. Safe to run repeatedly."""
+    from ..services.plan_engine import aware, utcnow
+    from ..services.subscription_billing import raise_payment_alert
+    now = utcnow()
+    activated = expired = errors = 0
+    rows = db.query(PaymentOrder).filter(PaymentOrder.status.in_(("created", "attempted")),
+                                         PaymentOrder.provider_order_id.isnot(None)).order_by(PaymentOrder.created_at.asc()).limit(100).all()
+    for o in rows:
+        created = aware(o.created_at) or now
+        if (now - created).total_seconds() < 180:
+            continue   # give the normal verify/webhook path a moment first
+        try:
+            attempts = await get_cashfree_payments(o.provider_order_id)
+        except HTTPException:
+            errors += 1
+            continue
+        good = next((a for a in attempts if a["status"] == "SUCCESS" and a["id"]
+                     and a["amount"] == o.amount_minor and a["currency"] == o.currency), None)
+        if good:
+            locked = db.query(PaymentOrder).filter(PaymentOrder.id == o.id).with_for_update().first()
+            try:
+                activate_paid_order(db, locked, good["id"])
+                db.commit()
+                activated += 1
+            except Exception:
+                db.rollback()
+                errors += 1
+            continue
+        if any(a["status"] == "SUCCESS" for a in attempts):
+            raise_payment_alert(db, f"pay_mismatch:{o.id}", "A Cashfree payment succeeded but did not match the plan order amount. Check before any refund.")
+            continue
+        if (now - created).total_seconds() > 48 * 3600:
+            o.status = "expired"
+            expired += 1
+    db.commit()
+    return {"checked": len(rows), "activated": activated, "expired": expired, "errors": errors}
+
+
+@router.api_route("/jobs/maintenance", methods=["GET", "POST"])
+async def subscription_maintenance(authorization: Optional[str] = Header(None), db: Session = Depends(get_db)):
+    """Every few minutes: re-check pending payments, expire ended plans, record renewal reminders, raise alerts."""
+    _cron_ok(authorization)
+    from ..services.subscription_billing import run_maintenance
+    out = {"orders": await reconcile_pending_orders(db), "subscriptions": run_maintenance(db)}
+    return out

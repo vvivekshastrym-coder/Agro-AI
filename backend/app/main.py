@@ -451,6 +451,8 @@ app.include_router(coming_soon_router.router, prefix='/api/coming-soon', tags=['
 app.include_router(admin.router,       prefix='/api/admin',       tags=['Admin Console'])
 app.include_router(plans.router,       prefix='/api/plans',       tags=['Subscription Plans'])
 app.include_router(payments.router,    prefix='/api/payments',    tags=['Payments'])
+from .routers import admin_subscriptions as admin_subscriptions_router
+app.include_router(admin_subscriptions_router.router, prefix='/api/admin/subscriptions', tags=['Subscriptions Admin'])
 app.include_router(schemes.router,     prefix='/api/schemes',     tags=['Government Schemes'])
 app.include_router(mart.router,        prefix='/api/mart',        tags=['Agro AI Mart'])
 app.include_router(mart.admin_router,  prefix='/api/admin/mart',  tags=['Agro AI Mart Admin'])

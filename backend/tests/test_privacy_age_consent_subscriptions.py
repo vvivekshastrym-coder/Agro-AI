@@ -228,7 +228,8 @@ def test_subscription_cancellation_history_and_invoice_isolation():
     # Cancel subscription
     can = client.post("/api/plans/cancel", json={"reason": "No longer needed"}, headers=hdr)
     assert can.status_code == 200
-    assert can.json()["status"] == "cancelled"
+    # File 22: cancelling stops renewal; the paid plan keeps working until its end date.
+    assert can.json()["status"] == "active"
     assert can.json()["cancel_at_period_end"] is True
 
 

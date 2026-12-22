@@ -178,38 +178,8 @@ def test_payment_order_and_subscription_activation(monkeypatch):
     assert my_plan["plan"]["plan_name"] == version["name"]
 
 
-def test_entitlement_usage_quota_enforcement():
-    """Exceeding feature limit raises 402 with structured USAGE_LIMIT_EXCEEDED error."""
-    farmer_id = "farmer_quota_test"
-    farmer_auth = auth(farmer_id)
-
-    # Free tier limit for leaf diagnosis is 5. We consume all 5 and check 6th is rejected.
-    db = SessionLocal()
-    try:
-        now = datetime.datetime.now(datetime.timezone.utc)
-        period_start = datetime.datetime(now.year, now.month, 1, 0, 0, 0, tzinfo=datetime.timezone.utc)
-        usage = SubscriptionUsage(
-            id=str(uuid.uuid4()),
-            user_id=farmer_id,
-            feature_key="diagnose_leaf",
-            period_start=period_start,
-            used=5
-        )
-        db.add(usage)
-        db.commit()
-    finally:
-        db.close()
-
-    # Attempting diagnosis when usage >= limit
-    fake_png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15c4\x00\x00\x00\nIDATx\x9cc\x00\x01\x00\x00\x05\x00\x01\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82"
-    res = client.post(
-        "/api/diagnosis/analyze",
-        headers=farmer_auth,
-        files={"image": ("test.png", fake_png, "image/png")}
-    )
-    assert res.status_code == 402
-    assert res.json()["detail"]["error"]["code"] == "USAGE_LIMIT_EXCEEDED"
-    assert res.json()["detail"]["error"]["feature"] == "diagnose_leaf"
+# The old monthly "FREE_TIER_LIMITS" quota test was retired by File 22: limits now live in the DB and are
+# enforced by services/plan_engine (see tests/test_subscription_plans.py) and the Free daily quota engine.
 
 
 def test_webhook_idempotency(monkeypatch):
