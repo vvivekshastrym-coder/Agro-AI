@@ -8,3 +8,13 @@
 **Order of go-live:** 1) back up DB, deploy branch (migration `subscription_v1` runs at startup); 2) run `python -m backend.scripts.seed_subscription_plans_draft`;
 3) Admin reviews drafts, requests approval; Super Admin publishes; 4) sandbox test a purchase, upgrade, refund; 5) turn enforcement ON; 6) only then talk about `CASHFREE_ENV=production`.
 **Admin API:** `/api/admin/subscriptions/*` (enforcement, plan-approvals, rollback, subscribers, adjust, refund-requests, dashboard). Manual `mark-refunded` is now Super Admin only.
+
+## Updated by the 22 Dec 2026 plan table
+- Seed script now creates **Basic (Rs 29: 10 diagnoses and 20 AgroGPT per day)** and **Pro (Rs 99: 40 per day, AgroGPT full access)** as drafts. **No Premium.** Limits are per day (IST); validity is 30 days.
+- Pro "full access" has a hidden safety cap (150 messages/day, 10/minute), stored in the `plan_fair_use` platform setting and not shown to farmers.
+- **Free AgroGPT is still 30/day in the database.** Set it to **5** in admin AI limits before turning enforcement on (not changed in code on purpose: it would alter live behaviour).
+- Not gated by the server yet, so NOT listed as plan benefits: crop-profile counts (1/3/10), severity analysis, organic/chemical guidance, history lock, personalised advisory, alerts, voice, priority processing. Each needs its own build before it may be advertised.
+- Extra-diagnoses add-on: not built (the `is_addon` flag exists). With Basic at 10/day it is probably unnecessary.
+- **Worst-case AI cost:** UNKNOWN. Cost per diagnosis/question is not recorded (`est_cost_*` are 0). Worst case per account per month = daily limit x 30 x unit cost: Basic 300 diagnoses, Pro 1,200 diagnoses plus up to 150 AgroGPT/day (4,500/month). Record the real unit costs in admin AI limits to see profit. Per-account daily cost alerts: NOT built.
+- Questions still open for you: GST included or extra, and do you issue invoices now; confirm upgrade-credit rule, prepaid with no auto-debit, and the refund rule (current default: no refund after paid credits are used, Super Admin override with reason).
+- Cashfree recurring Subscriptions (UPI AutoPay) activation: NOT verified; not built.

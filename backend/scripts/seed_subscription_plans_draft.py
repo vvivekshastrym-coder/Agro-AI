@@ -9,16 +9,17 @@ import uuid
 from app.database.connection import SessionLocal
 from app.database.models import PlanEntitlement, SubscriptionPlan, SubscriptionPlanVersion
 
+# Owner decision 22 Dec 2026. Diagnoses are PER DAY (IST) on every plan; plan validity (30 days) is separate.
+# chat=None means "full access" (the hidden fair-use cap lives in the 'plan_fair_use' setting, never advertised).
+# Only features that are enforced today are listed. Crop-profile counts, severity analysis, voice, alerts and priority
+# processing are not gated by the server yet, so they are NOT promised in the benefits.
 PLANS = [
-    dict(slug="basic", name="Basic", name_kn="ಬೇಸಿಕ್", price=2900, diag=10, chat=100, sort=10, hidden=False,
-         desc="10 AI leaf diagnoses and 100 AgroGPT questions every month.",
-         desc_kn="ಪ್ರತಿ ತಿಂಗಳು 10 AI ಎಲೆ ರೋಗ ಪತ್ತೆ ಮತ್ತು 100 AgroGPT ಪ್ರಶ್ನೆಗಳು."),
-    dict(slug="pro", name="Pro", name_kn="ಪ್ರೊ", price=9900, diag=50, chat=500, sort=20, hidden=False,
-         desc="50 AI leaf diagnoses and 500 AgroGPT questions every month.",
-         desc_kn="ಪ್ರತಿ ತಿಂಗಳು 50 AI ಎಲೆ ರೋಗ ಪತ್ತೆ ಮತ್ತು 500 AgroGPT ಪ್ರಶ್ನೆಗಳು."),
-    dict(slug="premium", name="Premium", name_kn="ಪ್ರೀಮಿಯಂ", price=19900, diag=100, chat=1500, sort=30, hidden=True,
-         desc="100 AI leaf diagnoses and 1500 AgroGPT questions every month.",
-         desc_kn="ಪ್ರತಿ ತಿಂಗಳು 100 AI ಎಲೆ ರೋಗ ಪತ್ತೆ ಮತ್ತು 1500 AgroGPT ಪ್ರಶ್ನೆಗಳು."),
+    dict(slug="basic", name="Basic", name_kn="ಬೇಸಿಕ್", price=2900, diag=10, chat=20, sort=10, hidden=False,
+         desc="10 AI leaf diagnoses and 20 AgroGPT questions every day for 30 days.",
+         desc_kn="30 ದಿನಗಳವರೆಗೆ ಪ್ರತಿದಿನ 10 AI ಎಲೆ ರೋಗ ಪತ್ತೆ ಮತ್ತು 20 AgroGPT ಪ್ರಶ್ನೆಗಳು."),
+    dict(slug="pro", name="Pro", name_kn="ಪ್ರೊ", price=9900, diag=40, chat=None, sort=20, hidden=False,
+         desc="40 AI leaf diagnoses every day and full AgroGPT access for 30 days.",
+         desc_kn="30 ದಿನಗಳವರೆಗೆ ಪ್ರತಿದಿನ 40 AI ಎಲೆ ರೋಗ ಪತ್ತೆ ಮತ್ತು AgroGPT ಪೂರ್ಣ ಪ್ರವೇಶ."),
 ]
 
 
@@ -39,7 +40,7 @@ def main() -> None:
             db.flush()
             for key, limit in (("diagnose_leaf", p["diag"]), ("kisan_chat", p["chat"])):
                 db.add(PlanEntitlement(id=str(uuid.uuid4()), plan_version_id=v.id, feature_key=key, enabled=True,
-                                       usage_limit=limit, limit_period="monthly"))
+                                       usage_limit=limit, limit_period="daily"))
             print(f"created draft {p['slug']}")
         db.commit()
 

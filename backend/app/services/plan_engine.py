@@ -170,6 +170,8 @@ def take_credit(db: Session, user_id: str, feature: str, request_id: str) -> Opt
             "code": "FEATURE_DISABLED", "message": f"This is not included in your {c.plan_name} plan.",
             "feature": feature, "plan": c.plan_name, "upgrade_url": UPGRADE_URL}})
     if c.limit is None:
+        if feature == "kisan_chat":
+            _fair_use(db, user_id, c)   # hidden safety cap for "full access"; the number is never advertised
         return c
     hold = db.query(PlanCreditHold).filter_by(user_id=user_id, feature=feature, request_id=request_id).first()
     if hold is not None and hold.state == "held":
@@ -191,6 +193,38 @@ def take_credit(db: Session, user_id: str, feature: str, request_id: str) -> Opt
         return c
     c.used += 1
     return c
+
+
+FAIR_USE_DEFAULTS = {"kisan_chat_daily": 150, "kisan_chat_per_minute": 10}
+
+
+def fair_use_limits(db: Session) -> Dict[str, int]:
+    """Hidden abuse/cost guard for unlimited AgroGPT. Editable by admin through the 'plan_fair_use' platform setting."""
+    try:
+        from .governance import get_setting
+        v = get_setting(db, "plan_fair_use", FAIR_USE_DEFAULTS) or {}
+    except Exception:
+        v = {}
+    return {k: int(v.get(k, d)) for k, d in FAIR_USE_DEFAULTS.items()}
+
+
+def _fair_use(db: Session, user_id: str, c: Credit) -> None:
+    lim = fair_use_limits(db)
+    now = utcnow()
+    ist = now.astimezone(IST)
+    short = c.subscription_id.replace("-", "")[:8]   # bucket is VARCHAR(20)
+    if lim["kisan_chat_per_minute"] > 0 and not _take(db, user_id, "plan_fair_min", f"{short}:m{ist.strftime('%y%m%d%H%M')}",
+                                                      lim["kisan_chat_per_minute"]):
+        db.rollback()
+        raise HTTPException(status_code=429, detail={"error": {
+            "code": "FAIR_USE_SLOW_DOWN", "message": "You are sending questions very quickly. Please wait a minute and try again."}})
+    if lim["kisan_chat_daily"] > 0 and not _take(db, user_id, "plan_fair_day", f"{short}:d{ist.strftime('%y%m%d')}",
+                                                 lim["kisan_chat_daily"]):
+        db.rollback()
+        raise HTTPException(status_code=429, detail={"error": {
+            "code": "FAIR_USE_DAILY", "message": "You have asked a lot of questions today. AgroGPT will be available again tomorrow morning.",
+            "reset_at": (ist + datetime.timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0).isoformat()}})
+    db.commit()
 
 
 def release_credit(db: Session, user_id: str, feature: str, request_id: str) -> bool:

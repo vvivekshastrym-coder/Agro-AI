@@ -309,3 +309,43 @@ def test_plan_publish_request_flow_keeps_publish_with_super_admin():
         assert pending == 1
     route = next(r for r in admin_router.router.routes if getattr(r, "path", "").endswith("/versions/{version_id}/publish"))
     assert route is not None
+
+
+# ── owner decision 22 Dec 2026: per-day limits and Pro full access ───────────
+def _daily_version(db, diag, chat):
+    v = _version(db, 9900, diag, chat)
+    db.query(PlanEntitlement).filter_by(plan_version_id=v.id).update({"limit_period": "daily"})
+    db.commit()
+    return v
+
+
+def test_daily_limit_blocks_then_tomorrows_bucket_is_fresh():
+    with SessionLocal() as db:
+        uid = _user(db)
+        v = _daily_version(db, 2, 20)
+        B.activate_paid_order(db, _paid_order(db, uid, v), "pay_dl_" + uuid.uuid4().hex[:6])
+        db.commit()
+        E.take_credit(db, uid, "diagnose_leaf", "a")
+        E.take_credit(db, uid, "diagnose_leaf", "b")
+        with pytest.raises(HTTPException) as ex:
+            E.take_credit(db, uid, "diagnose_leaf", "c")
+        assert ex.value.status_code == 402
+        c = E.resolve(db, uid, "diagnose_leaf")
+        assert c.period == "daily_ist" and ":" in c.bucket
+        tomorrow = E.resolve(db, uid, "diagnose_leaf", now=E.utcnow() + datetime.timedelta(days=1))
+        assert tomorrow.used == 0 and tomorrow.bucket != c.bucket
+
+
+def test_pro_full_access_has_hidden_daily_and_per_minute_safety_caps(monkeypatch):
+    monkeypatch.setattr(E, "fair_use_limits", lambda db: {"kisan_chat_daily": 5, "kisan_chat_per_minute": 3})
+    with SessionLocal() as db:
+        uid = _user(db)
+        v = _daily_version(db, 40, None)   # chat: no visible limit
+        B.activate_paid_order(db, _paid_order(db, uid, v), "pay_fu_" + uuid.uuid4().hex[:6])
+        db.commit()
+        for i in range(3):
+            assert E.take_credit(db, uid, "kisan_chat", f"m{i}") is not None
+        with pytest.raises(HTTPException) as ex:
+            E.take_credit(db, uid, "kisan_chat", "m4")
+        assert ex.value.status_code == 429 and ex.value.detail["error"]["code"] == "FAIR_USE_SLOW_DOWN"
+        assert "5" not in ex.value.detail["error"]["message"]   # the number is never shown
