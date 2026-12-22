@@ -175,6 +175,10 @@
     {
       "path": "/api/internal/drivers/expiry-sweep",
       "schedule": "30 0 * * *"
+    },
+    {
+      "path": "/api/payments/jobs/maintenance",
+      "schedule": "0 1 * * *"
     }
   ],
   "redirects": [

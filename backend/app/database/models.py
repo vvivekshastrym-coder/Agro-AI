@@ -1443,6 +1443,13 @@ class SubscriptionPlanVersion(Base):
     available_until = Column(DateTime(timezone=True), nullable=True)
     created_by = Column(String, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+    # File 22: Kannada text (draft for native review), hidden plans (built but not sold), display order, add-on products
+    name_kn = Column(String(120), nullable=True)
+    description_kn = Column(Text, nullable=True)
+    hidden = Column(Boolean, default=False, nullable=False)
+    sort_order = Column(Integer, default=100, nullable=False)
+    is_addon = Column(Boolean, default=False, nullable=False)
+    is_popular = Column(Boolean, default=False, nullable=False)   # "Most popular" badge: set only by the Super Admin flow
 
     plan = relationship('SubscriptionPlan', back_populates='versions')
     entitlements = relationship('PlanEntitlement', back_populates='plan_version', cascade='all, delete-orphan')
@@ -1474,6 +1481,9 @@ class UserSubscription(Base):
     cancel_at_period_end = Column(Boolean, default=False, nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+    # File 22: which payment environment bought it (NULL = created before this column existed) and which order
+    environment = Column(String(12), nullable=True)   # sandbox | production
+    source_order_id = Column(String, nullable=True)
 
     user = relationship('User')
     plan_version = relationship('SubscriptionPlanVersion')
@@ -1490,6 +1500,65 @@ class SubscriptionUsage(Base):
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 
 
+class PlanCreditHold(Base):
+    """One paid-plan credit taken for one request. Idempotent per (user, feature, request) and given back on AI failure."""
+    __tablename__ = 'plan_credit_holds'
+    __table_args__ = (UniqueConstraint('user_id', 'feature', 'request_id', name='uq_plan_credit_hold'),)
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id = Column(String, ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    feature = Column(String(50), nullable=False)
+    request_id = Column(String(128), nullable=False)
+    counter_bucket = Column(String(120), nullable=False)   # subscription id + billing-period number
+    state = Column(String(12), default='held', nullable=False)   # held | released
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class PaymentLedgerEntry(Base):
+    """Append-only money ledger for plan orders (never updated or deleted)."""
+    __tablename__ = 'payment_ledger'
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    order_id = Column(String, nullable=False, index=True)
+    user_id = Column(String, nullable=True, index=True)
+    kind = Column(String(20), nullable=False)   # charge | refund | upgrade_credit
+    amount_minor = Column(Integer, nullable=False)
+    currency = Column(String(10), default='INR', nullable=False)
+    environment = Column(String(12), nullable=True)
+    reference = Column(String(120), nullable=True)   # provider payment/refund id
+    actor = Column(String, nullable=True)
+    note = Column(String(300), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class SubscriptionReminder(Base):
+    """Which renewal reminder was already raised for which subscription (one per kind)."""
+    __tablename__ = 'subscription_reminders'
+    __table_args__ = (UniqueConstraint('subscription_id', 'kind', name='uq_subscription_reminder'),)
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    subscription_id = Column(String, nullable=False, index=True)
+    user_id = Column(String, nullable=False, index=True)
+    kind = Column(String(12), nullable=False)   # d5 | d1 | d0
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class PlanApprovalRequest(Base):
+    """Admin asks the Super Admin to publish a draft plan version (or roll one back)."""
+    __tablename__ = 'plan_approval_requests'
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    plan_id = Column(String, nullable=False, index=True)
+    version_id = Column(String, nullable=False, index=True)
+    kind = Column(String(12), default='publish', nullable=False)   # publish
+    status = Column(String(12), default='pending', nullable=False)   # pending | approved | rejected
+    note = Column(String(300), nullable=True)
+    requested_by = Column(String, nullable=True)
+    decided_by = Column(String, nullable=True)
+    decided_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
 class PaymentOrder(Base):
     __tablename__ = 'payment_orders'
 
@@ -1503,6 +1572,7 @@ class PaymentOrder(Base):
     provider_order_id = Column(String(100), unique=True, nullable=True)
     receipt = Column(String(100), nullable=True)
     notes = Column(JSON, default=dict, nullable=True)
+    environment = Column(String(12), nullable=True)   # sandbox | production (NULL = before File 22)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 

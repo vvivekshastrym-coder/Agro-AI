@@ -111,6 +111,12 @@ else:
     except Exception as _gv_err:
         logger.warning("Governance PostgreSQL migration notice: %s", _gv_err)
     try:
+        if "subscription_v1" not in _applied_migrations:
+            from .database.subscription_migration import apply_subscription_migration
+            apply_subscription_migration(engine)
+    except Exception as _sb_err:
+        logger.warning("Subscription PostgreSQL migration notice: %s", _sb_err)
+    try:
         if "logistics_core_v1" not in _applied_migrations:
             from .database.logistics_core_migration import apply_logistics_core_migration
             apply_logistics_core_migration(engine)
@@ -445,6 +451,8 @@ app.include_router(coming_soon_router.router, prefix='/api/coming-soon', tags=['
 app.include_router(admin.router,       prefix='/api/admin',       tags=['Admin Console'])
 app.include_router(plans.router,       prefix='/api/plans',       tags=['Subscription Plans'])
 app.include_router(payments.router,    prefix='/api/payments',    tags=['Payments'])
+from .routers import admin_subscriptions as admin_subscriptions_router
+app.include_router(admin_subscriptions_router.router, prefix='/api/admin/subscriptions', tags=['Subscriptions Admin'])
 app.include_router(schemes.router,     prefix='/api/schemes',     tags=['Government Schemes'])
 app.include_router(mart.router,        prefix='/api/mart',        tags=['Agro AI Mart'])
 app.include_router(mart.admin_router,  prefix='/api/admin/mart',  tags=['Agro AI Mart Admin'])

@@ -20,6 +20,7 @@ import { DatasetIntelligenceCenter } from './pages/DatasetIntelligenceCenter';
 import { DroneOperations } from './pages/DroneOperations';
 import { ContactSubmissionsCenter } from './pages/ContactSubmissionsCenter';
 import { DiagnosisUsage } from './pages/DiagnosisUsage';
+import { Subscriptions } from './pages/Subscriptions';
 import { Governance } from './pages/Governance';
 import LogisticsOperations from './pages/LogisticsOperations';
 import ContentSchemes from './pages/ContentSchemes';
@@ -67,6 +68,8 @@ const AdminAppShell: React.FC = () => {
         return <ContentSchemes />;
       case 'plans':
         return <PlanManager />;
+      case 'subscriptions':
+        return <Subscriptions />;
       case 'inputs_catalog':
         return <InputsCatalog />;
       case 'knowledge':

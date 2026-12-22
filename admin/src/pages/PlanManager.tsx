@@ -68,6 +68,12 @@ export const PlanManager: React.FC = () => {
   const [verDesc, setVerDesc] = useState('');
   const [verPriceInr, setVerPriceInr] = useState(199);
   const [verInterval, setVerInterval] = useState('monthly');
+  const [verNameKn, setVerNameKn] = useState('');
+  const [verDescKn, setVerDescKn] = useState('');
+  const [verHidden, setVerHidden] = useState(false);
+  const [verPopular, setVerPopular] = useState(false);
+  const [verSort, setVerSort] = useState(0);
+  const [limitPeriod, setLimitPeriod] = useState<'daily' | 'monthly'>('daily'); // daily = resets at midnight India time
   const [verTrialDays, setVerTrialDays] = useState(0);
   const [verBenefits, setVerBenefits] = useState('Unlimited Agro GPT Crop Consultation\nInstant Leaf Disease Diagnosis with treatments\nLive Mandi APMC Price Trends');
   
@@ -130,12 +136,12 @@ export const PlanManager: React.FC = () => {
       kisan_chat: {
         enabled: true,
         usage_limit: entKisanChatLimit === '' ? null : Number(entKisanChatLimit),
-        limit_period: 'monthly'
+        limit_period: limitPeriod
       },
       diagnose_leaf: {
         enabled: true,
         usage_limit: entDiagnoseLimit === '' ? null : Number(entDiagnoseLimit),
-        limit_period: 'monthly'
+        limit_period: limitPeriod
       },
       mandi_price: {
         enabled: true,
@@ -155,7 +161,12 @@ export const PlanManager: React.FC = () => {
           billing_interval: verInterval,
           trial_days: Number(verTrialDays),
           benefits: benefitsList,
-          entitlements: entitlementsPayload
+          entitlements: entitlementsPayload,
+          name_kn: verNameKn || null,
+          description_kn: verDescKn || null,
+          hidden: verHidden,
+          is_popular: verPopular,
+          sort_order: Number(verSort) || 0
         }),
       });
 
@@ -701,6 +712,36 @@ export const PlanManager: React.FC = () => {
                 </div>
               </div>
 
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-[#374151] uppercase mb-1">Name in Kannada (draft, native review)</label>
+                  <input type="text" value={verNameKn} onChange={(e) => setVerNameKn(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-gray-300 text-sm" />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#374151] uppercase mb-1">Description in Kannada</label>
+                  <input type="text" value={verDescKn} onChange={(e) => setVerDescKn(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-gray-300 text-sm" />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#374151] uppercase mb-1">Limits reset</label>
+                  <select value={limitPeriod} onChange={(e) => setLimitPeriod(e.target.value as 'daily' | 'monthly')} className="w-full px-3 py-2 rounded-xl border border-gray-300 text-sm">
+                    <option value="daily">Every day at midnight India time</option>
+                    <option value="monthly">Once per billing period</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#374151] uppercase mb-1">Sort order</label>
+                  <input type="number" min="0" value={verSort} onChange={(e) => setVerSort(Number(e.target.value))} className="w-full px-3 py-2 rounded-xl border border-gray-300 text-sm" />
+                </div>
+                <label className="flex items-center gap-2 text-sm text-[#374151] sm:col-span-2">
+                  <input type="checkbox" checked={verHidden} onChange={(e) => setVerHidden(e.target.checked)} />
+                  Hidden (built but not shown or sold to farmers)
+                </label>
+                <label className="flex items-center gap-2 text-sm text-[#374151] sm:col-span-2">
+                  <input type="checkbox" checked={verPopular} onChange={(e) => setVerPopular(e.target.checked)} />
+                  Show the &quot;Most popular&quot; badge (takes effect only when the Super Admin publishes)
+                </label>
+              </div>
+
               <div>
                 <label className="block text-xs font-semibold text-[#374151] uppercase mb-1">Description</label>
                 <input
@@ -717,7 +758,7 @@ export const PlanManager: React.FC = () => {
                 <div className="text-xs font-bold text-[#1B4332] uppercase">Feature Usage Limits (leave blank for unlimited)</div>
                 <div className="grid grid-cols-3 gap-3">
                   <div>
-                    <label className="block text-[11px] text-gray-600 mb-0.5">Agro GPT / mo</label>
+                    <label className="block text-[11px] text-gray-600 mb-0.5">AgroGPT questions (blank = full access)</label>
                     <input
                       type="number"
                       min="0"
@@ -728,7 +769,7 @@ export const PlanManager: React.FC = () => {
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] text-gray-600 mb-0.5">Diagnose Leaf / mo</label>
+                    <label className="block text-[11px] text-gray-600 mb-0.5">Diagnoses</label>
                     <input
                       type="number"
                       min="0"

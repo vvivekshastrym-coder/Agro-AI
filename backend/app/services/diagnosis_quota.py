@@ -67,8 +67,19 @@ def _limit_error(db: Session, user_id: str, day: date) -> HTTPException:
     }})
 
 
-def reserve_request(db: Session, user_id: str, request_id: str, request_hash: str) -> tuple[str, dict | None]:
-    """Reserve one in-flight slot atomically. Return (reserved|replay, report payload)."""
+def _release_plan_credit(db: Session, user_id: str, request_id: str) -> None:
+    """A failed or abstained diagnosis never costs a paid credit (no-op when the request held none)."""
+    try:
+        from .plan_engine import release_credit
+        release_credit(db, user_id, "diagnose_leaf", request_id)
+    except Exception:
+        db.rollback()
+
+
+def reserve_request(db: Session, user_id: str, request_id: str, request_hash: str,
+                    daily_limit: int | None = None) -> tuple[str, dict | None]:
+    """Reserve one in-flight slot atomically. Return (reserved|replay, report payload).
+    ``daily_limit`` overrides the Free limit for paid accounts, whose cap is the plan credit instead."""
     day = current_ist_day()
     day_key = day.isoformat()
     now = datetime.now(timezone.utc)
@@ -132,7 +143,7 @@ def reserve_request(db: Session, user_id: str, request_id: str, request_hash: st
         successful_count=0, reserved_count=0,
     ).on_conflict_do_nothing(index_elements=["user_id", "ist_date"])
     db.execute(usage_insert)
-    limit = configured_daily_limit(db)
+    limit = daily_limit if daily_limit is not None else configured_daily_limit(db)
     result = db.execute(
         update(DiagnosisQuotaDaily)
         .where(DiagnosisQuotaDaily.user_id == user_id, DiagnosisQuotaDaily.ist_date == day_key)
@@ -195,6 +206,7 @@ def mark_failed(
         db.commit()
     except Exception:
         db.rollback()
+    _release_plan_credit(db, user_id, request_id)
 
 
 def mark_abstained(
@@ -227,6 +239,7 @@ def mark_abstained(
         db.commit()
     except Exception:
         db.rollback()
+    _release_plan_credit(db, user_id, request_id)
 
 
 def complete_request(

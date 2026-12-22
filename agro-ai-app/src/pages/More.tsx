@@ -17,6 +17,7 @@ const ITEMS: { icon: IconName; label: string; sub: string; to?: string; soon?: s
   { icon: "bank", label: "Government Schemes", sub: "PM-KISAN, NABARD, PMFBY", to: "/schemes" },
   { icon: "card", label: "Alternative Credit", sub: "Credit score for the unbanked", soon: "credit" },
   { icon: "bank", label: "Bank Loans", sub: "Farm loan options", soon: "bank_loans" },
+  { icon: "card", label: "Plans & credits", sub: "Your plan and what is left", to: "/plans" },
   { icon: "info", label: "About Agro AI", sub: "Building Bharat's Smart Farming OS", to: "/about" },
 ];
 

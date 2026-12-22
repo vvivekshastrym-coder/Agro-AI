@@ -612,6 +612,12 @@ class VersionCreateRequest(BaseModel):
     trial_days: int = Field(0, ge=0)
     benefits: List[str] = Field(default_factory=list)
     entitlements: Dict[str, Dict[str, Any]] = Field(default_factory=dict)
+    name_kn: Optional[str] = Field(None, max_length=100)
+    description_kn: Optional[str] = None
+    hidden: bool = False          # built but not offered to farmers until switched on
+    sort_order: int = Field(0, ge=0, le=1000)
+    is_addon: bool = False
+    is_popular: bool = False      # "Most popular" badge; goes live only when the Super Admin publishes
 
 class PlanStatusUpdate(BaseModel):
     status: str = Field(..., pattern=r"^(draft|published|paused|archived)$")
@@ -1981,7 +1987,9 @@ async def create_plan_version(
         trial_days=req.trial_days,
         benefits=req.benefits,
         is_published=False,
-        created_by=admin.user_id
+        created_by=admin.user_id,
+        name_kn=req.name_kn, description_kn=req.description_kn,
+        hidden=req.hidden, sort_order=req.sort_order, is_addon=req.is_addon, is_popular=req.is_popular,
     )
     db.add(ver)
 
@@ -2029,7 +2037,11 @@ async def publish_plan_version(
 
     ver.is_published = True
     ver.available_from = datetime.datetime.now(datetime.timezone.utc)
-    
+    # Close any waiting approval request for this version (Admin asked, Super Admin decided).
+    from ..database.models import PlanApprovalRequest as _PAR
+    for _r in db.query(_PAR).filter_by(version_id=version_id, kind="publish", status="pending").all():
+        _r.status, _r.decided_by, _r.decided_at = "approved", admin.user_id, ver.available_from
+
     # Also ensure parent plan is in published status
     plan = db.query(SubscriptionPlan).filter(SubscriptionPlan.id == plan_id).first()
     if plan and plan.status != "published":
@@ -2661,7 +2673,7 @@ async def staff_add_payment_support_note(
 async def staff_mark_order_refunded(
     order_id: str,
     req: StaffRefundRequest,
-    admin: AdminUser = Depends(require_admin(AdminUserRole.super_admin, AdminUserRole.admin, AdminUserRole.payment_manager, module="payment_orders", action="approve")),
+    admin: AdminUser = Depends(require_admin(AdminUserRole.super_admin)),
     db: Session = Depends(get_db),
     request: Request = None
 ):

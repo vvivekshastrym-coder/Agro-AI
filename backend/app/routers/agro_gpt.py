@@ -27,10 +27,31 @@ def _is_guest(user: User) -> bool:
 
 def _reserve_message(db: Session, user: User, message: str, request: Request) -> Dict[str, Any]:
     """Server-side AgroGPT caps (daily, hourly, length, guest IP and spend). Raises a friendly 429/422/503."""
-    from ..services.ai_limits import reserve_agrogpt_message
+    from ..services.ai_limits import release_agrogpt_message, reserve_agrogpt_message
+    from ..services import plan_engine
     from ..auth import admin_security as _sec
     client_ip = _sec.get_client_ip(request) if request is not None else None
-    return reserve_agrogpt_message(db, user.id, message, _is_guest(user), client_ip)
+    guest = _is_guest(user)
+    # Paid accounts are capped by their plan credit, not by the Free daily cap (hourly/IP/length/spend caps still apply).
+    paid = (not guest) and plan_engine.resolve(db, user.id, "kisan_chat") is not None
+    reservation = reserve_agrogpt_message(db, user.id, message, guest, client_ip, skip_daily=paid)
+    if paid:
+        reservation["plan_request_id"] = uuid.uuid4().hex
+        try:
+            plan_engine.take_credit(db, user.id, "kisan_chat", reservation["plan_request_id"])
+        except HTTPException:
+            release_agrogpt_message(db, user.id, reservation)
+            raise
+    return reservation
+
+
+def _release_message(db: Session, user: User, reservation: Dict[str, Any]) -> None:
+    """The model could not answer (rule-based fallback): give the farmer's credit back."""
+    from ..services.ai_limits import release_agrogpt_message
+    from ..services import plan_engine
+    release_agrogpt_message(db, user.id, reservation)
+    if reservation.get("plan_request_id"):
+        plan_engine.release_credit(db, user.id, "kisan_chat", reservation["plan_request_id"])
 
 
 @router.get("/quota")
@@ -108,18 +129,8 @@ async def agro_gpt_chat(req: ChatRequest, request: Request, db: Session = Depend
     Accessible to registered farmers and guest session farmers alike.
     """
     farmer_id = user.id
-    _reserve_message(db, user, req.message, request)
+    reservation = _reserve_message(db, user, req.message, request)   # daily/hourly caps and, on a paid plan, the plan credit
     conversation_id = req.conversation_id or str(uuid.uuid4())
-    
-    # 0. Enforce server-side entitlement for registered accounts
-    if user and not user.id.startswith("guest_") and not getattr(user, "is_guest", False):
-        try:
-            check_and_consume_entitlement(db, user.id, "kisan_chat", consume=True)
-        except HTTPException as e:
-            if e.status_code == status.HTTP_402_PAYMENT_REQUIRED:
-                pass
-            else:
-                raise e
 
     # 1. Get or create conversation in DB (never touch another user's conversation)
     conv = db.query(AgroGPTConversation).filter(AgroGPTConversation.id == conversation_id).first()
@@ -271,6 +282,8 @@ async def agro_gpt_chat(req: ChatRequest, request: Request, db: Session = Depend
     if result.get("tier") not in _NO_MODEL_TIERS:
         from ..services.ai_limits import record_spend
         record_spend(db, "agrogpt")
+    if result.get("tier") == "rule_based_fallback":
+        _release_message(db, user, reservation)
     return {
         "conversation_id": conversation_id,
         "message_id": assistant_msg_id,
@@ -330,11 +343,8 @@ async def agro_gpt_chat_stream(req: ChatRequest, request: Request, db: Session =
     Streams Agro GPT response via SSE (Server-Sent Events).
     """
     farmer_id = user.id
-    _reserve_message(db, user, req.message, request)
+    reservation = _reserve_message(db, user, req.message, request)
     conversation_id = req.conversation_id or str(uuid.uuid4())
-    
-    # Enforce server-side entitlement
-    check_and_consume_entitlement(db, user.id, "kisan_chat", consume=True)
 
     conv = db.query(AgroGPTConversation).filter(AgroGPTConversation.id == conversation_id).first()
     if conv and conv.farmer_id != user.id:
@@ -387,6 +397,8 @@ async def agro_gpt_chat_stream(req: ChatRequest, request: Request, db: Session =
         if result.get("tier") not in _NO_MODEL_TIERS:
             from ..services.ai_limits import record_spend
             record_spend(db, "agrogpt")
+        if result.get("tier") == "rule_based_fallback":
+            _release_message(db, user, reservation)
         words = full_reply.split(" ")
         for i in range(0, len(words), 4):
             yield f"data: {json.dumps({'text': ' '.join(words[i:i+4]) + ' '})}\n\n"

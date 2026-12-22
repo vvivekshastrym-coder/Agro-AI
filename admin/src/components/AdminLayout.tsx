@@ -26,7 +26,8 @@ import {
   Truck,
   TrendingUp,
   Tags,
-  Landmark
+  Landmark,
+  CreditCard
 } from 'lucide-react';
 
 interface NavItem {
@@ -49,6 +50,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'logistics_ops', moduleKey: 'logistics', label: 'Logistics Operations', icon: <Truck size={18} />, roles: ['super_admin', 'admin', 'supervisor', 'staff', 'support_agent', 'analyst'] },
   { id: 'content_schemes', moduleKey: 'overview', label: 'Content & Schemes', icon: <Landmark size={18} />, roles: ['super_admin', 'admin', 'content_manager', 'supervisor', 'staff', 'analyst'] },
   { id: 'plans', moduleKey: 'subscription_plans', label: 'Subscription Plans', icon: <Tags size={18} />, roles: ['super_admin', 'admin', 'plan_manager'] },
+  { id: 'subscriptions', moduleKey: 'subscription_plans', label: 'Subscriptions', icon: <CreditCard size={18} />, roles: ['super_admin', 'admin', 'plan_manager', 'payment_manager', 'analyst'] },
   { id: 'feature_control', moduleKey: 'overview', label: 'Feature Controls', icon: <Sliders size={18} />, roles: ['super_admin', 'admin', 'analyst'] },
   { id: 'departments', moduleKey: 'overview', label: 'Departments & Teams', icon: <Building2 size={18} />, roles: ['super_admin', 'admin', 'supervisor', 'staff'] },
   { id: 'agrogpt', moduleKey: 'overview', label: 'AgroGPT Control', icon: <Bot size={18} />, roles: ['super_admin', 'admin', 'analyst'] },

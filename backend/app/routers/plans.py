@@ -27,10 +27,12 @@ def get_published_plans(db: Session = Depends(get_db)):
     plans = db.query(SubscriptionPlan).filter(SubscriptionPlan.status == "published").all()
     out = []
     for p in plans:
-        # Find published versions
+        # Find published versions (hidden plans and add-ons are built but not offered until switched on)
         versions = db.query(SubscriptionPlanVersion).filter(
             SubscriptionPlanVersion.plan_id == p.id,
-            SubscriptionPlanVersion.is_published == True
+            SubscriptionPlanVersion.is_published == True,
+            SubscriptionPlanVersion.hidden == False,
+            SubscriptionPlanVersion.is_addon == False,
         ).order_by(SubscriptionPlanVersion.version.desc()).all()
 
         if not versions:
@@ -49,7 +51,11 @@ def get_published_plans(db: Session = Depends(get_db)):
                 "id": v.id,
                 "version": v.version,
                 "name": v.name,
+                "name_kn": v.name_kn,
                 "description": v.description,
+                "description_kn": v.description_kn,
+                "sort_order": v.sort_order,
+                "is_popular": bool(getattr(v, "is_popular", False)),
                 "price_minor": v.price_minor,
                 "price_formatted": f"₹{v.price_minor / 100:.2f}",
                 "currency": v.currency,
@@ -65,7 +71,24 @@ def get_published_plans(db: Session = Depends(get_db)):
             "status": p.status,
             "versions": ver_list
         })
+    out.sort(key=lambda x: (x["versions"][0]["sort_order"] if x["versions"] else 999))
     return out
+
+
+@router.get("/free")
+def get_free_plan(db: Session = Depends(get_db)):
+    """The Free plan, built from the limits the admin panel controls (not hardcoded here)."""
+    from ..services.ai_limits import current_ai_limits
+    lim = current_ai_limits(db)
+    return {
+        "name": "Free", "name_kn": "ಉಚಿತ", "price_minor": 0,
+        "limits": {"diagnose_leaf": {"limit": lim["diagnosis_daily_free"], "period": "daily_ist"},
+                   "kisan_chat": {"limit": lim["agrogpt_daily_messages"], "period": "daily_ist"}},
+        "tagline": "One account. Everywhere.", "tagline_kn": "ಒಂದು ಖಾತೆ. ಎಲ್ಲೆಡೆ.",
+        "shared_note": "Your plan and your limits are shared between the website and the app.",
+        "shared_note_kn": "ನಿಮ್ಮ ಯೋಜನೆ ಮತ್ತು ಮಿತಿಗಳು ವೆಬ್‌ಸೈಟ್ ಮತ್ತು ಆ್ಯಪ್‌ನಲ್ಲಿ ಒಂದೇ ಆಗಿರುತ್ತವೆ.",
+        "advisory_note": "AI results are advisory. Confirm with your local agriculture officer before treating.",
+    }
 
 
 @router.get("/me")
@@ -76,7 +99,41 @@ def get_my_subscription_status(
     """
     GET /api/plans/me
     Returns current caller's active plan, expiry date, and real-time usage for gated features.
+    Fail-safe: if the subscription tables/columns are not there yet (migration not applied), show the Free view.
     """
+    try:
+        return _my_subscription_status(user, db)
+    except HTTPException:
+        raise
+    except Exception:
+        import logging
+        logging.getLogger(__name__).warning("/api/plans/me failed; showing Free", exc_info=True)
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        return _free_status_fallback(db, user)
+
+
+def _free_status_fallback(db: Session, user: User):
+    from ..services.ai_limits import agrogpt_quota
+    from ..services.diagnosis_quota import quota_snapshot
+    d, g = quota_snapshot(db, user.id), agrogpt_quota(db, user.id)
+    view = lambda lim, used, rem, reset, label, kn: {  # noqa: E731
+        "label": label, "label_kn": kn, "paid": False, "enabled": True, "limit": lim, "used": used,
+        "remaining": rem, "unlimited": False, "period": "daily_ist", "reset_at": reset}
+    return {
+        "has_active_subscription": False, "plan": {"plan_name": "Free Farmer Access", "status": "active"}, "period_start": None,
+        "usages": {}, "current_plan": {"name": "Free", "name_kn": "ಉಚಿತ", "status": "free"},
+        "credits": {
+            "diagnose_leaf": view(d["daily_limit"], d["successful_diagnoses_used"], d["remaining_diagnoses"], d["next_reset_at"], "AI leaf diagnosis", "AI ಎಲೆ ರೋಗ ಪತ್ತೆ"),
+            "kisan_chat": view(g["daily_limit"], g["used_today"], g["remaining_today"], g["next_reset_at"], "AgroGPT", "AgroGPT"),
+        },
+        "renewal": None, "enforcement": False,
+    }
+
+
+def _my_subscription_status(user: User, db: Session):
     now = datetime.datetime.now(datetime.timezone.utc)
     sub = db.query(UserSubscription).filter(
         UserSubscription.user_id == user.id,
@@ -142,11 +199,17 @@ def get_my_subscription_status(
             "status": sub.status
         }
 
+    from ..services import plan_engine
+    snap = plan_engine.snapshot(db, user.id)   # server numbers only: never trust local storage
     return {
-        "has_active_subscription": bool(sub),
+        "has_active_subscription": snap["plan"]["status"] == "active" or bool(sub),
         "plan": plan_info or {"plan_name": "Free Farmer Access", "status": "active"},
         "period_start": period_start.isoformat(),
-        "usages": usage_map
+        "usages": usage_map,
+        "current_plan": snap["plan"],
+        "credits": snap["credits"],
+        "renewal": snap["renewal"],
+        "enforcement": snap["enforcement"],
     }
 
 
@@ -178,13 +241,8 @@ def cancel_my_subscription(
         raise HTTPException(status_code=404, detail={"error": {"code": "NO_ACTIVE_SUBSCRIPTION", "message": "No active paid subscription found."}})
 
     now = datetime.datetime.now(datetime.timezone.utc)
-    if body.immediate:
-        sub.status = "cancelled"
-        sub.cancel_at_period_end = True
-    else:
-        sub.cancel_at_period_end = True
-        sub.status = "cancelled"
-
+    from ..services.subscription_billing import cancel_subscription
+    cancel_subscription(db, user.id, immediate=bool(body.immediate))
     db.add(
         PrivacyAuditLog(
             id=str(_uuid.uuid4()),
@@ -204,5 +262,6 @@ def cancel_my_subscription(
         "cancel_at_period_end": bool(sub.cancel_at_period_end),
         "current_period_end": sub.current_period_end.isoformat() if sub.current_period_end else None,
         "cancelled_at": now.isoformat(),
-        "message": "Your subscription has been cancelled. You will not be charged again."
+        "message": ("Your subscription has been cancelled." if body.immediate else
+                    "Renewal is off. Your plan keeps working until the end date. You will not be charged again.")
     }

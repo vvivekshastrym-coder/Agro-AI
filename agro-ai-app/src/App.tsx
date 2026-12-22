@@ -25,6 +25,7 @@ const TransportBook = lazy(() => import("./pages/TransportBook"));
 const DriverMode = lazy(() => import("./pages/DriverMode"));
 const Schemes = lazy(() => import("./pages/Schemes"));
 const About = lazy(() => import("./pages/About"));
+const Plans = lazy(() => import("./pages/Plans"));
 const DroneServices = lazy(() => import("./pages/DroneServices"));
 const InputsCompare = lazy(() => import("./pages/InputsCompare"));
 const Mart = lazy(() => import("./pages/Mart"));
@@ -105,6 +106,7 @@ function MainLayout() {
               <Route path="/profile" element={<FarmerProfile />} />
               <Route path="/schemes" element={<Schemes />} />
               <Route path="/about" element={<About />} />
+              <Route path="/plans" element={<Plans />} />
               <Route path="/login" element={<Navigate to="/" replace />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
