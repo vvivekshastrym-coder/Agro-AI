@@ -383,3 +383,20 @@ def test_me_endpoint_shows_free_when_subscription_tables_break(monkeypatch):
         assert out["credits"]["diagnose_leaf"]["limit"] is not None
     finally:
         db.close()
+
+
+def test_catalog_exposes_most_popular_flag_and_hides_hidden_plans():
+    from app.routers import plans as P
+    db = SessionLocal()
+    try:
+        v = _version(db, name=f"Pop {uuid.uuid4().hex[:6]}")
+        v.is_popular = True
+        hid = _version(db, name=f"Hid {uuid.uuid4().hex[:6]}", hidden=True)
+        hid.is_popular = True
+        db.commit()
+        out = P.get_published_plans(db=db)
+        flat = {x["id"]: x for p in out for x in p["versions"]}
+        assert flat[v.id]["is_popular"] is True
+        assert hid.id not in flat
+    finally:
+        db.close()

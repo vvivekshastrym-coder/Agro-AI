@@ -47,3 +47,25 @@ export async function getPlanSnapshot(): Promise<PlanSnapshotResult> {
 }
 
 export const stopRenewal = () => call<{ message: string }>("/plans/cancel", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+
+export type CatalogVersion = {
+  id: string; name: string; name_kn?: string | null; description?: string | null; description_kn?: string | null;
+  price_minor: number; is_popular?: boolean; entitlements: Record<string, { enabled: boolean; usage_limit: number | null }>;
+};
+export type FreeTier = { name: string; name_kn: string; limits: { diagnose_leaf: { limit: number }; kisan_chat: { limit: number } } };
+
+/** Published, non-hidden plans straight from the server (public endpoint; the amount is never taken from here at payment time). */
+export async function getCatalog(): Promise<{ free: FreeTier | null; versions: CatalogVersion[] }> {
+  const get = async <T,>(path: string): Promise<T> => {
+    const r = await fetch(`${API_BASE_URL}/api${path}`, { cache: "no-store", headers: { "X-Agro-Client": "android" } });
+    if (!r.ok) throw new PlansError("Plans are not reachable right now.", r.status);
+    return (await r.json()) as T;
+  };
+  const [plans, free] = await Promise.all([
+    get<Array<{ versions?: CatalogVersion[] }>>("/plans").catch(() => [] as Array<{ versions?: CatalogVersion[] }>),
+    get<FreeTier>("/plans/free").catch(() => null),
+  ]);
+  const versions: CatalogVersion[] = [];
+  plans.forEach((p) => (p.versions || []).slice(0, 1).forEach((v) => versions.push(v)));
+  return { free, versions };
+}

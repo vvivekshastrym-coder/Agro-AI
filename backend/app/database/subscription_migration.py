@@ -20,6 +20,7 @@ COLUMN_STEPS = (
     "ALTER TABLE public.subscription_plan_versions ADD COLUMN IF NOT EXISTS hidden BOOLEAN NOT NULL DEFAULT FALSE",
     "ALTER TABLE public.subscription_plan_versions ADD COLUMN IF NOT EXISTS sort_order INTEGER NOT NULL DEFAULT 100",
     "ALTER TABLE public.subscription_plan_versions ADD COLUMN IF NOT EXISTS is_addon BOOLEAN NOT NULL DEFAULT FALSE",
+    "ALTER TABLE public.subscription_plan_versions ADD COLUMN IF NOT EXISTS is_popular BOOLEAN NOT NULL DEFAULT FALSE",
     "ALTER TABLE public.user_subscriptions ADD COLUMN IF NOT EXISTS environment VARCHAR(12)",
     "ALTER TABLE public.user_subscriptions ADD COLUMN IF NOT EXISTS source_order_id VARCHAR",
     "ALTER TABLE public.payment_orders ADD COLUMN IF NOT EXISTS environment VARCHAR(12)",

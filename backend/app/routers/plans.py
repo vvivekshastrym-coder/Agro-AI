@@ -55,6 +55,7 @@ def get_published_plans(db: Session = Depends(get_db)):
                 "description": v.description,
                 "description_kn": v.description_kn,
                 "sort_order": v.sort_order,
+                "is_popular": bool(getattr(v, "is_popular", False)),
                 "price_minor": v.price_minor,
                 "price_formatted": f"₹{v.price_minor / 100:.2f}",
                 "currency": v.currency,

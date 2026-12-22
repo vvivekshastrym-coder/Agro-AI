@@ -617,6 +617,7 @@ class VersionCreateRequest(BaseModel):
     hidden: bool = False          # built but not offered to farmers until switched on
     sort_order: int = Field(0, ge=0, le=1000)
     is_addon: bool = False
+    is_popular: bool = False      # "Most popular" badge; goes live only when the Super Admin publishes
 
 class PlanStatusUpdate(BaseModel):
     status: str = Field(..., pattern=r"^(draft|published|paused|archived)$")
@@ -1988,7 +1989,7 @@ async def create_plan_version(
         is_published=False,
         created_by=admin.user_id,
         name_kn=req.name_kn, description_kn=req.description_kn,
-        hidden=req.hidden, sort_order=req.sort_order, is_addon=req.is_addon,
+        hidden=req.hidden, sort_order=req.sort_order, is_addon=req.is_addon, is_popular=req.is_popular,
     )
     db.add(ver)
 

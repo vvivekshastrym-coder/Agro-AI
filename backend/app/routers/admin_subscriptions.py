@@ -129,7 +129,7 @@ async def rollback_to_version(plan_id: str, version_id: str, request: Request,
         id=str(uuid.uuid4()), plan_id=plan_id, version=last + 1, name=old.name, description=old.description,
         price_minor=old.price_minor, currency=old.currency, billing_interval=old.billing_interval, trial_days=old.trial_days,
         benefits=list(old.benefits or []), is_published=True, available_from=plan_engine.utcnow(), created_by=admin.user_id,
-        name_kn=old.name_kn, description_kn=old.description_kn, hidden=old.hidden, sort_order=old.sort_order, is_addon=old.is_addon)
+        name_kn=old.name_kn, description_kn=old.description_kn, hidden=old.hidden, sort_order=old.sort_order, is_addon=old.is_addon, is_popular=getattr(old, "is_popular", False))
     db.add(new)
     for e in db.query(PlanEntitlement).filter_by(plan_version_id=old.id).all():
         db.add(PlanEntitlement(id=str(uuid.uuid4()), plan_version_id=new.id, feature_key=e.feature_key, enabled=e.enabled,

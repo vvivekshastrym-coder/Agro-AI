@@ -1449,6 +1449,7 @@ class SubscriptionPlanVersion(Base):
     hidden = Column(Boolean, default=False, nullable=False)
     sort_order = Column(Integer, default=100, nullable=False)
     is_addon = Column(Boolean, default=False, nullable=False)
+    is_popular = Column(Boolean, default=False, nullable=False)   # "Most popular" badge: set only by the Super Admin flow
 
     plan = relationship('SubscriptionPlan', back_populates='versions')
     entitlements = relationship('PlanEntitlement', back_populates='plan_version', cascade='all, delete-orphan')

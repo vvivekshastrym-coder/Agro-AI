@@ -71,6 +71,7 @@ export const PlanManager: React.FC = () => {
   const [verNameKn, setVerNameKn] = useState('');
   const [verDescKn, setVerDescKn] = useState('');
   const [verHidden, setVerHidden] = useState(false);
+  const [verPopular, setVerPopular] = useState(false);
   const [verSort, setVerSort] = useState(0);
   const [limitPeriod, setLimitPeriod] = useState<'daily' | 'monthly'>('daily'); // daily = resets at midnight India time
   const [verTrialDays, setVerTrialDays] = useState(0);
@@ -164,6 +165,7 @@ export const PlanManager: React.FC = () => {
           name_kn: verNameKn || null,
           description_kn: verDescKn || null,
           hidden: verHidden,
+          is_popular: verPopular,
           sort_order: Number(verSort) || 0
         }),
       });
@@ -733,6 +735,10 @@ export const PlanManager: React.FC = () => {
                 <label className="flex items-center gap-2 text-sm text-[#374151] sm:col-span-2">
                   <input type="checkbox" checked={verHidden} onChange={(e) => setVerHidden(e.target.checked)} />
                   Hidden (built but not shown or sold to farmers)
+                </label>
+                <label className="flex items-center gap-2 text-sm text-[#374151] sm:col-span-2">
+                  <input type="checkbox" checked={verPopular} onChange={(e) => setVerPopular(e.target.checked)} />
+                  Show the &quot;Most popular&quot; badge (takes effect only when the Super Admin publishes)
                 </label>
               </div>
 
