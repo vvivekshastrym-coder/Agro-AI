@@ -157,7 +157,8 @@ def agrogpt_quota(db: Session, user_id: str) -> Dict[str, Any]:
     }
 
 
-def reserve_agrogpt_message(db: Session, user_id: str, message: str, is_guest: bool, client_ip: Optional[str]) -> Dict[str, Any]:
+def reserve_agrogpt_message(db: Session, user_id: str, message: str, is_guest: bool, client_ip: Optional[str],
+                            skip_daily: bool = False) -> Dict[str, Any]:
     """Check length, spend cap and the daily/hourly caps; count the message. Raise a friendly error if over."""
     limits = current_ai_limits(db)
     max_chars = limits["agrogpt_max_message_chars"]
@@ -166,7 +167,7 @@ def reserve_agrogpt_message(db: Session, user_id: str, message: str, is_guest: b
     check_spend_cap(db, limits)
     now = _ist_now()
     day, hour = now.strftime("%Y-%m-%d"), now.strftime("%Y-%m-%dT%H")
-    if not _take(db, user_id, "agrogpt_day", day, limits["agrogpt_daily_messages"]):
+    if not skip_daily and not _take(db, user_id, "agrogpt_day", day, limits["agrogpt_daily_messages"]):
         db.rollback()
         raise _err(429, "AGROGPT_DAILY_LIMIT", f"You have used all {limits['agrogpt_daily_messages']} Agro GPT messages for today. "
                    "Your limit resets at midnight IST. Please come back tomorrow or see plans.", next_reset_at=_reset_at(now))
@@ -178,13 +179,14 @@ def reserve_agrogpt_message(db: Session, user_id: str, message: str, is_guest: b
             db.rollback()
             raise _err(429, "AGROGPT_HOURLY_LIMIT", "Too many guest messages from this network. Please sign in or try again later.")
     db.commit()
-    return {"day": day, "hour": hour}
+    return {"day": day, "hour": hour, "daily": not skip_daily}
 
 
 def release_agrogpt_message(db: Session, user_id: str, reservation: Dict[str, Any]) -> None:
     """The answer failed: do not charge the farmer's daily count."""
     try:
-        _give_back(db, user_id, "agrogpt_day", reservation["day"])
+        if reservation.get("daily", True):
+            _give_back(db, user_id, "agrogpt_day", reservation["day"])
         _give_back(db, user_id, "agrogpt_hour", reservation["hour"])
         db.commit()
     except Exception:

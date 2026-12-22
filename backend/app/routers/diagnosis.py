@@ -287,15 +287,6 @@ async def analyze_diagnosis(
     reserved = False
     preflight_hash = request_digest(b"", crop, language)
     try:
-        # Check plan / entitlement limit before processing
-        try:
-            from ..auth.entitlements import check_and_consume_entitlement
-            check_and_consume_entitlement(db, user.id, "diagnose_leaf", consume=False)
-        except HTTPException:
-            raise
-        except Exception as ent_err:
-            logger.warning("Entitlement check bypass notice: %s", ent_err)
-
         if farm_id:
             owned = db.query(Farm).filter(Farm.id == farm_id, Farm.user_id == user.id).first()
             if not owned:
@@ -320,10 +311,16 @@ async def analyze_diagnosis(
             raise HTTPException(422, detail={"error": {"code": "INVALID_IMAGE", "message": "The uploaded image could not be decoded.", "request_id": req_id}})
 
         payload_hash = request_digest(contents, crop, language)
-        disposition, replay = reserve_request(db, user.id, req_id, payload_hash)
+        from ..services import plan_engine
+        paid_plan = plan_engine.resolve(db, user.id, "diagnose_leaf") is not None
+        # Paid accounts are capped by their plan credit (taken below), not by the Free daily limit.
+        disposition, replay = reserve_request(db, user.id, req_id, payload_hash, daily_limit=100000 if paid_plan else None)
         if disposition == "replay":
             return {**(replay or {}), "quota": quota_snapshot(db, user.id)}
         reserved = True
+        # One paid credit per request; a 402/403 here releases the reservation through the normal failure path,
+        # and a failed or abstained diagnosis gives the credit back (see diagnosis_quota.mark_failed/mark_abstained).
+        plan_engine.take_credit(db, user.id, "diagnose_leaf", req_id)
         update_heartbeat(db, user.id, req_id, stage="validating")
 
         is_confirmed_crop = str(crop_confirmed or "").strip().lower() in ("1", "true", "yes")
