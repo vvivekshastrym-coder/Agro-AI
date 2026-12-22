@@ -98,7 +98,41 @@ def get_my_subscription_status(
     """
     GET /api/plans/me
     Returns current caller's active plan, expiry date, and real-time usage for gated features.
+    Fail-safe: if the subscription tables/columns are not there yet (migration not applied), show the Free view.
     """
+    try:
+        return _my_subscription_status(user, db)
+    except HTTPException:
+        raise
+    except Exception:
+        import logging
+        logging.getLogger(__name__).warning("/api/plans/me failed; showing Free", exc_info=True)
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        return _free_status_fallback(db, user)
+
+
+def _free_status_fallback(db: Session, user: User):
+    from ..services.ai_limits import agrogpt_quota
+    from ..services.diagnosis_quota import quota_snapshot
+    d, g = quota_snapshot(db, user.id), agrogpt_quota(db, user.id)
+    view = lambda lim, used, rem, reset, label, kn: {  # noqa: E731
+        "label": label, "label_kn": kn, "paid": False, "enabled": True, "limit": lim, "used": used,
+        "remaining": rem, "unlimited": False, "period": "daily_ist", "reset_at": reset}
+    return {
+        "has_active_subscription": False, "plan": {"plan_name": "Free Farmer Access", "status": "active"}, "period_start": None,
+        "usages": {}, "current_plan": {"name": "Free", "name_kn": "ಉಚಿತ", "status": "free"},
+        "credits": {
+            "diagnose_leaf": view(d["daily_limit"], d["successful_diagnoses_used"], d["remaining_diagnoses"], d["next_reset_at"], "AI leaf diagnosis", "AI ಎಲೆ ರೋಗ ಪತ್ತೆ"),
+            "kisan_chat": view(g["daily_limit"], g["used_today"], g["remaining_today"], g["next_reset_at"], "AgroGPT", "AgroGPT"),
+        },
+        "renewal": None, "enforcement": False,
+    }
+
+
+def _my_subscription_status(user: User, db: Session):
     now = datetime.datetime.now(datetime.timezone.utc)
     sub = db.query(UserSubscription).filter(
         UserSubscription.user_id == user.id,

@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import datetime
+import logging
 import os
 import uuid
 from dataclasses import dataclass
@@ -36,6 +37,9 @@ FEATURES = {
     "kisan_chat": {"label": "AgroGPT questions left", "label_kn": "ಉಳಿದ AgroGPT ಪ್ರಶ್ನೆಗಳು"},
 }
 UPGRADE_URL = "/plans.html"
+
+
+_log = logging.getLogger(__name__)
 
 
 def utcnow() -> datetime.datetime:
@@ -134,7 +138,17 @@ def resolve(db: Session, user_id: str, feature: str, now: Optional[datetime.date
     does not define this feature)."""
     if not enforcement_enabled(db):
         return None
-    now = now or utcnow()
+    try:
+        return _resolve(db, user_id, feature, now or utcnow())
+    except Exception:
+        # Fail safe: if the subscription tables or columns are not there yet (migration not applied) or the lookup
+        # fails, behave as Free so Diagnose and AgroGPT keep working with the Free limits.
+        _log.warning("plan_engine.resolve failed; falling back to Free limits", exc_info=True)
+        _safe_rollback(db)
+        return None
+
+
+def _resolve(db: Session, user_id: str, feature: str, now: datetime.datetime) -> Optional[Credit]:
     sub = active_subscription(db, user_id, now)
     if sub is None:
         return None
@@ -147,6 +161,13 @@ def resolve(db: Session, user_id: str, feature: str, now: Optional[datetime.date
     used = _used(db, user_id, f"plan_{feature}", bucket)
     return Credit(paid=True, enabled=bool(ent.enabled), limit=ent.usage_limit, used=used, bucket=bucket,
                   reset_at=reset_at, period=period, plan_name=version.name, subscription_id=sub.id)
+
+
+def _safe_rollback(db: Session) -> None:
+    try:
+        db.rollback()
+    except Exception:
+        pass
 
 
 # ───────────────────────────── take / give back ─────────────────────────────
@@ -271,7 +292,12 @@ def snapshot(db: Session, user_id: str) -> Dict[str, Any]:
             "limit": gpt_free["daily_limit"], "used": gpt_free["used_today"], "remaining": gpt_free["remaining_today"],
             "unlimited": False, "period": "daily_ist", "reset_at": gpt_free["next_reset_at"]}),
     }
-    sub = active_subscription(db, user_id, now)   # show a paid plan even before enforcement is switched on
+    try:
+        sub = active_subscription(db, user_id, now)   # show a paid plan even before enforcement is switched on
+    except Exception:
+        _log.warning("plan_engine.snapshot: subscription lookup failed; showing Free", exc_info=True)
+        _safe_rollback(db)
+        sub = None
     plan: Dict[str, Any] = {"name": "Free", "name_kn": "ಉಚಿತ", "status": "free"}
     renewal = None
     if sub is not None:

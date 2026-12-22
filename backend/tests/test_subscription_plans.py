@@ -349,3 +349,37 @@ def test_pro_full_access_has_hidden_daily_and_per_minute_safety_caps(monkeypatch
             E.take_credit(db, uid, "kisan_chat", "m4")
         assert ex.value.status_code == 429 and ex.value.detail["error"]["code"] == "FAIR_USE_SLOW_DOWN"
         assert "5" not in ex.value.detail["error"]["message"]   # the number is never shown
+
+
+# ───────────── fail-safe: a missing/unapplied migration must never break Diagnose or AgroGPT ─────────────
+def test_resolve_and_snapshot_fall_back_to_free_when_subscription_lookup_breaks(monkeypatch):
+    db = SessionLocal()
+    try:
+        uid = _user(db)
+
+        def boom(*a, **k):
+            raise RuntimeError("no such column: user_subscriptions.environment")
+        monkeypatch.setattr(E, "active_subscription", boom)
+        assert E.resolve(db, uid, "diagnose_leaf") is None            # Free engines are used
+        snap = E.snapshot(db, uid)
+        assert snap["plan"]["status"] == "free"
+        assert snap["credits"]["diagnose_leaf"]["paid"] is False
+    finally:
+        db.close()
+
+
+def test_me_endpoint_shows_free_when_subscription_tables_break(monkeypatch):
+    from app.routers import plans as P
+    db = SessionLocal()
+    try:
+        uid = _user(db)
+        user = db.query(User).filter(User.id == uid).first()
+
+        def boom(*a, **k):
+            raise RuntimeError("relation \"subscription_usage\" does not exist")
+        monkeypatch.setattr(P, "_my_subscription_status", boom)
+        out = P.get_my_subscription_status(user=user, db=db)
+        assert out["current_plan"]["status"] == "free" and out["enforcement"] is False
+        assert out["credits"]["diagnose_leaf"]["limit"] is not None
+    finally:
+        db.close()
