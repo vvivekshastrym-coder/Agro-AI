@@ -271,14 +271,15 @@ def snapshot(db: Session, user_id: str) -> Dict[str, Any]:
             "limit": gpt_free["daily_limit"], "used": gpt_free["used_today"], "remaining": gpt_free["remaining_today"],
             "unlimited": False, "period": "daily_ist", "reset_at": gpt_free["next_reset_at"]}),
     }
-    sub = active_subscription(db, user_id, now) if enforcement_enabled(db) else None
+    sub = active_subscription(db, user_id, now)   # show a paid plan even before enforcement is switched on
     plan: Dict[str, Any] = {"name": "Free", "name_kn": "ಉಚಿತ", "status": "free"}
     renewal = None
     if sub is not None:
         v = db.query(SubscriptionPlanVersion).filter(SubscriptionPlanVersion.id == sub.plan_version_id).first()
         end = aware(sub.current_period_end)
         plan = {"name": v.name if v else "Plan", "name_kn": getattr(v, "name_kn", None), "status": "active",
-                "subscription_id": sub.id, "period_start": aware(sub.current_period_start).isoformat(),
+                "subscription_id": sub.id, "plan_version_id": sub.plan_version_id,
+                "price_minor": int(v.price_minor) if v else 0, "period_start": aware(sub.current_period_start).isoformat(),
                 "period_end": end.isoformat() if end else None, "cancel_at_period_end": bool(sub.cancel_at_period_end),
                 "environment": sub.environment}
         if end is not None:

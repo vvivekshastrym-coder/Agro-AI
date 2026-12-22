@@ -33,3 +33,14 @@ Result: **675 passed, 3 failed** (of 678, ignoring two modules that cannot impor
 Plans/Buy page and credits display in website and app, admin screens (Plan Manager approvals, subscribers, refunds, dashboard UI),
 extra-diagnoses add-on, GST setting and receipts, one Free tier per phone, WhatsApp/SMS reminder delivery (reminders are recorded and shown, not sent),
 Kannada review by a native speaker, in-app purchase. Crop profiles / severity / organic guidance are not gated, so they are not listed as plan benefits.
+
+## Added with the Plans page and admin screens
+| Item | Result |
+|---|---|
+| Admin app type-check (`tsc --noEmit`) with the new Subscriptions page and Plan Manager changes | PASS |
+| Plans page script syntax (`node --check js/pages/plans.js`) | PASS |
+| Backend subscription + quota tests (32) | PASS |
+| Plans page in a real browser at 320/360/390 px, Kannada and English, offline display | NOT TESTED |
+| Sandbox checkout end to end (Buy, redirect, return, verify) | NOT TESTED (needs published plans and sandbox keys) |
+| Admin screens clicked through in a browser | NOT TESTED |
+| Plan display inside the Android/Flutter app | NOT BUILT (the website page also works in the app's web view; Buy is hidden there) |
