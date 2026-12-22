@@ -139,6 +139,10 @@
   },
   "rewrites": [
     {
+      "source": "/api/cashfree/create-order",
+      "destination": "/api/cashfree/create-order.js"
+    },
+    {
       "source": "/api/(.*)",
       "destination": "/api/index.py?path=$1"
     },
