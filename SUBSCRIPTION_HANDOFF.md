@@ -18,3 +18,9 @@
 - **Worst-case AI cost:** UNKNOWN. Cost per diagnosis/question is not recorded (`est_cost_*` are 0). Worst case per account per month = daily limit x 30 x unit cost: Basic 300 diagnoses, Pro 1,200 diagnoses plus up to 150 AgroGPT/day (4,500/month). Record the real unit costs in admin AI limits to see profit. Per-account daily cost alerts: NOT built.
 - Questions still open for you: GST included or extra, and do you issue invoices now; confirm upgrade-credit rule, prepaid with no auto-debit, and the refund rule (current default: no refund after paid credits are used, Super Admin override with reason).
 - Cashfree recurring Subscriptions (UPI AutoPay) activation: NOT verified; not built.
+
+## Updated again (revised File 22 prompt)
+- Seed now also creates a **hidden Premium draft (Rs 199, 100 diagnoses/day, full AgroGPT)**. It is not shown or sold until you un-hide it in the admin panel. The 100 is a draft number (prompt says only "higher than Pro"); change it in admin.
+- **Pro diagnoses stay at 40/day.** The new prompt's table says 30 ("confirm") but its own instruction says 40 is already decided.
+- Premium extras (irrigation, advanced mandi/weather, extended reports, 25 crop profiles) are not enforced by the server, so they are not listed as benefits.
+- A push of this branch makes Vercel build a private preview automatically; production is not touched.

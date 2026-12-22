@@ -20,6 +20,10 @@ PLANS = [
     dict(slug="pro", name="Pro", name_kn="ಪ್ರೊ", price=9900, diag=40, chat=None, sort=20, hidden=False,
          desc="40 AI leaf diagnoses every day and full AgroGPT access for 30 days.",
          desc_kn="30 ದಿನಗಳವರೆಗೆ ಪ್ರತಿದಿನ 40 AI ಎಲೆ ರೋಗ ಪತ್ತೆ ಮತ್ತು AgroGPT ಪೂರ್ಣ ಪ್ರವೇಶ."),
+    # Built but HIDDEN until the owner switches it on. The daily number is a draft ("higher than Pro"), set it in admin.
+    dict(slug="premium", name="Premium", name_kn="ಪ್ರೀಮಿಯಂ", price=19900, diag=100, chat=None, sort=30, hidden=True,
+         desc="100 AI leaf diagnoses every day and full AgroGPT access for 30 days.",
+         desc_kn="30 ದಿನಗಳವರೆಗೆ ಪ್ರತಿದಿನ 100 AI ಎಲೆ ರೋಗ ಪತ್ತೆ ಮತ್ತು AgroGPT ಪೂರ್ಣ ಪ್ರವೇಶ."),
 ]
 
 
