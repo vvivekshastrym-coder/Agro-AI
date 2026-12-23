@@ -422,3 +422,11 @@ def test_launch_plan_drafts_are_created_once_unpublished_and_match_the_plan_tabl
         for p in by.values():
             db.delete(p)
         db.commit()
+
+
+def test_cashfree_session_id_double_payment_suffix_is_collapsed():
+    from app.services.mart_payments import clean_session_id as c
+    assert c("session_abcpaymentpayment") == "session_abcpayment"
+    assert c("session_abcpaymentpaymentpayment") == "session_abcpayment"
+    assert c("session_abcpayment") == "session_abcpayment"   # a valid id is untouched
+    assert c("session_abc") == "session_abc" and c(None) is None
