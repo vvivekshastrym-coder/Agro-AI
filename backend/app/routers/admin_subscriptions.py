@@ -278,8 +278,21 @@ async def approve_refund(request_id: str, body: RefundApproveIn, request: Reques
         g = await asyncio.to_thread(G.refund, order.provider_order_id, refund_id, order.amount_minor,
                                     (body.override_reason or r.note or "refund")[:100])
     except G.GatewayError as e:
-        db.rollback()
-        raise _err(502, "GATEWAY_REFUND_FAILED", str(e))
+        g = None
+        if "greater than" in str(e).lower():
+            # Someone already refunded this order in the Cashfree dashboard. Do not refund twice: if Cashfree
+            # shows the full amount refunded, record that refund here instead of failing.
+            try:
+                done = [x for x in await asyncio.to_thread(G.fetch_order_refunds, order.provider_order_id)
+                        if x["status"] in ("SUCCESS", "PENDING", "ONHOLD")]
+            except G.GatewayError:
+                done = []
+            if done and sum(x["amount"] for x in done) >= order.amount_minor:
+                g = {"id": done[0]["id"] or refund_id,
+                     "status": "processed" if all(x["status"] == "SUCCESS" for x in done) else "pending"}
+        if g is None:
+            db.rollback()
+            raise _err(502, "GATEWAY_REFUND_FAILED", str(e))
     order.status = "refunded"
     notes = dict(order.notes or {})
     notes["refund"] = {"refund_id": g["id"], "status": g["status"], "approved_by": admin.user_id,

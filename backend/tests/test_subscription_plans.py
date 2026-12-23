@@ -248,6 +248,37 @@ def test_refund_blocked_once_paid_credits_were_used():
         assert "CREDITS_ALREADY_USED" in B.refund_blockers(db, o)
 
 
+def test_refund_already_made_in_cashfree_dashboard_is_recorded_not_repeated(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    from app.routers import admin_subscriptions as AS
+    from app.services import mart_payments as G
+    from app.database.models import PlanApprovalRequest, PaymentOrder
+    with SessionLocal() as db:
+        uid = _user(db)
+        v = _version(db)
+        o = _paid_order(db, uid, v)
+        o.provider_order_id = o.provider_order_id or "po_" + uuid.uuid4().hex[:8]
+        B.activate_paid_order(db, o, "pay_d_" + uuid.uuid4().hex[:6])
+        req = PlanApprovalRequest(id=str(uuid.uuid4()), plan_id="-", version_id=o.id, kind="refund", note="live test purchase", requested_by="x")
+        db.add(req)
+        db.commit()
+        calls = {"refund": 0}
+
+        def fake_refund(*a, **k):
+            calls["refund"] += 1
+            raise G.GatewayError("The payment gateway refused the request (400). Total amount of Refunds cannot be greater than the transaction amount")
+
+        monkeypatch.setattr(G, "refund", fake_refund)
+        monkeypatch.setattr(G, "fetch_order_refunds", lambda oid: [{"id": "dash_1", "status": "SUCCESS", "amount": o.amount_minor}])
+        monkeypatch.setattr(AS, "log_admin_action", lambda *a, **k: None)
+        out = asyncio.run(AS.approve_refund(req.id, AS.RefundApproveIn(), None, SimpleNamespace(user_id="admin1"), db))
+        assert out["status"] == "approved" and out["refund_id"] == "dash_1" and out["refund_status"] == "processed"
+        assert calls["refund"] == 1
+        assert db.query(PaymentOrder).filter_by(id=o.id).first().status == "refunded"
+        assert E.active_subscription(db, uid) is None
+
+
 # ── public catalogue ──────────────────────────────────────────────────────────
 def test_hidden_plans_are_not_listed_or_purchasable():
     from fastapi.testclient import TestClient

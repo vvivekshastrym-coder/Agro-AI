@@ -158,6 +158,18 @@ def refund(order_id: str, refund_id: str, amount_paise: int, note: str) -> Dict[
             "status": "processed" if str(r.get("refund_status") or "").upper() == "SUCCESS" else "pending"}
 
 
+def fetch_order_refunds(order_id: str) -> List[Dict[str, Any]]:
+    """Refunds already on the Cashfree order (made through our API OR the Cashfree dashboard), normalised:
+    id, status (SUCCESS|PENDING|ONHOLD|CANCELLED|FAILED), amount (paise)."""
+    rows = _call("GET", f"/orders/{order_id}/refunds")
+    out: List[Dict[str, Any]] = []
+    for x in rows if isinstance(rows, list) else []:
+        out.append({"id": str(x.get("refund_id") or x.get("cf_refund_id") or ""),
+                    "status": str(x.get("refund_status") or "").upper(),
+                    "amount": rupees_to_paise(x.get("refund_amount"))})
+    return out
+
+
 # ─── webhook ──────────────────────────────────────────────────────────────────
 def webhook_signature(timestamp: str, raw_body: bytes, secret: Optional[str] = None) -> str:
     """base64( HMAC-SHA256(secret, timestamp + raw body) ) — Cashfree's documented scheme."""
