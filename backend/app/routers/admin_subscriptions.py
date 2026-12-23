@@ -68,6 +68,16 @@ class ApprovalIn(BaseModel):
     note: Optional[str] = Field(None, max_length=300)
 
 
+@router.post("/seed-launch-plans")
+async def seed_launch_plans(request: Request, admin=Depends(require_super), db: Session = Depends(get_db)):
+    """One click for the Super Admin: create Basic (Rs 29), Pro (Rs 99) and a hidden Premium as DRAFTS.
+    Nothing is shown to farmers until each version is approved and published. Existing plans are left alone."""
+    from ..services.launch_plans import create_launch_plan_drafts
+    out = create_launch_plan_drafts(db)
+    log_admin_action(db, admin, "SEED_LAUNCH_PLAN_DRAFTS", "subscription_plans", "launch", out, request)
+    return out
+
+
 @router.post("/plans/{plan_id}/versions/{version_id}/request-approval")
 async def request_publish(plan_id: str, version_id: str, body: ApprovalIn, request: Request,
                           admin=Depends(require_request), db: Session = Depends(get_db)):

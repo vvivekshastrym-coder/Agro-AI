@@ -400,3 +400,25 @@ def test_catalog_exposes_most_popular_flag_and_hides_hidden_plans():
         assert hid.id not in flat
     finally:
         db.close()
+
+
+def test_launch_plan_drafts_are_created_once_unpublished_and_match_the_plan_table():
+    from app.services.launch_plans import create_launch_plan_drafts
+    with SessionLocal() as db:
+        for slug in ("basic", "pro", "premium"):  # clean slate for this test only
+            for p in db.query(SubscriptionPlan).filter_by(slug=slug).all():
+                db.delete(p)
+        db.commit()
+        first = create_launch_plan_drafts(db)
+        again = create_launch_plan_drafts(db)
+        assert first["created"] == ["basic", "pro", "premium"] and not first["skipped"]
+        assert again["created"] == [] and again["skipped"] == ["basic", "pro", "premium"]
+        by = {p.slug: p for p in db.query(SubscriptionPlan).filter(SubscriptionPlan.slug.in_(["basic", "pro", "premium"]))}
+        assert all(p.status == "draft" for p in by.values())  # nothing is live until the Super Admin publishes
+        v = {s: db.query(SubscriptionPlanVersion).filter_by(plan_id=p.id).one() for s, p in by.items()}
+        assert (v["basic"].price_minor, v["pro"].price_minor) == (2900, 9900)
+        assert not v["basic"].is_published and not v["pro"].is_published
+        assert v["premium"].hidden and not v["basic"].hidden and not v["pro"].hidden
+        for p in by.values():
+            db.delete(p)
+        db.commit()

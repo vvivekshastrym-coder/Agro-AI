@@ -106,6 +106,24 @@ export const PlanManager: React.FC = () => {
     fetchPlans();
   }, []);
 
+  // One click for the Super Admin: creates Basic (Rs 29), Pro (Rs 99) and a hidden Premium as DRAFTS. Nothing goes live until published.
+  const handleSeedLaunchPlans = async () => {
+    if (!confirm('Create the launch plans Basic (Rs 29), Pro (Rs 99) and a hidden Premium as DRAFTS?\n\nNothing is shown to farmers until you approve and publish each one. Plans that already exist are left alone.')) return;
+    setError(null);
+    try {
+      const res = await adminFetch('/api/admin/subscriptions/seed-launch-plans', { method: 'POST' });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.detail?.error?.message || err.detail || 'Could not create the launch plans');
+      }
+      const out = await res.json();
+      setSuccessMsg(`Created drafts: ${(out.created || []).join(', ') || 'none'}. Already existed: ${(out.skipped || []).join(', ') || 'none'}. Now publish each version below.`);
+      await fetchPlans();
+    } catch (err: any) {
+      setError(err.message || 'Could not create the launch plans');
+    }
+  };
+
   const handleCreatePlan = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newPlanSlug) return;
@@ -326,6 +344,14 @@ export const PlanManager: React.FC = () => {
           >
             <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
           </button>
+          {isSuperAdmin && (
+            <button
+              onClick={handleSeedLaunchPlans}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-[#1B4332] text-[#1B4332] text-sm font-semibold hover:bg-[#F9F7F1] transition cursor-pointer"
+            >
+              Create Basic &amp; Pro drafts
+            </button>
+          )}
           <button
             onClick={() => setShowCreatePlanModal(true)}
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#1B4332] hover:bg-[#2D6A4F] text-white text-sm font-semibold shadow-xs transition cursor-pointer"
