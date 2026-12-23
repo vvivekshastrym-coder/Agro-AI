@@ -37,7 +37,7 @@
       okT: 'Payment confirmed', okValid: 'Valid until', okGo: 'Go to Diagnose', pendT: 'We are confirming your payment',
       pendB: 'This can take a few minutes. Do not pay again. Your plan will start automatically.', failT: 'Payment did not go through',
       failB: 'You were not charged, or any amount taken will be refunded.', checkAgain: 'Check again', histT: 'Payment history',
-      histNone: 'No payments yet.', statusPaid: 'Paid', statusFailed: 'Failed', statusOther: 'Pending', soon: 'Plans coming soon',
+      histNone: 'No payments yet.', statusPaid: 'Paid', statusRefunded: 'Refunded', statusFailed: 'Failed', statusOther: 'Pending', soon: 'Plans coming soon',
       soonB: 'Paid plans are not on sale yet. Free access works as usual.', loadErr: 'Could not load plans.', renewBtn: 'Renew', upgradeBtn: 'Upgrade'
     },
     kn: {
@@ -67,7 +67,7 @@
       okT: 'ಪಾವತಿ ದೃಢವಾಗಿದೆ', okValid: 'ಮಾನ್ಯತೆ', okGo: 'ರೋಗ ಪತ್ತೆಗೆ ಹೋಗಿ', pendT: 'ನಿಮ್ಮ ಪಾವತಿಯನ್ನು ದೃಢಪಡಿಸುತ್ತಿದ್ದೇವೆ',
       pendB: 'ಇದಕ್ಕೆ ಕೆಲವು ನಿಮಿಷ ಬೇಕಾಗಬಹುದು. ಮತ್ತೆ ಪಾವತಿಸಬೇಡಿ. ನಿಮ್ಮ ಯೋಜನೆ ತಾನಾಗಿ ಪ್ರಾರಂಭವಾಗುತ್ತದೆ.', failT: 'ಪಾವತಿ ಆಗಲಿಲ್ಲ',
       failB: 'ನಿಮ್ಮಿಂದ ಹಣ ಕಡಿತವಾಗಿಲ್ಲ, ಅಥವಾ ಕಡಿತವಾಗಿದ್ದರೆ ಮರುಪಾವತಿಯಾಗುತ್ತದೆ.', checkAgain: 'ಮತ್ತೆ ಪರಿಶೀಲಿಸಿ', histT: 'ಪಾವತಿ ಇತಿಹಾಸ',
-      histNone: 'ಇನ್ನೂ ಪಾವತಿಗಳಿಲ್ಲ.', statusPaid: 'ಪಾವತಿಯಾಗಿದೆ', statusFailed: 'ವಿಫಲ', statusOther: 'ಬಾಕಿ', soon: 'ಯೋಜನೆಗಳು ಶೀಘ್ರದಲ್ಲೇ',
+      histNone: 'ಇನ್ನೂ ಪಾವತಿಗಳಿಲ್ಲ.', statusPaid: 'ಪಾವತಿಯಾಗಿದೆ', statusRefunded: 'ಮರುಪಾವತಿಯಾಗಿದೆ', statusFailed: 'ವಿಫಲ', statusOther: 'ಬಾಕಿ', soon: 'ಯೋಜನೆಗಳು ಶೀಘ್ರದಲ್ಲೇ',
       soonB: 'ಪಾವತಿ ಯೋಜನೆಗಳು ಇನ್ನೂ ಮಾರಾಟಕ್ಕಿಲ್ಲ. ಉಚಿತ ಬಳಕೆ ಎಂದಿನಂತೆ ಕೆಲಸ ಮಾಡುತ್ತದೆ.', loadErr: 'ಯೋಜನೆಗಳನ್ನು ಲೋಡ್ ಮಾಡಲಾಗಲಿಲ್ಲ.', renewBtn: 'ನವೀಕರಿಸಿ', upgradeBtn: 'ಅಪ್‌ಗ್ರೇಡ್'
     }
   };
@@ -201,7 +201,7 @@
   function historyHtml(orders) {
     if (!orders) return '';
     var rows = orders.length ? orders.map(function (o) {
-      var st = o.status === 'paid' ? t('statusPaid') : (o.status === 'failed' || o.status === 'cancelled' ? t('statusFailed') : t('statusOther'));
+      var st = o.status === 'paid' ? t('statusPaid') : o.status === 'refunded' ? t('statusRefunded') : (o.status === 'failed' || o.status === 'cancelled' ? t('statusFailed') : t('statusOther'));
       return '<tr><td>' + esc(dateStr(o.created_at)) + '</td><td>' + esc(o.amount_formatted) + '</td><td>' + esc(st) + '</td></tr>';
     }).join('') : '<tr><td colspan="3">' + esc(t('histNone')) + '</td></tr>';
     return '<h3 class="display" style="font-size:19px;margin:18px 0 6px">' + esc(t('histT')) + '</h3><div class="pl-tblwrap"><table class="pl-tbl">' + rows + '</table></div>';
