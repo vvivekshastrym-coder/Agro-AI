@@ -290,9 +290,7 @@
       if (o.mode === 'sandbox' && window.showToast) showToast(t('sandbox'));
       var CF = await loadCashfree();
       var cf = CF({ mode: o.mode === 'production' ? 'production' : 'sandbox' });
-      // Cashfree's sandbox can append "payment" twice to the session id, which its checkout rejects. A valid id ends in one "payment".
-      var sid = String(o.payment_session_id || '').replace(/(?:payment){2,}$/, 'payment');
-      var res = await cf.checkout({ paymentSessionId: sid, redirectTarget: '_self' });
+      var res = await cf.checkout({ paymentSessionId: o.payment_session_id, redirectTarget: '_self' });
       // Cashfree reports problems by resolving with {error}. Show its real message instead of a generic one.
       if (res && res.error) throw { message: res.error.message || t('err') };
     } catch (e) { b.disabled = false; if (window.showToast) showToast((e && (e.message || (e.error && e.error.message))) || t('err')); }

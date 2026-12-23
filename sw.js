@@ -1,5 +1,5 @@
 // Agro AI Service Worker for Offline Farming Support
-const CACHE_NAME = 'agroai-v20-otp-auth-refresh';
+const CACHE_NAME = 'agroai-v21-checkout-fix';
 const ASSETS = [
   './',
   './index.html',
@@ -65,6 +65,10 @@ self.addEventListener('activate', (e) => {
 // Fetch Event (Network-first for HTML & dynamic APIs, with robust cache fallback)
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
+
+  // Never handle other sites' requests (Cashfree checkout, Google, maps...). Handling them here made the browser block them
+  // under this site's connect-src policy, which broke Cashfree's checkout script with ERR_FAILED.
+  try { if (new URL(e.request.url).origin !== self.location.origin) return; } catch (_) { return; }
 
   // Never intercept API calls or external auth with static cache
   if (e.request.url.includes('/api/') || e.request.url.includes('supabase.co') || e.request.url.includes('accounts.google.com')) {

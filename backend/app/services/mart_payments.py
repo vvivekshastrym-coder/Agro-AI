@@ -117,14 +117,6 @@ def _call(method: str, path: str, json: Optional[Dict[str, Any]] = None) -> Any:
     return r.json()
 
 
-def clean_session_id(value):
-    """Cashfree's sandbox can return a payment_session_id that ends in 'paymentpayment'; checkout rejects it.
-    A valid id ends in a single 'payment'. Collapse repeats and leave every other value untouched."""
-    if not isinstance(value, str):
-        return value
-    return re.sub(r"(?:payment){2,}$", "payment", value)
-
-
 def create_order(amount_paise: int, order_id: str, notes: Dict[str, str], *, customer_id: str, customer_phone: str,
                  customer_name: Optional[str] = None, customer_email: Optional[str] = None,
                  splits: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
@@ -142,7 +134,7 @@ def create_order(amount_paise: int, order_id: str, notes: Dict[str, str], *, cus
         body["order_splits"] = splits
     r = _call("POST", "/orders", body)
     return {"id": r.get("order_id"), "amount": rupees_to_paise(r.get("order_amount")),
-            "currency": r.get("order_currency"), "payment_session_id": clean_session_id(r.get("payment_session_id")),
+            "currency": r.get("order_currency"), "payment_session_id": r.get("payment_session_id"),
             "status": r.get("order_status")}
 
 

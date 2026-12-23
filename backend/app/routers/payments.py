@@ -65,7 +65,7 @@ async def create_cashfree_order(amount_minor: int, currency: str, order_id: str,
         logger.error("Cashfree order creation failed (%s)", type(exc).__name__)
         raise _cf_unavailable("PAYMENT_PROVIDER_UNAVAILABLE", "Payment checkout is temporarily unavailable.")
     provider_order = {"id": r.get("order_id"), "amount": G.rupees_to_paise(r.get("order_amount")),
-                      "currency": r.get("order_currency"), "payment_session_id": G.clean_session_id(r.get("payment_session_id")),
+                      "currency": r.get("order_currency"), "payment_session_id": r.get("payment_session_id"),
                       "status": r.get("order_status")}
     if (
         not provider_order["id"]
