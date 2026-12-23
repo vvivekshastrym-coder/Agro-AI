@@ -87,6 +87,7 @@
   }
   async function tokenCandidates(forceRefresh) {
     var list = [];
+    try { if (typeof session !== 'undefined' && session && session.token) list.push(session.token); } catch (_) {}
     try {
       var c = window.supabaseClient;
       if (c && c.auth) {
@@ -98,10 +99,21 @@
     ['agroToken', 'agro_access_token', 'sb-access-token'].forEach(function (k) { try { var v = localStorage.getItem(k); if (v) list.push(v); } catch (_) {} });
     return list.filter(Boolean);
   }
+  // The site's own signed-in state (same flag the rest of the site uses). Guests are not signed in for buying.
+  function appSignedIn() {
+    try { return typeof session !== 'undefined' && Boolean(session && session.signedIn && !session.isGuest); } catch (_) { return false; }
+  }
   async function token(forceRefresh) {
     var list = await tokenCandidates(forceRefresh);
     for (var i = 0; i < list.length; i++) { if (jwtValid(list[i])) return list[i]; }
-    return '';
+    // Signed in but every saved token looks expired: still send the best one. The server answers 401, the site refreshes the
+    // login behind the scenes, and api() retries. Only if that fails is the farmer sent to sign in.
+    return appSignedIn() && list.length ? list[0] : '';
+  }
+  async function isSignedIn() {
+    if (appSignedIn()) return true;
+    try { if (typeof session !== 'undefined' && session && session.isGuest) return false; } catch (_) {}
+    return Boolean(await token());
   }
   async function api(path, opts, retried) {
     opts = opts || {};
@@ -204,7 +216,7 @@
     var me = null, plans = [], free = null, offline = false, loadFailed = false, orders = null;
     try { plans = await api('/plans'); } catch (_) { offline = true; loadFailed = true; }
     try { free = await api('/plans/free'); } catch (_) {}
-    var signedIn = Boolean(await token());
+    var signedIn = await isSignedIn();
     if (signedIn) {
       try { me = await api('/plans/me'); localStorage.setItem(CACHE_KEY, JSON.stringify(me)); } catch (_) { try { me = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null'); offline = true; } catch (__) {} }
       try { orders = (await api('/payments/history')).orders; } catch (_) {}
