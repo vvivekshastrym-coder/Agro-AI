@@ -1,5 +1,5 @@
 // Agro AI Service Worker for Offline Farming Support
-const CACHE_NAME = 'agroai-v22-refunded-label';
+const CACHE_NAME = 'agroai-v23-plans-button';
 const ASSETS = [
   './',
   './index.html',

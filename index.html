@@ -280,6 +280,12 @@
     cursor:pointer; text-decoration:none;
   }
   .lang-btn:active{ background:var(--saffron-light); }
+  .plans-cta{ display:inline-flex; align-items:center; gap:5px; font-weight:700; color:#fff; border-color:transparent;
+    background:linear-gradient(135deg,#E8891C,#C9640A); box-shadow:0 2px 6px rgba(201,100,10,.35); }
+  .plans-cta:active{ background:linear-gradient(135deg,#C9640A,#A85208); }
+  .plans-cta, .lang-btn[title='View subscription plans']{ white-space:nowrap; }
+  @media (max-width:430px){ .plans-cta span{ display:none; } .topbar{ padding:12px 10px 8px; } .topbar .lang-btn{ padding:6px 8px; font-size:12px; gap:4px; } .topbar .brand{ gap:6px; } .topbar .brand-name{ font-size:16px; } }
+  @media (max-width:380px){ .topbar .brand-name{ display:none; } }
   .lx-menu{ position:relative; }
   .lx-list{ position:absolute; right:0; top:calc(100% + 6px); z-index:60; min-width:250px; margin:0; padding:6px; list-style:none;
     background:#fff; border:1px solid var(--line); border-radius:12px; box-shadow:0 10px 28px rgba(31,77,43,.16); }
@@ -871,6 +877,7 @@
         </ul>
       </div>
       <button class="lang-btn" onclick="go('plans')" style="background:var(--sand);border-color:var(--sand-dark);font-weight:600;" title="View subscription plans">Free · 3/day</button>
+      <button class="lang-btn plans-cta" onclick="go('plans')" title="View subscription plans" aria-label="View subscription plans"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 18h18l1.5-11-5.5 4.5L12 4 7 11.5 1.5 7 3 18zm1.5 2h15v2h-15v-2z"/></svg><span>Go Pro</span></button>
       <button class="lang-btn" onclick="openLangModal()">🌐 <span id="topLangLabel">EN</span></button>
       <button class="lang-btn" onclick="go('account')" style="padding:7px 10px;" id="topAcctBtn" title="Account">👤</button>
     </div>
