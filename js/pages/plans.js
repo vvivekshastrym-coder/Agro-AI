@@ -77,18 +77,46 @@
   function rupees(minor) { return '₹' + (Number(minor || 0) / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 }); }
   function dateStr(iso) { try { return new Date(iso).toLocaleDateString(lang() === 'kn' ? 'kn-IN' : 'en-IN', { day: 'numeric', month: 'short', year: 'numeric' }); } catch (_) { return ''; } }
 
-  async function token() {
-    var tok = localStorage.getItem('agro_access_token') || localStorage.getItem('agroToken') || localStorage.getItem('sb-access-token') || '';
-    try { var c = window.supabaseClient; if (c && c.auth && c.auth.getSession) { var r = await c.auth.getSession(); tok = (r.data && r.data.session && r.data.session.access_token) || tok; } } catch (_) {}
-    return tok;
+  // The page used to send the first token it found in storage, which could be an old driver-app or legacy token.
+  // That produced "Session expired" at Buy. Now it collects every candidate and sends the first one that has not expired.
+  function jwtValid(tok) {
+    try {
+      var p = JSON.parse(atob(tok.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+      return !p.exp || p.exp * 1000 > Date.now() + 30000;
+    } catch (_) { return Boolean(tok); }
   }
-  async function api(path, opts) {
+  async function tokenCandidates(forceRefresh) {
+    var list = [];
+    try {
+      var c = window.supabaseClient;
+      if (c && c.auth) {
+        if (forceRefresh && c.auth.refreshSession) { try { await c.auth.refreshSession(); } catch (_) {} }
+        if (c.auth.getSession) { var r = await c.auth.getSession(); if (r && r.data && r.data.session) list.push(r.data.session.access_token); }
+      }
+    } catch (_) {}
+    try { var s = JSON.parse(localStorage.getItem('agroAiSession') || 'null'); if (s && s.token) list.push(s.token); } catch (_) {}
+    ['agroToken', 'agro_access_token', 'sb-access-token'].forEach(function (k) { try { var v = localStorage.getItem(k); if (v) list.push(v); } catch (_) {} });
+    return list.filter(Boolean);
+  }
+  async function token(forceRefresh) {
+    var list = await tokenCandidates(forceRefresh);
+    for (var i = 0; i < list.length; i++) { if (jwtValid(list[i])) return list[i]; }
+    return '';
+  }
+  async function api(path, opts, retried) {
     opts = opts || {};
-    var tok = await token();
+    var tok = await token(Boolean(retried));
     var headers = Object.assign({ 'Content-Type': 'application/json' }, tok ? { Authorization: 'Bearer ' + tok } : {});
     var res = await fetch('/api' + path, Object.assign({ cache: 'no-store' }, opts, { headers: headers }));
     var body = await res.json().catch(function () { return {}; });
-    if (!res.ok) { var d = (body.detail && body.detail.error) || { message: t('err') }; d.status = res.status; throw d; }
+    if (res.status === 401 && !retried) return api(path, opts, true);  // one retry with a refreshed token
+    if (!res.ok) {
+      var d = (body.detail && body.detail.error) || { message: t('err') };
+      d.status = res.status;
+      // Still expired after the retry: the farmer must sign in again. Use the site's own sign-in flow instead of a dead end.
+      if (res.status === 401 && typeof window.handleSessionExpired === 'function') { try { window.handleSessionExpired(); } catch (_) {} }
+      throw d;
+    }
     return body;
   }
   function root() { return document.getElementById(ROOT_ID); }
