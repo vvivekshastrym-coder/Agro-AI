@@ -115,7 +115,13 @@ def test_settlement_requires_explicit_admin_approval_and_release():
     )
     assert rel_early.status_code == 409
 
-    # Admin approves, then releases with UTR reference
+    # Only a Super Admin approves or releases a payout; an Admin may still hold it
+    _, staff_admin = _mk_user(UserRole.admin, AdminUserRole.admin)
+    for body in ({"action": "approve"}, {"action": "release", "payout_reference": "UTR1"}):
+        denied = client.post(f"/api/admin/mart/v1/settlements/{settlement_id}/decision", json=body, headers=staff_admin)
+        assert denied.status_code == 403, denied.text
+
+    # Super Admin approves, then releases with UTR reference
     ap = client.post(
         f"/api/admin/mart/v1/settlements/{settlement_id}/decision",
         json={"action": "approve", "reason": "Verified delivery"},

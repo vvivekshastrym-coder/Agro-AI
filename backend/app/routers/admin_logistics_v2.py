@@ -291,9 +291,9 @@ class ReviewFeeIn(_Strict):
 
 
 @router.post("/bookings/{booking_id}/review-fee")
-def review_fee(booking_id: str, body: ReviewFeeIn, request: Request, admin: AdminUser = Depends(can_approve),
+def review_fee(booking_id: str, body: ReviewFeeIn, request: Request, admin: AdminUser = Depends(super_only),
                db: Session = Depends(get_db)):
-    """A trip over the cap: staff set the booking fee by hand, with a note. Then it waits for the fee like any booking."""
+    """A trip over the cap: the Super Admin sets the booking fee, with a note. Then it waits for the fee like any booking."""
     b = _booking(db, admin, booking_id)
     L.need(b, "staff_review")
     b.prebooking_fee_paise = body.fee_rupees * 100

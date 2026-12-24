@@ -169,6 +169,9 @@ def test_trip_over_the_cap_goes_to_staff_review_and_is_not_dispatched(starting_t
     # the fee cannot be recorded as received while it is under review
     assert client.post(f"{ADM}/bookings/{b['id']}/fee-received", headers=sa,
                        json={"mode": "received_offline", "receipt_ref": "UPI-0001"}).status_code == 409
+    mid, _ = P._worker(sa, "admin")
+    assert client.post(f"{ADM}/bookings/{b['id']}/review-fee", headers=mid,
+                       json={"fee_rupees": 1, "note": "not allowed"}).status_code == 403
     done = client.post(f"{ADM}/bookings/{b['id']}/review-fee", headers=sa, json={"fee_rupees": 250, "note": "Long trip, agreed by phone"})
     assert done.status_code == 200 and done.json()["status"] == "awaiting_fee" and done.json()["prebooking_fee_paise"] == 25000
 

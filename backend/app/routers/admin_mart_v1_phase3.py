@@ -67,6 +67,8 @@ async def admin_decide_settlement(
     s = db.query(MartSellerSettlement).filter(MartSellerSettlement.id == settlement_id[:64]).first()
     if s is None:
         raise _err(404, "SETTLEMENT_NOT_FOUND", "Settlement entry not found.")
+    if body.action != "hold" and A._role(a) != "super_admin":   # holding only stops money
+        raise _err(403, "ROLE_FORBIDDEN", "Only a Super Admin can approve or release a seller payout.")
     try:
         P3.decide_settlement(
             db, s, body.action, admin_user_id=a.user_id,

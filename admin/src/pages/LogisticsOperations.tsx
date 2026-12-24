@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { RefreshCw, Truck } from 'lucide-react';
 import { adminFetch } from '../lib/api';
+import { useAdminAuth } from '../context/AdminAuthContext';
 
 // Logistics core (Phase 1): dispatch board, assisted booking, fee received, assign, tasks, disputes, ledger,
 // and fare / fee / dispatch settings proposed for approval. No maps or payment gateway: distances are typed in
@@ -120,6 +121,9 @@ const BookingPanel: React.FC<{ b: any; reload: () => void } & P> = ({ b, reload,
   const [reason, setReason] = useState('');
   const [refundRef, setRefundRef] = useState('');
   const [pin, setPin] = useState('');
+  const { isSuperAdmin } = useAdminAuth();
+  const [fee, setFee] = useState('');
+  const [feeNote, setFeeNote] = useState('');
   const act = async (path: string, body: unknown = {}, ok = 'Saved.') => {
     try { await call(`/bookings/${b.id}${path}`, 'POST', body); flash(ok); reload(); } catch (e: any) { flash(e.message); }
   };
@@ -132,6 +136,13 @@ const BookingPanel: React.FC<{ b: any; reload: () => void } & P> = ({ b, reload,
       <p>Fee {rs(b.prebooking_fee_paise)} · {b.fee_status}{b.fee_receipt_ref ? ` · receipt ${b.fee_receipt_ref}` : ''}</p>
       {b.quote_internal && <p>Approximate fare {rs(b.quote_internal.total_paise)} for {b.quote_internal.distance_km} km (internal platform fee {rs(b.quote_internal.internal_platform_fee_paise)})</p>}
       <p>Rate {rs(b.agreed_rate_paise)} {b.rate_locked ? 'locked' : ''}{b.rate_flagged ? ' · differs a lot from quote' : ''}</p>
+      {b.status === 'staff_review' && (isSuperAdmin ? (
+        <div className="flex flex-wrap gap-2">
+          <input className={input} type="number" min="0" placeholder="Booking fee ₹" value={fee} onChange={(e) => setFee(e.target.value)} />
+          <input className={input} placeholder="Note (why this fee)" value={feeNote} onChange={(e) => setFeeNote(e.target.value)} />
+          <button className={primary} disabled={fee === '' || feeNote.trim().length < 3} onClick={() => act('/review-fee', { fee_rupees: Number(fee), note: feeNote }, 'Fee set. Waiting for payment.')}>Set fee</button>
+        </div>
+      ) : <p className="text-amber-800">Over the distance limit: waiting for the Super Admin to set the booking fee.</p>)}
       {b.status === 'awaiting_fee' && (
         <div className="flex flex-wrap gap-2">
           <input className={input} placeholder="Receipt reference" value={receipt} onChange={(e) => setReceipt(e.target.value)} />

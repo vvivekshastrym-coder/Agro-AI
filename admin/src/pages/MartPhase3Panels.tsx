@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { adminFetch } from '../lib/api';
+import { useAdminAuth } from '../context/AdminAuthContext';
 
 type Json = Record<string, any>;
 const card = 'rounded-2xl border border-[#E7E5E4] bg-white p-5 shadow-sm';
@@ -17,6 +18,7 @@ async function callP3(url: string, method = 'GET', body?: unknown): Promise<Json
 }
 
 export const SettlementsPanel: React.FC<{ run: (fn: () => Promise<void>) => void }> = ({ run }) => {
+  const { isSuperAdmin } = useAdminAuth();
   const [rows, setRows] = useState<Json[]>([]);
   const [status, setStatus] = useState('');
   const load = () => run(async () => {
@@ -73,8 +75,8 @@ export const SettlementsPanel: React.FC<{ run: (fn: () => Promise<void>) => void
                   <td className="font-semibold">{rupees(s.net_payout_paise)}</td>
                   <td><span className="rounded-full bg-[#F3F4F6] px-2 py-0.5 text-xs font-semibold">{s.status}</span></td>
                   <td className="space-x-1">
-                    {s.status === 'eligible' && <button onClick={() => decide(s.id, 'approve')} className={`${btn} bg-[#1F4D2B] text-white`}>Approve</button>}
-                    {s.status === 'approved' && <button onClick={() => decide(s.id, 'release')} className={`${btn} bg-emerald-700 text-white`}>Release</button>}
+                    {isSuperAdmin && s.status === 'eligible' && <button onClick={() => decide(s.id, 'approve')} className={`${btn} bg-[#1F4D2B] text-white`}>Approve</button>}
+                    {isSuperAdmin && s.status === 'approved' && <button onClick={() => decide(s.id, 'release')} className={`${btn} bg-emerald-700 text-white`}>Release</button>}
                     {['eligible', 'approved'].includes(s.status) && <button onClick={() => decide(s.id, 'hold')} className={`${btn} bg-amber-600 text-white`}>Hold</button>}
                   </td>
                 </tr>
