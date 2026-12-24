@@ -15,15 +15,18 @@ Branch `release/file27`. Not deployed, not pushed, no database change. This is n
 | Mart refunds: staff and Admin request, only the Super Admin approves or rejects. Covers refund, admin cancel, return approval and disputes | Mart tests |
 | Dispute refunds on online orders called the payment gateway with the wrong arguments | Mart test with a captured payment |
 
-Tests: 698 pass, 1 fails. App, admin and website build; app and admin type-check.
+Tests: 699 pass, 1 fails. App, admin and website build; app and admin type-check.
 
 Automatic refunds are unchanged: the customer or seller cancelling, and a payment that cannot be fulfilled.
 
 ## NOT TESTED
-- The new admin Approve and Reject buttons: built, not clicked.
+- Approving a refund of an online payment on screen (tests only, with a stand-in gateway).
 - A real Cashfree refund.
 - The migration on the real Postgres database.
 - The updated libraries on a real phone, including phone sign-in (Firebase version unchanged).
+
+## Clicked through on screen (local copy, sample cash order)
+Admin requests, sees no approve buttons; Super Admin rejects with a reason, then approves a second request. This exposed an older bug: after a part refund a cash order showed nothing left to refund. Fixed and tested.
 
 ## Before this is ever deployed
 1. Back up the database.
