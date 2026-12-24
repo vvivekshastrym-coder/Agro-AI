@@ -307,7 +307,7 @@ def ensure_settlement_for_order(db: Session, order: MartCustomerOrder) -> MartSe
         db.add(s)
         db.flush()
         _log_settlement_event(db, s.id, None, init_status, "system", "system", f"Ledger created for order {order.order_number}")
-    else:
+    elif s.status not in ("released", "reversed"):
         s.refund_deducted_paise = refunded
         s.net_payout_paise = max(0, s.gross_paise - s.commission_paise - s.tds_tcs_paise - refunded)
         if s.status == "pending_delivery" and order.status == "delivered":
@@ -320,6 +320,20 @@ def ensure_settlement_for_order(db: Session, order: MartCustomerOrder) -> MartSe
             _log_settlement_event(db, s.id, prev, "reversed", "system", "system", f"Order {order.status}")
     db.flush()
     return s
+
+
+def _require_payable(db: Session, settlement: MartSellerSettlement) -> None:
+    """Checked again at approval and at release, whatever state the line is in (a hold must not skip these)."""
+    order = db.query(MartCustomerOrder).filter_by(id=settlement.order_id).first()
+    if settlement.payment_method == "pod":
+        raise C.RuleError(409, "CASH_ORDER_NO_PAYOUT", "The seller collected the cash, so there is nothing to pay out.")
+    if order is None or order.status not in ("delivered", "returned"):
+        raise C.RuleError(409, "ORDER_NOT_DELIVERED", "Pay out only after delivery, with no return waiting.")
+    if db.query(MartRefund).filter_by(order_id=order.id, status="requested").first():
+        raise C.RuleError(409, "REFUND_REQUEST_PENDING", "Approve or reject the waiting refund request first.")
+    ensure_settlement_for_order(db, order)
+    if settlement.net_payout_paise <= 0:
+        raise C.RuleError(409, "NOTHING_TO_PAY", "Refunds leave nothing to pay the seller for this order.")
 
 
 def decide_settlement(
@@ -335,6 +349,8 @@ def decide_settlement(
         raise C.RuleError(403, "SELF_DECISION_FORBIDDEN", "Admins cannot approve or release their own seller settlements.")
 
     prev = settlement.status
+    if action in ("approve", "release"):
+        _require_payable(db, settlement)
     if action == "approve":
         if prev not in ("eligible", "held"):
             raise C.RuleError(409, "INVALID_SETTLEMENT_STATE", f"Cannot approve settlement in state '{prev}'.")

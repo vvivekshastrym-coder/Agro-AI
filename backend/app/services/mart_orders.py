@@ -657,7 +657,16 @@ def refund_order(db: Session, o: MartCustomerOrder, amount: Optional[int], reaso
     db.add(rf)
     C.audit(db, actor_id=actor_id, actor_type=actor_type, action="refund.created", entity="order", entity_id=o.id,
             details={"amount_paise": amount, "status": rf.status})
+    _refresh_payout(db, o)
     return rf
+
+
+def _refresh_payout(db: Session, o: MartCustomerOrder) -> None:
+    """A refund changes what the seller is owed; update the ledger line if the order already has one."""
+    from . import mart_phase3 as P3
+    db.flush()
+    if db.query(P3.MartSellerSettlement).filter_by(order_id=o.id).first():
+        P3.ensure_settlement_for_order(db, o)
 
 
 def approve_refund(db: Session, o: MartCustomerOrder, rf: MartRefund, *, actor_id: str) -> bool:
@@ -685,6 +694,7 @@ def approve_refund(db: Session, o: MartCustomerOrder, rf: MartRefund, *, actor_i
         o.payment_status = "refunded" if rf.amount_paise >= left else "partially_refunded"
     C.audit(db, actor_id=actor_id, actor_type="admin", action="refund.approved", entity="order", entity_id=o.id,
             details={"amount_paise": rf.amount_paise, "status": rf.status})
+    _refresh_payout(db, o)
     return True
 
 
