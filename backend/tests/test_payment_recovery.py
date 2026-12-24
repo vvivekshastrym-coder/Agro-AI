@@ -114,4 +114,4 @@ def test_site_rules_allow_the_cashfree_checkout_frame():
     assert policies
     for policy in policies:
         frames = next(part for part in policy.split(";") if part.strip().startswith("frame-src"))
-        assert "https://api.cashfree.com" in frames.split()
+        assert {"https://api.cashfree.com", "https://*.cashfree.com"} <= set(frames.split())
