@@ -476,7 +476,7 @@ const Settings: React.FC<P> = ({ flash }) => {
       <FeeTable submit={submit} flash={flash} />
       <div className={card}>
         <p className="mb-2 font-semibold text-sm">Dispatch and booking settings</p>
-        <p className="text-xs">Edit the values you want to change (booking_enabled, pilot_districts, waves, cancellation rules, limits). Only changed keys are submitted.</p>
+        <p className="text-xs">Edit the values you want to change (booking_enabled, booking_phone, pilot_districts, waves, cancellation rules, limits). Only changed keys are submitted.</p>
         <textarea className={`${input} mt-1 h-72 w-full font-mono text-xs`} value={settingsText} onChange={(e) => setSettingsText(e.target.value)} />
         <button className={`${primary} mt-2`} onClick={() => {
           let next: any;

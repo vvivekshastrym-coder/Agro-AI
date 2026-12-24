@@ -34,6 +34,7 @@ OPEN = ("staff_review", "awaiting_fee", "searching", "no_driver") + ACTIVE
 # Operational defaults only (no prices): the owner changes them in the admin panel under maker-checker.
 DEFAULT_SETTINGS: Dict[str, Any] = {
     "booking_enabled": False,
+    "booking_phone": "",                   # shown in the app so farmers can book by calling staff
     "pilot_districts": [],                 # [{"state": "Karnataka", "district": "Mandya"}]; empty = none open
     "wave_size": 5,
     "wave_seconds": 60,
@@ -110,6 +111,10 @@ def validate_settings(values: Dict[str, Any]) -> None:
         elif key in ("booking_enabled", "allow_driver_collects_fee", "gst_enabled", "any_village_in_open_district"):
             if not isinstance(value, bool):
                 raise _err(422, "INVALID_SETTING", f"{key} must be true or false.")
+        elif key == "booking_phone":
+            digits = value.replace(" ", "").removeprefix("+") if isinstance(value, str) else None
+            if value != "" and not (digits and digits.isascii() and digits.isdigit() and 8 <= len(digits) <= 13):
+                raise _err(422, "INVALID_SETTING", "booking_phone must be a phone number (digits, spaces, optional +) or empty.")
         elif key == "pilot_districts":
             if not isinstance(value, list) or len(value) > 100 or any(
                     not isinstance(d, dict) or not str(d.get("state", "")).strip() or not str(d.get("district", "")).strip() for d in value):

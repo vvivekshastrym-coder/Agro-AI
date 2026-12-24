@@ -83,6 +83,12 @@ export default function Transport() {
             </button>
           </div>
 
+          {cfg.booking_phone && (
+            <a href={`tel:${cfg.booking_phone.replace(/ /g, "")}`} className="btn-outline flex min-h-[52px] items-center justify-center">
+              {t("callToBook")}: {cfg.booking_phone}
+            </a>
+          )}
+
           <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4">
             {cfg.vehicle_types.map((v) => (
               <button key={v.key} onClick={() => book(v.key)} className="pill whitespace-nowrap">

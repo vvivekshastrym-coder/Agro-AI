@@ -12,6 +12,7 @@ const T = {
   whereTo: ["Where to?", "ಎಲ್ಲಿಗೆ?"],
   village: ["Village", "ಗ್ರಾಮ"],
   seeVehicles: ["See vehicles and fare", "ವಾಹನ ಮತ್ತು ದರ ನೋಡಿ"],
+  callToBook: ["Call to book", "ಬುಕ್ ಮಾಡಲು ಕರೆ ಮಾಡಿ"],
   activeTrip: ["Your booking", "ನಿಮ್ಮ ಬುಕಿಂಗ್"],
   lastUpdate: ["Last update", "ಕೊನೆಯ ಮಾಹಿತಿ"],
   whyBook: ["Why farmers book on Agro AI", "ರೈತರು ಅಗ್ರೋ ಎಐನಲ್ಲಿ ಏಕೆ ಬುಕ್ ಮಾಡುತ್ತಾರೆ"],

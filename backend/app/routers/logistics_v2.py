@@ -199,6 +199,7 @@ def config(db: Session = Depends(get_db)):
     fares = {f.vehicle_type for f in db.query(LgVehicleFare).filter_by(is_active=True).all()}
     return {
         "booking_enabled": is_open,
+        "booking_phone": cfg.get("booking_phone", ""),
         "open_districts": cfg["pilot_districts"] if is_open else [],
         "open_villages": F.open_villages(db) if is_open else [],   # the farmer picks from this list
         "any_village": bool(cfg.get("any_village_in_open_district")),

@@ -46,6 +46,7 @@ export const rupees = (paise?: number | null) =>
 
 export type LgConfig = {
   booking_enabled: boolean;
+  booking_phone?: string;
   open_districts: { state: string; district: string }[];
   fees_configured: boolean;
   vehicle_types: { key: string; label: string; fare_rule_set: boolean }[];
