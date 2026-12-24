@@ -585,6 +585,8 @@ const OrderDetail: React.FC<{ id: string; run: RunFn; onBack: () => void }> = ({
               <button disabled={reason.length < 3} title="Write the reason below first" onClick={() => void decide(r.id, 'reject', { reason })} className={`${btn} bg-red-50 text-red-700`}>Reject</button></span>
               : <span className="ml-2 text-amber-800">Waiting for Super Admin approval</span>)}
           </div>))}
+        {o.can_approve_refunds && o.refunds.some((r: Json) => r.status === 'requested') &&
+          <p className="mt-1 text-xs text-amber-800">To reject, first write the reason in the box below.</p>}
         <p className="mt-1 text-xs text-[#6B7280]">Refundable now: {rupees(o.refundable_paise)}</p>
       </div>
       <div className={card}>

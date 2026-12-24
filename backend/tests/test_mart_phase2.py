@@ -710,3 +710,19 @@ def test_cart_rules_and_seller_isolation(admins):
     assert client.get(f"/api/mart/v1/seller/orders/{o['id']}", headers=sh1).status_code == 404
     assert client.get(f"/api/mart/v1/seller/orders/{o['id']}", headers=sh2).status_code == 200
     assert client.post(f"/api/mart/v1/seller/orders/{o['id']}/accept", headers=sh1, json={}).status_code == 404
+
+
+def test_cash_order_stays_refundable_after_a_part_refund(admins, gateway):
+    sh, _, pid = shop(admins, stock=5)
+    o = buy(customer(), pid, 1, method="pod")["order"]
+    oid, total = o["id"], o["total_paise"]
+    for a, body in (("accept", {}), ("pack", {}), ("ship", {"courier": "DTDC", "tracking_number": "D7654321"}),
+                    ("deliver", {"cod_collected_paise": total})):
+        assert client.post(f"/api/mart/v1/seller/orders/{oid}/{a}", headers=sh, json=body).status_code == 200
+    url = f"/api/admin/mart/v1/orders/{oid}/refund"
+    r = client.post(url, headers=admins["super"], json={"amount_paise": 4000, "reason": "one item damaged"})
+    assert r.status_code == 200 and r.json()["order"]["refundable_paise"] == total - 4000
+    r = client.post(url, headers=admins["super"], json={"reason": "the rest too"})
+    assert r.status_code == 200 and r.json()["order"]["refundable_paise"] == 0
+    assert r.json()["order"]["payment_status"] == "refunded"
+    assert client.post(url, headers=admins["super"], json={"reason": "again"}).status_code == 409

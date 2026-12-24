@@ -605,7 +605,7 @@ def refundable_paise(db: Session, o: MartCustomerOrder) -> int:
     if o.payment_method == "online":
         pay = db.query(MartPayment).filter(MartPayment.order_id == o.id, MartPayment.status == "captured").first()
         return (pay.amount_paise - pay.refunded_paise) if pay else 0
-    if o.payment_status == "cod_collected":
+    if o.payment_status in ("cod_collected", "partially_refunded"):   # cash stays refundable after a part refund
         done = sum(r.amount_paise for r in db.query(MartRefund).filter(
             MartRefund.order_id == o.id, MartRefund.status.notin_(("requested", "rejected"))).all())
         return o.total_paise - done
