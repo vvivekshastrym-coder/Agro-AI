@@ -1003,7 +1003,6 @@ async def verify_phone_otp(
             user = db.query(User).filter(User.id == f"farmer_{digits}").first()
     else:
         user.phone = digits
-        user.is_active = True
         user.is_verified = True
         user.phone_verified_at = now_utc
         if not getattr(user, "auth_provider", None):
@@ -1518,7 +1517,6 @@ async def verify_email_otp_endpoint(
             user = db.query(User).filter(func.lower(User.email) == clean_email).first()
     else:
         user.email = clean_email
-        user.is_active = True
         user.is_verified = True
         user.email_verified_at = now_utc
         if not getattr(user, "auth_provider", None):
