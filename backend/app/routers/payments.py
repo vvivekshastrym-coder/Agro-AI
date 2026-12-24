@@ -3,6 +3,7 @@ Enforces server-determined pricing from immutable published plan versions.
 Supports Cashfree Payments with idempotent webhook processing and cryptographic signature verification.
 """
 from fastapi import APIRouter, Depends, HTTPException, status, Request, Header
+from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 from pydantic import BaseModel, Field
 from typing import Optional, Dict, Any
@@ -88,7 +89,8 @@ async def get_cashfree_payments(provider_order_id: str) -> list:
         response.raise_for_status()
         rows = response.json()
     except (httpx.HTTPError, ValueError) as exc:
-        logger.error("Cashfree payment lookup failed (%s)", type(exc).__name__)
+        logger.error("Cashfree payment lookup failed (%s %s)", type(exc).__name__,
+                     getattr(getattr(exc, "response", None), "status_code", ""))
         raise _cf_unavailable("PAYMENT_PROVIDER_UNAVAILABLE", "Payment verification is temporarily unavailable.")
     return [
         {"id": str(p.get("cf_payment_id") or ""), "status": str(p.get("payment_status") or "").upper(),
@@ -261,7 +263,8 @@ async def verify_payment(
     ).first()
     if existing_tx and (existing_tx.order_id != order.id or existing_tx.user_id != user.id):
         raise HTTPException(status_code=409, detail={"error": {"code": "PAYMENT_ALREADY_LINKED", "message": "This payment is already linked to another order."}})
-    if order.status not in {"created", "attempted", "paid"}:
+    # Cashfree's confirmation above outranks what the browser or a timer said earlier; "refunded" stays closed.
+    if order.status not in {"created", "attempted", "paid", "failed", "expired", "issue_reported"}:
         raise HTTPException(status_code=409, detail={"error": {"code": "ORDER_NOT_PAYABLE", "message": "This order is not awaiting payment verification."}})
 
     # Idempotent: a paid order returns the subscription it already bought and never buys twice.
@@ -382,7 +385,7 @@ async def cashfree_webhook(
             db.rollback()
             raise HTTPException(status_code=409, detail={"error": {"code": "PAYMENT_ALREADY_LINKED", "message": "Payment is already linked to another order."}})
         if order.status != "paid":
-            if order.status not in {"created", "attempted", "issue_reported"}:
+            if order.status not in {"created", "attempted", "issue_reported", "failed", "expired"}:
                 db.rollback()
                 raise HTTPException(status_code=409, detail={"error": {"code": "ORDER_NOT_PAYABLE", "message": "This order cannot accept payment."}})
             try:
@@ -553,8 +556,14 @@ async def reconcile_pending_orders(db: Session) -> dict:
     from ..services.subscription_billing import raise_payment_alert
     now = utcnow()
     activated = expired = errors = 0
-    rows = db.query(PaymentOrder).filter(PaymentOrder.status.in_(("created", "attempted")),
-                                         PaymentOrder.provider_order_id.isnot(None)).order_by(PaymentOrder.created_at.asc()).limit(100).all()
+    # Orders made in the other payment mode cannot be looked up with these keys: leave them alone.
+    # Failed or reported orders are re-checked for a week, in case the money arrived after all.
+    week_ago = now - datetime.timedelta(days=7)
+    rows = db.query(PaymentOrder).filter(
+        or_(PaymentOrder.status.in_(("created", "attempted")),
+            and_(PaymentOrder.status.in_(("failed", "issue_reported")), PaymentOrder.created_at >= week_ago)),
+        or_(PaymentOrder.environment == G._env(), PaymentOrder.environment.is_(None)),
+        PaymentOrder.provider_order_id.isnot(None)).order_by(PaymentOrder.created_at.asc()).limit(100).all()
     for o in rows:
         created = aware(o.created_at) or now
         if (now - created).total_seconds() < 180:
@@ -579,7 +588,7 @@ async def reconcile_pending_orders(db: Session) -> dict:
         if any(a["status"] == "SUCCESS" for a in attempts):
             raise_payment_alert(db, f"pay_mismatch:{o.id}", "A Cashfree payment succeeded but did not match the plan order amount. Check before any refund.")
             continue
-        if (now - created).total_seconds() > 48 * 3600:
+        if o.status in ("created", "attempted") and (now - created).total_seconds() > 48 * 3600:
             o.status = "expired"
             expired += 1
     db.commit()
