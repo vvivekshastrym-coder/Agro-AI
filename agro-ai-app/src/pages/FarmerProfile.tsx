@@ -18,6 +18,7 @@ import {
 } from "../lib/msg91Widget";
 import { useApp } from "../lib/AppContext";
 import { getDictionary } from "../lib/i18n";
+import { AccountPrivacy } from "../components/AccountPrivacy";
 import {
   FarmerProfile as ProfileType,
   Farm,
@@ -308,6 +309,8 @@ export default function FarmerProfile() {
             </select>
           </label>
         </div>
+
+        <AccountPrivacy />
 
         <button onClick={handleSignOut} className="card flex min-h-[60px] items-center gap-3 text-left text-sm font-semibold text-red-700">
           <span className="flex-1">Sign out</span>
@@ -927,6 +930,8 @@ export default function FarmerProfile() {
             <span>{t.logoutBtn}</span>
           </button>
         </div>
+
+        <AccountPrivacy />
       </main>
     </div>
   );

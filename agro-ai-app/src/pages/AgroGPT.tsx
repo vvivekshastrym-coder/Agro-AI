@@ -227,6 +227,11 @@ export default function AgroGPT() {
           <Icon name="mic" size={18} />{listening ? "Listening… tap to stop" : "Talk to Agro GPT — 12 Indian languages"}
         </button>
         <p className="text-xs text-ink-soft" role="status">{voiceNote || "Pick your language above, tap, then ask."}</p>
+        <p className="text-[11px] italic text-ink-soft">
+          {chatLang.toLowerCase().startsWith("kn")
+            ? "Agro GPT ಒಂದು AI; ತಪ್ಪಾಗಬಹುದು. ಔಷಧಿ ಅಥವಾ ಗೊಬ್ಬರ ಬಳಸುವ ಮೊದಲು ಕೃಷಿ ಅಧಿಕಾರಿಯನ್ನು ಕೇಳಿ."
+            : "Agro GPT is an AI and can be wrong. Ask an agriculture officer before using any chemical or fertiliser."}
+        </p>
       </div>
 
       {!messages.length && (
