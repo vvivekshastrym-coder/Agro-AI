@@ -26,11 +26,32 @@ android {
         versionName = flutter.versionName
     }
 
+    // The signing key comes only from the environment (same names as android/app/build.gradle). Never commit it.
+    val ksPath = System.getenv("KEYSTORE_FILE")
+    val ksPassword = System.getenv("KEYSTORE_PASSWORD")
+    val ksAlias = System.getenv("KEY_ALIAS")
+    val ksKeyPassword = System.getenv("KEY_PASSWORD")
+    val hasReleaseKey = listOf(ksPath, ksPassword, ksAlias, ksKeyPassword).all { !it.isNullOrBlank() }
+    // A Play Store bundle must never go out signed with the debug key.
+    if (!hasReleaseKey && gradle.startParameter.taskNames.any { it.contains("bundle", ignoreCase = true) }) {
+        throw GradleException("Release signing is not configured. Set KEYSTORE_FILE, KEYSTORE_PASSWORD, KEY_ALIAS and KEY_PASSWORD.")
+    }
+
+    signingConfigs {
+        if (hasReleaseKey) {
+            create("release") {
+                storeFile = file(ksPath!!)
+                storePassword = ksPassword
+                keyAlias = ksAlias
+                keyPassword = ksKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // Without a key, a test APK is signed with the debug key so it can still be installed.
+            signingConfig = signingConfigs.getByName(if (hasReleaseKey) "release" else "debug")
         }
     }
 }

@@ -19,7 +19,8 @@ Done = seen by me. To do = needs work. You = only you can check or do it.
 | 12 | Rollback plan | Draft | Vercel: promote the previous deployment. Database changes are not undone by this. |
 | 13 | Support contact and hours | You | Confirm that the contact page is correct. |
 | 14 | Staff trained | You | |
-| 15 | Android signing key | To do | Release build is signed with the debug key; Play Store will reject it. |
+| 15 | Android signing key | You | The app now reads KEYSTORE_FILE, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD. Use the same key as any earlier upload. |
+| 20 | Android Play bundle build | To do | Signs correctly, but ends with 'failed to strip debug symbols' on this computer. |
 | 16 | Android target version and size | Done | Target 36; 18 MB. |
 | 17 | Play Console: data safety, account deletion, test track | You | Account deletion is still incomplete in the product. |
 | 18 | Google Maps key | To do | Reported expired. |

@@ -6,14 +6,14 @@
 - Account on your phone shows "disabled" (restore it in User Directory).
 - Live site: a disabled account can re-enable itself with a one-time code.
 - No refund policy page.
-- Android release is signed with the debug key.
+- Play Store bundle build ends with a 'strip debug symbols' error; your signing key is not set up.
 - Google Maps key reported expired.
 - SOS messages nobody; no handover after a breakdown; no seller time limit; no delivery-failed step; no automatic fee refund when no driver is found.
 - No rider system. Account deletion incomplete.
 
 ## FIXED
 - Live (with your approval): payment activation after a failed or expired order, webhook address, duplicate-payment alert, phone checkout.
-- On the branch only: sign-in fix, double booking, mart payout and refund faults, money approvals Super Admin only, seller and booking fixes (see the phase reports).
+- On the branch only: sign-in fix, double booking, mart payout and refund faults, money approvals Super Admin only, Android release signing, seller and booking fixes (see the phase reports).
 
 ## NOT TESTED
 - A successful real payment (an attempt on 24 Dec needs your confirmation).
