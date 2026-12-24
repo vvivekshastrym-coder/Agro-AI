@@ -95,6 +95,15 @@ export type Order = {
   refunds: { amount_paise: number; status: string }[]; timeline: { status: string; label: string; at: string }[];
   reservation_expires_at: string | null; invoice_number: string | null; can_cancel: boolean; can_return: boolean; created_at: string;
 };
+export type Invoice = {
+  invoice_number: string; title: string; issued_at: string; supply_type: "intra" | "inter";
+  seller: { legal_name: string; business_name: string; gstin: string | null; address: string };
+  buyer: Record<string, string | null>;
+  platform: { platform_legal_name?: string | null; platform_gstin?: string | null; platform_address?: string | null; invoice_footer?: string | null } | null;
+  lines: { name: string; hsn_code: string | null; qty: number; unit: string; unit_price_paise: number; taxable_paise: number;
+    gst_rate_bps: number; cgst_paise: number; sgst_paise: number; igst_paise: number; total_paise: number }[];
+  totals: { items_total_paise: number; delivery_fee_paise: number; tax_total_paise: number; grand_total_paise: number; order_number: string };
+};
 export type PaymentStart = { provider: "cashfree"; mode: "sandbox" | "production"; payment_session_id: string; gateway_order_id: string; amount_paise: number; currency: string };
 export type Ticket = { id: string; ticket_number: string; topic: string; subject: string; status: string; order_number?: string;
   messages?: { author: "customer" | "admin"; body: string; at: string }[] };
@@ -153,6 +162,7 @@ export const verifyPayment = (orderId: string, gatewayOrderId: string) =>
   post<{ result: string; order: Order }>(`/orders/${encodeURIComponent(orderId)}/payment/verify`, { gateway_order_id: gatewayOrderId });
 export const fetchOrders = () => authed<{ orders: Order[]; total: number }>("/orders");
 export const fetchOrder = (id: string) => authed<{ order: Order }>(`/orders/${encodeURIComponent(id)}`);
+export const fetchInvoice = (id: string) => authed<{ invoice: Invoice }>(`/orders/${encodeURIComponent(id)}/invoice`);
 export const cancelOrder = (id: string, reason: string) => post<{ order: Order }>(`/orders/${encodeURIComponent(id)}/cancel`, { reason });
 export const requestReturn = (id: string, reason: string) => post<{ order: Order }>(`/orders/${encodeURIComponent(id)}/return`, { reason });
 export const fetchTickets = () => authed<{ tickets: Ticket[] }>("/support/tickets");

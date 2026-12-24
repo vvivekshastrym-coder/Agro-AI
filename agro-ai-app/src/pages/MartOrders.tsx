@@ -5,7 +5,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   Address, Cart, MartError, Order, Quote, Ticket, addAddress, cancelOrder, createTicket, fetchAddresses, fetchCart,
   fetchOrder, fetchOrders, fetchQuote, fetchTicket, fetchTickets, placeOrder, replyTicket, requestReturn, rupees,
-  setCartQty, verifyPayment, PaymentStart,
+  setCartQty, verifyPayment, PaymentStart, Invoice, fetchInvoice,
 } from "../lib/martApi";
 
 // Agro AI Mart (Phase 2) — cart, checkout, orders and help in the app. Same server rules as the website:
@@ -159,6 +159,45 @@ function OrdersScreen() {
   </div>;
 }
 
+function InvoiceSection({ orderId, number }: { orderId: string; number: string }) {
+  const [inv, setInv] = useState<Invoice | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+  const open = () => {
+    setBusy(true); setError(null);
+    fetchInvoice(orderId).then(r => setInv(r.invoice)).catch(setError).finally(() => setBusy(false));
+  };
+  if (!inv) return <section className={box}>
+    <p className="text-xs text-ink-soft">Invoice · ಇನ್‌ವಾಯ್ಸ್ {number}</p>
+    <Problem error={error} />
+    <button className={`${secondary} mt-2`} disabled={busy} onClick={open}>{busy ? "Loading…" : "View invoice · ಇನ್‌ವಾಯ್ಸ್ ನೋಡಿ"}</button>
+  </section>;
+  const p = inv.platform;
+  const row = (label: string, value: string, bold = false) =>
+    <div className={`flex justify-between gap-3 ${bold ? "font-semibold" : ""}`}><span>{label}</span><span className="shrink-0">{value}</span></div>;
+  return <section className={`${box} flex flex-col gap-2 text-sm`}>
+    <h2 className="font-semibold">{inv.title} · ಇನ್‌ವಾಯ್ಸ್</h2>
+    <p className="break-all text-xs text-ink-soft">{inv.invoice_number} · {new Date(inv.issued_at).toLocaleDateString("en-IN")} · Order {inv.totals.order_number}</p>
+    <div><p className="font-semibold">Sold by · ಮಾರಾಟಗಾರ</p><p>{inv.seller.legal_name} ({inv.seller.business_name})</p>
+      <p className="text-ink-soft">{inv.seller.address}</p>{inv.seller.gstin && <p>GSTIN {inv.seller.gstin}</p>}</div>
+    <div><p className="font-semibold">Billed to · ಖರೀದಿದಾರ</p>
+      <p>{["name", "line1", "line2", "city", "district", "state", "pincode"].map(k => inv.buyer[k]).filter(Boolean).join(", ")}</p></div>
+    {inv.lines.map((l, n) => <div key={n} className="border-t border-line pt-2">
+      {row(`${l.name} × ${l.qty}`, rupees(l.total_paise))}
+      <p className="text-xs text-ink-soft">{rupees(l.unit_price_paise)} / {l.unit}{l.hsn_code ? ` · HSN ${l.hsn_code}` : ""} · Taxable {rupees(l.taxable_paise)} · GST {l.gst_rate_bps / 100}% ({inv.supply_type === "intra"
+        ? `CGST ${rupees(l.cgst_paise)} + SGST ${rupees(l.sgst_paise)}` : `IGST ${rupees(l.igst_paise)}`})</p>
+    </div>)}
+    <div className="border-t border-line pt-2">
+      {row("Items · ವಸ್ತುಗಳು", rupees(inv.totals.items_total_paise))}
+      {row("Delivery · ವಿತರಣೆ", rupees(inv.totals.delivery_fee_paise))}
+      {row("Total · ಒಟ್ಟು", rupees(inv.totals.grand_total_paise), true)}
+      <p className="text-xs text-ink-soft">Includes GST {rupees(inv.totals.tax_total_paise)}.</p>
+    </div>
+    {p?.platform_legal_name && <p className="text-xs text-ink-soft">{p.platform_legal_name}{p.platform_gstin ? ` · GSTIN ${p.platform_gstin}` : ""}{p.platform_address ? ` · ${p.platform_address}` : ""}</p>}
+    {p?.invoice_footer && <p className="text-xs text-ink-soft">{p.invoice_footer}</p>}
+  </section>;
+}
+
 function OrderScreen() {
   const { id = "" } = useParams();
   const [o, setO] = useState<Order | null>(null);
@@ -188,13 +227,13 @@ function OrderScreen() {
       <div className="mt-1 flex justify-between font-semibold"><span>Total (incl. GST {rupees(o.gst_included_paise)})</span><span>{o.total_display}</span></div>
       {o.delivery?.tracking_number && <p className="mt-2 text-sm">Shipped via {o.delivery.courier} · {o.delivery.tracking_number}</p>}
       {o.refunds.map((r, n) => <p key={n} className="text-sm">Refund {rupees(r.amount_paise)} ({r.status.replace(/_/g, " ")})</p>)}
-      {o.invoice_number && <p className="text-xs text-ink-soft">Invoice {o.invoice_number} — open it on agroai.live/mart.html#orders to print.</p>}
       <div className="mt-3 flex flex-wrap gap-2">
         {o.can_cancel && <button className={secondary} onClick={() => act(cancelOrder, "Why are you cancelling? Paid amounts are refunded.")}>Cancel order</button>}
         {o.can_return && <button className={secondary} onClick={() => act(requestReturn, "What is wrong with the item?")}>Request return</button>}
         <Link className={secondary} to={`/mart/help?order=${o.id}`}>Get help</Link>
       </div>
     </section>
+    {o.invoice_number && <InvoiceSection key={o.id} orderId={o.id} number={o.invoice_number} />}
   </div>;
 }
 
