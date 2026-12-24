@@ -16,6 +16,7 @@ from ..services.ai_service import (
 )
 
 logger = logging.getLogger(__name__)
+from ..services.public_limits import limit_by_ip
 router = APIRouter()
 
 MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
@@ -100,7 +101,7 @@ async def retrieve_similar_reference_images(req: SimilarImagesRequest):
     }
 
 
-@router.post("/identify-crop")
+@router.post("/identify-crop", dependencies=[limit_by_ip("identify_crop", 20)])
 async def identify_crop_only(
     image: UploadFile = File(...),
     farmer_hint: Optional[str] = Form(None),

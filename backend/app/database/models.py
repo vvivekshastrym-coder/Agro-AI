@@ -1627,7 +1627,8 @@ class DataRequest(Base):
     __tablename__ = 'data_requests'
 
     id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
-    user_id = Column(String, ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    # Empty for a web deletion request whose email or phone matches no account.
+    user_id = Column(String, ForeignKey('users.id', ondelete='CASCADE'), nullable=True, index=True)
     request_type = Column(String(30), nullable=False)  # 'export', 'delete'
     status = Column(String(30), default='pending', nullable=False)  # 'pending', 'processing', 'completed', 'rejected'
     details = Column(JSON, default=dict)

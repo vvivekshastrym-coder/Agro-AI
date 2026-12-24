@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from typing import Optional, List, Dict, Any
 import re
 
+from ..auth.deps import get_current_user
 from ..database.connection import get_db
 from ..database.models import (
     LogisticsPartnerApplication, TransportCompany, IndividualDriverVehicle,
@@ -64,6 +65,7 @@ async def list_available_verified_drivers(
     district: Optional[str] = Query(None),
     vehicle_type: Optional[str] = Query(None),
     db: Session = Depends(get_db),
+    user=Depends(get_current_user),
 ):
     """Returns ONLY admin-approved and active Individual Drivers and Company Drivers with approved vehicles.
     Pending, rejected, or suspended drivers/companies/vehicles are strictly hidden.

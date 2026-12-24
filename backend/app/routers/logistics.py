@@ -57,6 +57,7 @@ from ..database.models import (
 
 from .logistics_partners import router as partners_router
 
+from ..services.public_limits import limit_by_ip
 router = APIRouter()
 router.include_router(partners_router)
 
@@ -330,7 +331,7 @@ async def reverse_logistics_location(
     return await reverse_geocode_location(lat=lat, lon=lon)
 
 
-@router.post("/route")
+@router.post("/route", dependencies=[limit_by_ip("road_route", 30)])
 async def calculate_logistics_route(req: RouteCalculationRequest):
     """
     Calculates real road distance and travel duration between validated origin and destination coordinates.

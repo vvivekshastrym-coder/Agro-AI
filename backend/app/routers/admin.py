@@ -1814,9 +1814,9 @@ async def get_overview_metrics(admin: AdminUser = Depends(require_admin()), db: 
     pending_financial_tasks = db.query(PaymentOrder).join(User, PaymentOrder.user_id == User.id).filter(
         PaymentOrder.status.in_(["failed", "issue_reported"]), User.is_test == False
     ).count()
-    open_data_requests = db.query(DataRequest).join(User, DataRequest.user_id == User.id).filter(
+    open_data_requests = db.query(DataRequest).outerjoin(User, DataRequest.user_id == User.id).filter(
         DataRequest.status.in_(["pending", "processing", "OPEN", "ASSIGNED", "IN_PROGRESS"]),
-        User.is_test == False,
+        (User.id.is_(None)) | (User.is_test == False),
     ).count()
 
     pending_approvals = (

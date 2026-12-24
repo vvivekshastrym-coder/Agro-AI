@@ -15,6 +15,7 @@ from ..auth.deps import get_current_user, get_optional_current_user, get_authent
 from ..auth.entitlements import check_and_consume_entitlement
 
 logger = logging.getLogger(__name__)
+from ..services.public_limits import limit_by_ip
 router = APIRouter()
 
 # Answers produced without calling a paid model are not counted towards the spend estimate.
@@ -731,7 +732,7 @@ CROPS_KN = {
     "Groundnut": "ಕಡಲೆಕಾಯಿ", "Ragi": "ರಾಗಿ", "Other": "ಬೆಳೆ"
 }
 
-@router.get("/daily-report")
+@router.get("/daily-report", dependencies=[limit_by_ip("daily_report", 30)])
 async def get_daily_farm_report(
     location: str = "Mandya",
     crop: str = "Tomato",
@@ -748,10 +749,13 @@ async def get_daily_farm_report(
     from ..database.models import MarketPrice
 
     w_data = await get_current_weather(q=location)
-    temp_max = w_data.get("temp_max") or w_data.get("temp") or 29
-    humidity = w_data.get("humidity") or 65
-    wind_speed = w_data.get("wind_speed") or 10
-    condition = w_data.get("condition") or "partly cloudy"
+    temp_max = w_data.get("temp_max") if w_data.get("temp_max") is not None else w_data.get("temp")
+    humidity = w_data.get("humidity")
+    wind_speed = w_data.get("wind_speed")
+    condition = w_data.get("condition") or ""
+    weather_known = None not in (temp_max, humidity, wind_speed) and bool(condition)
+    if not weather_known:   # placeholders for the templates below; every weather sentence is replaced
+        temp_max = humidity = wind_speed = 0
     city_display = w_data.get("city") or location or "Mandya"
     today_str = datetime.now().strftime("%Y-%m-%d")
 
@@ -814,6 +818,16 @@ async def get_daily_farm_report(
         else:
             market_brief = "For the latest local crop prices, please check the Mandi tab in the application."
         quote = "Your dedication feeds the nation; may your harvest be as bountiful as your efforts."
+
+    if not weather_known:
+        summary, weather_brief, pest_brief, crop_action_brief = {
+            "kn": ("ಇಂದಿನ ಹವಾಮಾನ ಮಾಹಿತಿ ಲಭ್ಯವಿಲ್ಲ.", "ಹವಾಮಾನ ಮಾಹಿತಿ ಲಭ್ಯವಿಲ್ಲ.",
+                   "ಹವಾಮಾನ ಮಾಹಿತಿ ಇಲ್ಲದೆ ಕೀಟ ಮತ್ತು ರೋಗದ ಅಪಾಯವನ್ನು ಹೇಳಲಾಗದು.", "ನೀರಾವರಿ ನಿರ್ಧರಿಸುವ ಮೊದಲು ನಿಮ್ಮ ಹೊಲದ ಮಣ್ಣಿನ ತೇವಾಂಶ ಪರಿಶೀಲಿಸಿ."),
+            "hi": ("आज की मौसम जानकारी उपलब्ध नहीं है।", "मौसम जानकारी उपलब्ध नहीं है।",
+                   "मौसम जानकारी के बिना कीट और रोग का खतरा नहीं बताया जा सकता।", "सिंचाई तय करने से पहले अपने खेत की मिट्टी की नमी जाँचें।"),
+        }.get(language, ("Today's weather is not available.", "Weather information is not available.",
+                         "Pest and disease risk cannot be estimated without weather data.",
+                         "Check the soil moisture in your field before deciding on irrigation."))
 
     return {
         "available": True,

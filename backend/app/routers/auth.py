@@ -51,6 +51,7 @@ from ..services.sms_service import (
 
 logger = logging.getLogger(__name__)
 
+from ..services.public_limits import limit_by_ip
 router = APIRouter()
 
 _ENSURED_AUTH_TABLES: "weakref.WeakKeyDictionary[object, set[str]]" = weakref.WeakKeyDictionary()
@@ -1655,7 +1656,7 @@ async def delete_my_account(
     }
 
 
-@router.post("/delete-account-request")
+@router.post("/delete-account-request", dependencies=[limit_by_ip("delete_request", 5, 3600)])
 async def request_web_account_deletion(
     body: WebDeleteAccountRequest,
     db: Session = Depends(get_db)
@@ -1673,7 +1674,7 @@ async def request_web_account_deletion(
     note_text = body.reason or body.notes or "None"
     req_entry = DataRequest(
         id=str(uuid.uuid4()),
-        user_id=matched_user.id if matched_user else "external_web_request",
+        user_id=matched_user.id if matched_user else None,
         request_type="delete",
         status="pending",
         details={"identifier": clean_id, "reason": note_text, "source": "web_portal"},
