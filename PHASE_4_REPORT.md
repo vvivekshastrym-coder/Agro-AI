@@ -1,44 +1,32 @@
-# Phase 4 report: mart and seller (PARTIAL)
+# Phase 4 report (File 28: Mart and seller), 24 December 2026
 
-File 7 and File 24 were not available. Only File 27's Phase 4 gate was checked against the code on the release branch. Phase 4 is **not** complete and the gate is **not passed**.
+Files 7 and 24 were not available. As agreed, only the seller order flow and the commission records were checked. Nothing pushed or deployed; the live database was not touched.
+
+**Gate: NOT PASSED.**
 
 ## NOT WORKING
-- There is no rider system: no rider sign-up, no job offers, no first-accept-wins assignment. "Delivery" today means the seller ships and enters a courier and tracking number.
-- Cash orders: the seller keeps all the cash, and nothing records that the seller owes Agro AI the commission.
-- Your earlier File 7 work (category tiers, FSSAI gate, stricter approvals) is saved only as uncommitted files on `feature/mart-seller`, which is far behind. It is not on the release branch.
-- One old test still fails: login-screen wording in the OTP area (not mart, left alone).
+- There is no rider system: no sign-up, job offers or first-accept-wins assignment.
+- Cash orders: the seller keeps the cash, and nothing records the commission the seller owes Agro AI.
+- A seller who never accepts is not timed out, and there is no "delivery failed" step (both are in the refund rules; due in Phase 5).
+- Earlier File 7 work is still uncommitted on `feature/mart-seller` and is not on this branch.
+- One old backend test fails (login screen wording for OTP).
 
-## FIXED
-Four payout faults, each reproduced by a test before fixing:
-1. A refund after delivery did not lower the seller's payout.
-2. A fully refunded order could still be approved for payout.
-3. A cash order could be held, then approved and paid out, although the seller already had the cash.
-4. An undelivered order could be held, then approved and paid out.
-
-Also: a payout can no longer be approved while a refund request is waiting. A released payout's amounts are no longer rewritten by later refunds. The payout screen now warns not to send a bank transfer for online orders.
+## FIXED (on the branch, not live)
+- On a part refund the seller lost the whole refund while Agro AI kept the full commission. The commission is now reversed in proportion, rounded to the nearest paisa. A full refund leaves no commission.
 
 ## NOT TESTED
-- Anything from Files 7 and 24: not provided.
-- Real Cashfree split payment, and how a refund is divided between you and the seller. The refund request sent to Cashfree does not say how to divide it. This belongs to Phase 5.
-- The warning text on screen, a real phone, a real seller or buyer, real money.
-- The live database.
+- Files 7 and 24. Real Cashfree split payment and how a refund is divided there.
+- Payout lines already on the live database: a line is recalculated only when it is next refreshed, and released lines are never rewritten.
+- A real seller or buyer, real money, a real phone.
 
-## Gate results
-| Check | Result | Evidence |
+## Tests and results
+| Gate point | Result | Evidence |
 |---|---|---|
-| Order to delivery | PASS (server tests, local) for seller courier delivery | test_mart_phase2.py, seller order screen (commit 72eb28c) |
-| First-accept-wins rider assignment | FAIL: does not exist | no rider code in the mart |
-| Commission and ledger lines | FIXED for payouts; FAIL for cash-order commission | test_mart_payout_rules.py (new) |
+| Order to delivery (seller courier delivery) | PASS (local) | `test_mart_phase2.py` |
+| First-accept-wins rider assignment | FAIL: does not exist | no rider code |
+| Commission and ledger lines | FIXED for online part and full refunds; cash commission still not recorded | `test_mart_phase3.py`, `test_mart_payout_rules.py` |
+| All backend tests | 733 PASS, 1 FAIL (old) | `pytest backend/tests` |
 
-Full run: 708 passed, 1 failed (the OTP wording test). Admin build passes. Local test database only.
-
-## Open decisions for you
-1. **Part refunds:** Agro AI currently keeps the full commission and the whole refund comes out of the seller's share. Keep that?
-2. **Online payouts:** Cashfree pays the seller automatically through the split. Should "Release" only record Cashfree's transfer, or do you want to hold the money and pay sellers yourself?
-3. **Cash-order commission:** how should sellers pay it to you?
-4. Please paste Files 7 and 24 to build the rider flow. Should the saved File 7 work be brought onto the release branch? It makes some non-money approvals Super Admin only, which differs from your newer "only money approvals" rule.
-
-## Your manual steps
-- None new. Before any future release: back up the database, then run migrations 0029 and 0030.
-
-Mart ordering was not switched on. Nothing was deployed or pushed. No live data, keys or switches were changed.
+## Open decisions
+1. Should cash-order commission be taken from the seller's later online payouts, or collected separately?
+2. Do you want a rider system? It needs File 24 Part 3.

@@ -48,7 +48,9 @@ def test_refund_after_delivery_lowers_the_seller_payout(admins, gateway):
     assert held.status_code == 409 and P2.code(held) == "REFUND_REQUEST_PENDING", held.text
 
     assert client.post(f"{ADM}/refunds/{asked['id']}/approve", headers=admins["super"]).status_code == 200
-    assert _line(order["id"])[3] == net - 5000
+    # the seller gives back the refund, less the commission that is reversed with it
+    reversed_fee = (commission * 5000 * 2 + order["total_paise"]) // (2 * order["total_paise"])
+    assert _line(order["id"])[2:] == (commission - reversed_fee, net - 5000 + reversed_fee)
     assert _decide(admins, sid, "approve").status_code == 200
 
 

@@ -3,6 +3,7 @@ Disputes & Refunds, and Real-Order Analytics.
 """
 import uuid
 import time
+import pytest
 import jwt
 from fastapi.testclient import TestClient
 
@@ -13,7 +14,7 @@ from backend.app.database.connection import SessionLocal
 from backend.app.database.models import (
     AdminUser, AdminUserRole, MartCustomerOrder, MartCustomerOrderItem,
     MartSeller, MartProduct, MartCategory, User, UserRole,
-    MartPayment,
+    MartPayment, MartRefund,
 )
 
 client = TestClient(app)
@@ -242,3 +243,27 @@ def test_dispute_resolution_refund_and_real_analytics(monkeypatch):
     an_sel = client.get("/api/mart/v1/seller/analytics", headers=seller_hdr)
     assert an_sel.status_code == 200
     assert an_sel.json()["orders_total"] == 1
+
+
+@pytest.mark.parametrize("refund, commission, payout", [(0, 500, 9500), (4000, 300, 5700), (10000, 0, 0), (1, 500, 9499)])
+def test_commission_is_reversed_in_proportion_to_the_refund(refund, commission, payout):
+    seller_uid, _ = _mk_user()
+    cust_uid, _ = _mk_user()
+    _, order_id, total, comm = _seed_delivered_order(seller_uid, cust_uid)
+    assert (total, comm) == (10000, 500)
+
+    from backend.app.services import mart_phase3 as P3
+    db = SessionLocal()
+    try:
+        o = db.query(MartCustomerOrder).filter_by(id=order_id).first()
+        o.status = "delivered"
+        P3.ensure_settlement_for_order(db, o)
+        if refund:
+            db.add(MartRefund(order_id=order_id, amount_paise=refund, reason="test", status="processed"))
+            db.flush()
+        s = P3.ensure_settlement_for_order(db, o)
+        assert (s.commission_paise, s.net_payout_paise, s.refund_deducted_paise) == (commission, payout, refund)
+        assert o.commission_paise == 500      # the order keeps what was agreed at checkout
+    finally:
+        db.rollback()
+        db.close()

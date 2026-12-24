@@ -279,7 +279,9 @@ def ensure_settlement_for_order(db: Session, order: MartCustomerOrder) -> MartSe
     )
 
     gross = int(order.total_paise or 0)
-    comm = int(order.commission_paise or 0)
+    # Commission is reversed in proportion to what went back to the buyer (half up to the nearest paisa).
+    agreed = int(order.commission_paise or 0)
+    comm = agreed - (agreed * min(refunded, gross) * 2 + gross) // (2 * gross) if gross else agreed
     net = max(0, gross - comm - refunded)
 
     if s is None:
@@ -309,7 +311,8 @@ def ensure_settlement_for_order(db: Session, order: MartCustomerOrder) -> MartSe
         _log_settlement_event(db, s.id, None, init_status, "system", "system", f"Ledger created for order {order.order_number}")
     elif s.status not in ("released", "reversed"):
         s.refund_deducted_paise = refunded
-        s.net_payout_paise = max(0, s.gross_paise - s.commission_paise - s.tds_tcs_paise - refunded)
+        s.commission_paise = comm
+        s.net_payout_paise = max(0, s.gross_paise - comm - s.tds_tcs_paise - refunded)
         if s.status == "pending_delivery" and order.status == "delivered":
             prev = s.status
             s.status = "recorded_pod" if order.payment_method == "pod" else "eligible"
