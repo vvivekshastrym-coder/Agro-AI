@@ -1561,7 +1561,7 @@ async def create_google_session(user: User = Depends(get_current_user)):
 from ..database.models import (
     User, UserRole, Farm, Field as FarmField, DiagnosisReport,
     AgroGPTConversation, AgroGPTMessage, MartSavedItem, MartSellerProfile,
-    AdminUser, DataRequest
+    AdminUser, AdminUserRole, DataRequest
 )
 import datetime
 
@@ -1570,6 +1570,42 @@ class WebDeleteAccountRequest(BaseModel):
     identifier: str = Field(..., min_length=4, max_length=150)
     reason: Optional[str] = Field(None, max_length=500)
     notes: Optional[str] = Field(None, max_length=500)
+
+
+def _erase_contact_data(db: Session, existing, uid: str) -> None:
+    """Addresses, cart, AI context, app profile, waiting lists, sessions and driver papers.
+    Orders, bookings, payments and ledger rows are history and stay."""
+    from ..database import models as M
+    from ..services import driver_storage
+
+    def erase(model, *where) -> None:
+        if existing.has_table(model.__tablename__):
+            db.query(model).filter(*where).delete(synchronize_session=False)
+
+    if existing.has_table(M.MartCart.__tablename__):
+        carts = [c.id for c in db.query(M.MartCart.id).filter(M.MartCart.user_id == uid)]
+        erase(M.MartCartItem, M.MartCartItem.cart_id.in_(carts))
+    for model in (M.MartCart, M.MartAddress, M.FarmerAppProfile, M.MartWaitlist, M.LogisticsWaitlist,
+                  M.AppLaunchWaitlist, M.UserSession, M.DriverNotification):
+        erase(model, model.user_id == uid)
+    erase(M.AIContext, M.AIContext.farmer_id == uid)
+
+    if not existing.has_table(M.DriverProfile.__tablename__):
+        return
+    driver = db.query(M.DriverProfile).filter(M.DriverProfile.user_id == uid).first()
+    if driver is None:
+        return
+    # A driver with bookings or ledger entries is part of other people's records: left for the owner to decide.
+    for model in (M.LgBooking, M.LgLedgerEntry):
+        if existing.has_table(model.__tablename__) and db.query(model.driver_profile_id).filter(model.driver_profile_id == driver.id).first():
+            return
+    if existing.has_table(M.DriverKycDocument.__tablename__):
+        for doc in db.query(M.DriverKycDocument).filter(M.DriverKycDocument.driver_id == driver.id).all():
+            driver_storage.delete(doc.storage_key)
+            db.delete(doc)
+    for model in (M.DriverVehicle, M.DriverServiceArea, M.DriverGoodsType, M.DriverBankDetail, M.DriverAvailability):
+        erase(model, model.driver_id == driver.id)
+    db.delete(driver)
 
 
 @router.delete("/me")
@@ -1586,6 +1622,13 @@ async def delete_my_account(
       while preserving anonymized financial/order ledger integrity where required by law.
     """
     uid = user.id
+
+    # Deleting cannot be undone, and it would switch off the Super Admin's own panel access.
+    if db.query(AdminUser.id).filter(AdminUser.user_id == uid, AdminUser.is_active.is_(True),
+                                     AdminUser.role == AdminUserRole.super_admin).first():
+        raise HTTPException(status_code=409, detail={"error": {
+            "code": "SUPER_ADMIN_ACCOUNT",
+            "message": "This is the Super Admin account. Hand over Super Admin access before deleting it."}})
 
     # Saved pickup points and farm outlines hold exact farm coordinates. A database that never got one of
     # these tables has nothing to erase, and must not make account deletion fail.
@@ -1609,6 +1652,7 @@ async def delete_my_account(
     db.query(AgroGPTConversation).filter(AgroGPTConversation.farmer_id == uid).delete(synchronize_session=False)
 
     db.query(MartSavedItem).filter(MartSavedItem.user_id == uid).delete(synchronize_session=False)
+    _erase_contact_data(db, existing, uid)
 
     # 2. Deactivate seller and admin profiles if any
     seller = db.query(MartSellerProfile).filter(MartSellerProfile.user_id == uid).first()

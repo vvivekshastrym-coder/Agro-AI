@@ -48,20 +48,12 @@ interface ExcelJob {
   created_at?: string;
 }
 
+// Column headings only: example rows could be imported as real prices or farmers.
 const SAMPLE_CSV_TEMPLATES: Record<string, string> = {
-  mandi_prices: `commodity,variety,market_name,state,district,min_price,modal_price,max_price,unit
-Tomato,Hybrid,Mandya APMC,Karnataka,Mandya,1800,2200,2600,quintal
-Ragi (Finger Millet),Local,Mysore APMC,Karnataka,Mysore,3200,3500,3800,quintal
-Onion,Red,Yeshwanthpur APMC,Karnataka,Bangalore Urban,2100,2500,2900,quintal`,
-  mandi_markets: `market_name,district,state,market_type
-Channapatna APMC,Ramanagara,Karnataka,Principal Yard
-Srirangapatna Sub-Market,Mandya,Karnataka,Sub-Market Yard`,
-  camp_registrations: `farmer_name,phone,village,district,state
-Kempegowda M,9448012345,Maddur,Mandya,Karnataka
-Shanthamma R,9448054321,Malavalli,Mandya,Karnataka`,
-  advisories: `title,content,language
-Rabi Pulse Sowing Advisory,Apply Rhizobium bio-fertilizer seed treatment before sowing Bengal Gram in black cotton soils.,en
-ರಾಗಿ ಬೆಳೆ ನಿರ್ವಹಣೆ,ತೆನೆ ಕಟ್ಟುವ ಹಂತದಲ್ಲಿ ತೇವಾಂಶ ಕೊರತೆಯಾಗದಂತೆ ಎಚ್ಚರವಹಿಸಿ.,kn`
+  mandi_prices: 'commodity,variety,market_name,state,district,min_price,modal_price,max_price,unit\n',
+  mandi_markets: 'market_name,district,state,market_type\n',
+  camp_registrations: 'farmer_name,phone,village,district,state\n',
+  advisories: 'title,content,language\n'
 };
 
 export const FarmerDataExport: React.FC = () => {

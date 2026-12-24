@@ -1,52 +1,42 @@
-# Phase 1 report: PARTIAL (24 December 2026)
+# Phase 1 report (File 28: app and admin panel), 24 December 2026
 
-Done **without Files 5, 6, 12, 15 and 16**, from File 27's one-line descriptions, on the owner's instruction. Branch `release/file27`. Nothing deployed or pushed. The live database was not touched.
+Done without Files 5, 6, 12, 15 and 16. Not pushed or deployed. The live database was not touched.
 
-**Gate: NOT PASSED.** No backup, no data cleanup, and the detailed checklists were not available.
+**Gate: NOT PASSED.** No backup, so no data cleanup; the detailed checklists were not available.
 
 ## NOT WORKING
-- Database backup: the stored password is still rejected.
-- One backend test fails (app login screen wording, sign-in area).
-- Account deletion does not erase everything. It removes farms, diagnosis reports, chats, saved items and pins, and anonymises the login. Mart addresses and carts, driver applications and documents, transport bookings, seller applications and the Supabase sign-in record remain.
-- A Super Admin who deletes their own account loses admin access.
-- Android release build does not shrink or obfuscate code (`minifyEnabled false`).
+- Database backup: password rejected (Phase 0).
+- Account deletion still keeps: orders, bookings, payments and ledger rows (history); phone-booking consent records; driver papers for a driver who has bookings or ledger entries; seller applications and their documents; transport company applications; the Supabase sign-in record.
+- One old backend test fails (login screen wording for OTP).
+- Play Store signing is not set up on this computer.
 
-## FIXED
-| Fix | How it was checked |
-|---|---|
-| Delete account, privacy and terms links added to the app profile (English, Kannada) | Deleted a throwaway account on screen |
-| Web deletion form failed to have anywhere to put a request for an unknown email or phone (needs migration 0030) | Test |
-| Public endpoints had no request limit: deletion form, road route (paid Maps), crop identification, farm report | Test for the deletion form; others by the same code |
-| Approved drivers' names were readable without signing in | Test |
-| Farm report showed 29 °C, 65% and 10 km/h when weather was missing | Test |
-| Website showed about 80 lines of scripted farming advice as an AI reply when the assistant was unreachable | Script syntax checked; not tried in a browser |
-| Diagnosis says to ask the KVK or agriculture officer before spraying; Agro GPT screen says it can be wrong | Agro GPT text seen on screen; diagnosis text by build only |
-
-Tests: 702 pass, 1 fails. App and website build.
+## FIXED (on the branch, not live)
+- Account deletion now also erases saved addresses, cart, AI location context, app profile, waiting-list phone numbers, sessions, and driver application and documents (when the driver has no bookings or ledger entries). Server change: it reaches farmers only after a release.
+- The Super Admin can no longer delete their own account from the app by mistake.
+- The admin import box filled itself with made-up prices, names and phone numbers. It now shows column headings only.
+- The app's data is no longer included in Android backups.
 
 ## NOT TESTED
 - Fake data in the live database, row level security, storage rules.
-- That the web deletion form fails today on the live site: inferred from the database rules in the code.
-- Google Maps key restrictions in Google Cloud. In the code the key is used only by the server, with a daily and monthly budget cap.
-- Play Console items: data safety form, content rating, screenshots, account deletion URL.
-- Signed release build, real phone, phone OTP (DLT pending).
+- Deletion against the live Postgres database (tested on the local test database).
+- The APK and the delete-account link on a real phone.
+- Restrictions on the Firebase key in the app and on the server's Maps key (Google Cloud).
+- Phone OTP: DLT pending.
 
-## Checked and found in order
-- No private keys or passwords committed. The Firebase keys in the repository are public client keys.
-- Admin endpoints require an admin, apart from sign-in ones and a mandi evidence download protected by a signed token.
-- Android: target SDK 36, app data backup off, unencrypted traffic blocked except to the device itself, no storage permission.
+## Tests and results
+| Check | Result | Evidence |
+|---|---|---|
+| Backend tests | 723 PASS, 1 FAIL (old) | `pytest backend/tests` |
+| New deletion tests | PASS; the first two failed before the fix | `test_account_deletion_completeness.py` |
+| Admin build | PASS | `npm run build` |
+| Android release build | PASS, 18.2 MB (arm64) | `flutter build apk --release --split-per-abi` |
+| Diagnosis safety text (English, Kannada) and Agro GPT warning | PASS in code; not seen on a phone | `Diagnose.tsx`, `AgroGPT.tsx` |
+| Secret keys in app or admin source | None found by pattern search; the Firebase client key is public by design; the Maps key is used by the server only | source search |
 
-## Open, lower priority
-- Dataset status endpoints and the testing APK download are public.
-- The web deletion form accepts a request for anyone's email or phone: confirm identity before acting.
-- `android/app/google-services.json` is tracked: restrict its key to the app in Google Cloud.
+## Play Store items still open
+Release signing, data safety form, test track, and the decision on the "Pay on our website" button.
 
-## Decisions for you
-- What must account deletion erase, and what must be kept for law and accounts? Ask your accountant about orders and payments.
-- Should the public testing APK download stay?
-
-## Your steps before any deploy
-1. Back up the database.
-2. Run `supabase/migrations/0029_mart_refund_approval.sql` and `0030_data_request_without_account.sql`.
-3. Restrict the Firebase and Maps keys in Google Cloud.
-4. Review the new Kannada wording.
+## Open decisions and your steps
+1. Should driver papers be deleted even when the driver has bookings? How long must they be kept?
+2. In Google Cloud, restrict the Firebase key to the app and replace the expired Maps key.
+3. Fix the database password so a backup and the data cleanup can be done.
