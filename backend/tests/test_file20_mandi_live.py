@@ -407,3 +407,11 @@ def test_pdf_daily_limit(ctx, monkeypatch):
     codes = [_pdf_post(ctx["sa"], b"%PDF-1.4 stub").status_code for _ in range(mandi_pdf.MAX_PDFS_PER_DAY + 1)]
     assert codes[:-1] == [200] * mandi_pdf.MAX_PDFS_PER_DAY and codes[-1] == 429
     mandi_pdf._UPLOADS.clear()
+
+
+def test_farmers_see_one_category_name_for_built_in_and_admin_added_crops(ctx):
+    items = client.get("/api/markets/live/prices", params={"market_id": ctx["m1"]}).json()["items"]
+    mine = next(i for i in items if i["name"] == TOM)          # added with category "vegetable"
+    assert mine["category"] == "vegetable"
+    seen = {i["category"] for i in items}
+    assert not seen & {"Vegetables", "Fruits", "Cereals", "Pulses", "Oilseeds"}, seen

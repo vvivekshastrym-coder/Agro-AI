@@ -24,7 +24,7 @@ type Item = {
 };
 type MarketData = { market: { id: string; name: string; name_kn: string | null; district: string; state: string }; items: Item[]; old_price_days: number; generated_at: string; version: string };
 
-const CAT_KN: Record<string, string> = { vegetable: "ತರಕಾರಿ", fruit: "ಹಣ್ಣು", cereal: "ಧಾನ್ಯ", pulse: "ಬೇಳೆ", oilseed: "ಎಣ್ಣೆಬೀಜ", flower: "ಹೂವು", other: "ಇತರೆ" };
+const CAT_KN: Record<string, string> = { vegetable: "ತರಕಾರಿ", fruit: "ಹಣ್ಣು", cereal: "ಧಾನ್ಯ", pulse: "ಬೇಳೆ", oilseed: "ಎಣ್ಣೆಬೀಜ", flower: "ಹೂವು", other: "ಇತರೆ", Plantation: "ತೋಟದ ಬೆಳೆ", Spices: "ಸಾಂಬಾರ ಪದಾರ್ಥ", Millets: "ಸಿರಿಧಾನ್ಯ", Commercial: "ವಾಣಿಜ್ಯ ಬೆಳೆ" };
 const T = {
   en: {
     title: "Mandi Market", state: "State", district: "District", market: "Market (APMC)", chooseDistrict: "Choose district", chooseMarket: "Choose market",
@@ -187,7 +187,7 @@ export default function Market() {
             <div className="flex gap-2 overflow-x-auto pb-1" role="group" aria-label="Category">
               {["", ...cats].map((c) => (
                 <button key={c || "all"} onClick={() => setCategory(c)} aria-pressed={category === c}
-                  className={`pill ${category === c ? "!border-forest !bg-leaf-pale !text-forest" : ""}`}>{c ? (kn ? CAT_KN[c] || c : c) : t.all}</button>
+                  className={`pill capitalize ${category === c ? "!border-forest !bg-leaf-pale !text-forest" : ""}`}>{c ? (kn ? CAT_KN[c] || c : c) : t.all}</button>
               ))}
             </div>
           )}

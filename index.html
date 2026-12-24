@@ -8075,7 +8075,7 @@ async function fetchMandiPriceLegacy(marketName, commodity) {
    Every crop of the market is listed; a crop with no price says "Not updated yet" (never a guess).
    Trend and chart appear only when at least two real days are saved. The list reloads by itself when a
    price changes (a tiny change-token is checked every 30 s) and the last loaded prices stay for offline use. */
-const MANDI_LIVE_CAT_KN = { vegetable: 'ತರಕಾರಿ', fruit: 'ಹಣ್ಣು', cereal: 'ಧಾನ್ಯ', pulse: 'ಬೇಳೆ', oilseed: 'ಎಣ್ಣೆಬೀಜ', flower: 'ಹೂವು', other: 'ಇತರೆ' };
+const MANDI_LIVE_CAT_KN = { vegetable: 'ತರಕಾರಿ', fruit: 'ಹಣ್ಣು', cereal: 'ಧಾನ್ಯ', pulse: 'ಬೇಳೆ', oilseed: 'ಎಣ್ಣೆಬೀಜ', flower: 'ಹೂವು', other: 'ಇತರೆ', Plantation: 'ತೋಟದ ಬೆಳೆ', Spices: 'ಸಾಂಬಾರ ಪದಾರ್ಥ', Millets: 'ಸಿರಿಧಾನ್ಯ', Commercial: 'ವಾಣಿಜ್ಯ ಬೆಳೆ' };
 const MANDI_LIVE_T = {
   en: { search: 'Search crop in Kannada or English', all: 'All', notUpdated: 'Not updated yet', old: 'Old price', offline: 'Offline', min: 'Min', max: 'Max', modal: 'Most common',
         updated: 'Updated', ago: 'ago', justNow: 'just now', empty: 'No crops to show.', live: 'Updates by itself', loadFail: 'Could not load prices.', lastLoaded: 'Last loaded',
@@ -8150,7 +8150,7 @@ function mandiLiveRenderShell() {
              oninput="mandiLive.q=this.value;mandiLiveRenderList()" style="width:100%;padding:10px 12px;border:1.5px solid var(--line);border-radius:10px;font-size:13px;outline:none;margin-bottom:8px;">
       ${cats.length > 1 ? `<div style="display:flex;gap:6px;overflow-x:auto;padding-bottom:6px;" role="group" aria-label="Category">
         ${['', ...cats].map(c => `<button type="button" class="btn btn-outline" aria-pressed="${mandiLive.cat === c}" onclick="mandiLive.cat='${escHtml(c)}';mandiLiveRenderShell()"
-            style="padding:6px 12px;font-size:12px;white-space:nowrap;${mandiLive.cat === c ? 'border-color:var(--forest);background:#E8F5E9;color:var(--forest);' : ''}">${escHtml(c ? (kn ? (MANDI_LIVE_CAT_KN[c] || c) : c) : t.all)}</button>`).join('')}
+            style="padding:6px 12px;font-size:12px;white-space:nowrap;text-transform:capitalize;${mandiLive.cat === c ? 'border-color:var(--forest);background:#E8F5E9;color:var(--forest);' : ''}">${escHtml(c ? (kn ? (MANDI_LIVE_CAT_KN[c] || c) : c) : t.all)}</button>`).join('')}
       </div>` : ''}
       <div id="mandiLiveList" style="display:flex;flex-direction:column;gap:8px;margin-top:6px;"></div>
       <div id="mandiMonthlyArea" style="margin-top:8px;"></div>

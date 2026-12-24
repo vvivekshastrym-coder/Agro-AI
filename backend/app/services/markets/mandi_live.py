@@ -42,6 +42,15 @@ from .mandi_publish import best_rows, compute_warnings, display_label, farmer_vi
 
 CATEGORIES = ("vegetable", "fruit", "cereal", "pulse", "oilseed", "flower", "other")
 UNITS = ("kg", "quintal")
+# Built-in crops are stored as "Vegetables"; the admin form saves "vegetable". Farmers must see one filter,
+# and the screens' Kannada names are keyed on the singular form.
+_SINGULAR = {"vegetables": "vegetable", "fruits": "fruit", "cereals": "cereal", "pulses": "pulse",
+             "oilseeds": "oilseed", "flowers": "flower"}
+
+
+def category_label(category):
+    return _SINGULAR.get((category or "").strip().lower(), category)
+
 MAX_PRICE_PER_UNIT = {"kg": 5000.0, "quintal": 500000.0}   # sensible upper limits (rupees per unit)
 MAX_ROWS_PER_CALL = 400
 CALLS_PER_10_MIN = 60
@@ -558,7 +567,7 @@ def farmer_catalogue(db: Session, *, state: Optional[str] = None) -> Dict[str, A
         q = q.filter(func.lower(MandiMarket.state) == state.strip().lower())
     markets = [{"id": m.id, "name": m.market_name, "name_kn": m.name_kn, "district": m.district, "state": m.state, "taluk": m.taluk}
                for m in q.order_by(MandiMarket.district, MandiMarket.market_name).all()]
-    commodities = [{"name": c.canonical_name, "name_kn": c.name_kn, "category": c.category, "default_unit": c.default_unit}
+    commodities = [{"name": c.canonical_name, "name_kn": c.name_kn, "category": category_label(c.category), "default_unit": c.default_unit}
                    for c in db.query(MandiCommodity).filter(MandiCommodity.is_active == True).order_by(MandiCommodity.canonical_name).all()]  # noqa: E712
     return {"states": states, "markets": markets, "commodities": commodities, "categories": list(CATEGORIES)}
 
@@ -588,7 +597,7 @@ def farmer_market_prices(db: Session, *, market_id: str) -> Dict[str, Any]:
     for name in sorted(set(info) | set(by_comm)):
         c = info.get(name)
         rows = sorted(by_comm.get(name, []), key=lambda r: (r.reporting_date or r.market_date), reverse=True)
-        item: Dict[str, Any] = {"name": name, "name_kn": c.name_kn if c else None, "category": c.category if c else None,
+        item: Dict[str, Any] = {"name": name, "name_kn": c.name_kn if c else None, "category": category_label(c.category) if c else None,
                                 "default_unit": c.default_unit if c else None, "price": None, "age_days": None, "old": False,
                                 "trend": None, "series": []}
         if rows:
