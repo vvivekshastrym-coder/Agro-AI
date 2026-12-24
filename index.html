@@ -6671,85 +6671,11 @@ async function sendChat(preset, isVoice = false){
     saveCurrentConversationToHistory(isVoice ? 'Voice conversation' : msg, isVoice);
   }
 }
-function pickFallbackReply(msg){
-  const m = msg.trim().toLowerCase();
-  const isKn = currentLang === 'kn';
-  const isHi = currentLang === 'hi';
-  const crop = (farmerProfile && farmerProfile.crop) ? farmerProfile.crop : 'Tomato';
-  const village = (farmerProfile && farmerProfile.village) ? farmerProfile.village : 'Mandya';
-
-  // 1. Greeting
-  const greetings = ['hi', 'hello', 'hey', 'namaste', 'vanakkam', 'ram ram', 'kisan', 'agro'];
-  if (greetings.some(g => m === g || m.startsWith(g + ' ') || m.endsWith(' ' + g))) {
-    if (isKn) return `🌾 ನಮಸ್ಕಾರ! ನಾನು ಆಗ್ರೋ ಜಿಪಿಟಿ (Agro GPT).\nನಿಮ್ಮ ಹೊಲದ (${village}, ಬೆಳೆ: ${crop}) ಸಂಪೂರ್ಣ ಕೃಷಿ ಸಹಾಯಕ್ಕೆ ನಾನು ಇಲ್ಲಿದ್ದೇನೆ.\n• 🌿 ಎಲೆ ರೋಗ ತಪಾಸಣೆ\n• 📈 ಇಂದಿನ ಲೈವ್ ಮಂಡಿ ದರಗಳು\n• 🌦️ ಹವಾಮಾನ ಮತ್ತು ಸಿಂಪಡಣೆ ಸಲಹೆ\n• 🧪 ಗೊಬ್ಬರ ಹಾಗೂ ನೀರಾವರಿ ವೇಳಾಪಟ್ಟಿ\n\nನಿಮ್ಮ ಪ್ರಶ್ನೆಯನ್ನು ಇಲ್ಲಿ ಕೇಳಿ!`;
-    if (isHi) return `🌾 नमस्ते! मैं एग्रो जीपीटी (Agro GPT) हूँ।\nआपके खेत (${village}, फसल: ${crop}) से जुड़े किसी भी सवाल का जवाब पाने के लिए तैयार हूँ:\n• 🌿 पत्ती रोग व उपचार\n• 📈 लाइव मंडी भाव\n• 🌦️ मौसम व स्प्रे की सलाह\n• 🧪 खाद व सिंचाई समय सारिणी\n\nआप अपनी फसल या समस्या के बारे में पूछें!`;
-    return `🌾 Namaste! I'm Agro GPT, your AI agricultural companion.\nI have your farm context loaded (${village}, crop: ${crop}). How can I help you today?\n• 🌿 Leaf Disease Diagnosis & Spray Windows\n• 📈 Live APMC Mandi Rates & Trends\n• 🌦️ Hyperlocal Weather & Spray Advisory\n• 🧪 Fertilizer Dosage & Sowing Advice\n\nFeel free to ask any farming question!`;
-  }
-
-  // 2. Follow-up ("then", "next", "what next", "after that", "aur", "phir")
-  const followUps = ['then', 'then?', 'what next', 'next', 'after that', 'and then', 'aur', 'phir', 'aage kya', 'matte', 'aamele'];
-  if (followUps.some(f => m === f || m.startsWith(f + ' '))) {
-    const lastAiMsg = (typeof chatHistory !== 'undefined' && chatHistory.length) ? chatHistory[chatHistory.length - 1].text.toLowerCase() : '';
-    if (lastAiMsg.includes('blight') || lastAiMsg.includes('spot') || lastAiMsg.includes('disease') || lastAiMsg.includes('spray') || lastAiMsg.includes('ಚುಕ್ಕೆ') || lastAiMsg.includes('धब्बे')) {
-      if (isKn) return "🌿 ರೋಗ ನಿಯಂತ್ರಣಕ್ಕೆ ಮುಂದಿನ ಹಂತಗಳು:\n1. ⏰ ಸಿಂಪಡಣೆ: ಮುಂಜಾನೆ 6:30 ರಿಂದ 9:00 ರ ನಡುವೆ ಒಣ ಎಲೆಗಳ ಮೇಲೆ ಸಿಂಪಡಿಸಿ.\n2. ✂️ ನೈರ್ಮಲ್ಯ: ನೆಲ ಮುಟ್ಟುವ ರೋಗಪೀಡಿತ ಎಲೆಗಳನ್ನು ತೆಗೆದು ಸುಟ್ಟುಹಾಕಿ.\n3. 🔍 3-5 ದಿನಗಳ ನಂತರ ಹೊಸ ಚಿಗುರುಗಳಲ್ಲಿ ರೋಗ ಹರಡುವಿಕೆ ನಿಂತಿದೆಯೇ ನೋಡಿ.\n4. 🌱 7 ದಿನಗಳ ನಂತರ 19:19:19 (5 ಗ್ರಾಂ/ಲೀಟರ್) ಸಿಂಪಡಿಸಿ ಗಿಡಕ್ಕೆ ಚೈತನ್ಯ ನೀಡಿ.";
-      if (isHi) return "🌿 रोग नियंत्रण के लिए अगले कदम:\n1. ⏰ स्प्रे का समय: सुबह 6:30 से 9:00 बजे जब पत्तियां सूखी हों।\n2. ✂️ संक्रमित पत्तियां हटाएं: जमीन छूने वाली पत्तियों को काटकर नष्ट करें।\n3. 🔍 3-5 दिन बाद निरीक्षण करें कि फैलाव रुक गया है।\n4. 🌱 7 दिन बाद 19:19:19 (5 ग्राम/लीटर) का पर्णीय छिड़काव कर नए फुटाव को बढ़ावा दें।";
-      return "🌿 Next Action Plan for Disease Control:\n1. ⏰ Spray Timing: Apply early morning (6:30–9:00 AM) when foliage is dry.\n2. ✂️ Sanitation: Prune off and destroy lower infected leaves touching the soil bed.\n3. 🔍 Monitor: Check leaf borders in 3–5 days to verify the infection is checked.\n4. 🌱 Recovery Booster: After 7 days, spray 19:19:19 @ 5g/L + micronutrients to stimulate fresh healthy growth.";
-    }
-    if (isKn) return `🌱 ನಿಮ್ಮ ${crop} ಬೆಳೆಗೆ ಮುಂದಿನ ಹಂತ:\nನಿಮ್ಮ ಬೆಳೆ ಈಗ ಯಾವ ಹಂತದಲ್ಲಿದೆ?\n1. ಬಿತ್ತನೆ / ನಾಟಿ\n2. ಬೆಳವಣಿಗೆ ಮತ್ತು ಕಳೆ ನಿಯಂತ್ರಣ\n3. ಹೂವು ಮತ್ತು ಕಾಯಿ ಕಟ್ಟುವ ಹಂತ\n4. ಕೊಯ್ಲು ಮತ್ತು ಮಂಡಿ ಮಾರಾಟ\n\nನಿಮ್ಮ ಬೆಳೆಯ ಹಂತ ತಿಳಿಸಿದರೆ ಮುಂದಿನ ನಿಖರ ಕ್ರಮ ತಿಳಿಸುತ್ತೇನೆ.`;
-    if (isHi) return `🌱 आपकी ${crop} फसल के लिए अगला कदम:\nआपकी फसल वर्तमान में किस अवस्था में है?\n1. बुवाई या रोपाई\n2. वानस्पतिक बढ़वार व खरपतवार नियंत्रण\n3. फूल व फल लगने का समय\n4. कटाई व मंडी बिक्री\n\nअवस्था बताएं, मैं सटीक मार्गदर्शन दूंगा।`;
-    return `🌱 Next Steps for Your ${crop} Crop:\nWhich stage is your field currently at?\n1. Sowing / Transplanting\n2. Vegetative Growth & Weed Scouting\n3. Flowering & Fruit Setting\n4. Harvesting & APMC Mandi Sale\n\nTell me your stage, and I'll detail the immediate next practices.`;
-  }
-
-  // 3. Gratitude / acknowledgement
-  if (['ok', 'okay', 'thanks', 'thank you', 'dhanyawad', 'shukriya', 'dhanyavadagalu'].some(t => m === t || m.startsWith(t + ' '))) {
-    if (isKn) return "ಸಂತೋಷವಾಯಿತು! ನಿಮ್ಮ ಕೃಷಿ ಸಂಬಂಧಿತ ಯಾವುದೇ ಪ್ರಶ್ನೆಗಳಿಗೆ ನಾನು ಸದಾ ಲಭ್ಯ. ನಿಮ್ಮ ಬೆಳೆ ಹುಲುಸಾಗಿ ಬೆಳೆಯಲಿ! 🌾";
-    if (isHi) return "खुशी हुई आपकी मदद करके! किसी भी समय कीट, रोग, मौसम या मंडी भाव के लिए पूछें। आपकी फसल अच्छी हो! 🌾";
-    return "You're very welcome! Feel free to ask anytime for leaf diagnosis, spray timing, or mandi prices. Wishing you a healthy harvest! 🌾";
-  }
-
-  if(m.includes('yellow spot') || m.includes('patton') || m.includes('ಹಳದಿ ಚುಕ್ಕೆ') || m.includes('पीले धब्बे')){
-    if(isKn) return "🍅 ಟೊಮೆಟೊ ಎಲೆಗಳ ಮೇಲೆ ಹಳದಿ ಚುಕ್ಕೆಗಳು (ಅರ್ಲಿ ಬ್ಲೈಟ್):\n1. ಸಾವಯವ ಪರಿಹಾರ: ಬೇವಿನ ಎಣ್ಣೆ (10,000 ppm) 3-4 ಮಿ.ಲೀ ಪ್ರತಿ ಲೀಟರ್ ನೀರಿಗೆ ಬೆರೆಸಿ ಸಿಂಪಡಿಸಿ.\n2. ರಾಸಾಯನಿಕ ಪರಿಹಾರ: ಮ್ಯಾಂಕೋಜೆಬ್ 75% WP @ 2.5 ಗ್ರಾಂ/ಲೀಟರ್ ಅಥವಾ 1% ಬೋರ್ಡೊ ಮಿಶ್ರಣವನ್ನು ಮುಂಜಾನೆ (6:30–9:00 AM) ಸಿಂಪಡಿಸಿ.";
-    if(isHi) return "🍅 टमाटर की पत्तियों पर पीले धब्बे (अर्ली ब्लाइट):\n1. जैविक उपाय: नीम तेल (10,000 ppm) 3-4 मिली/लीटर पानी में मिलाकर छिड़काव करें।\n2. रासायनिक उपचार: मैंकोजेब 75% WP @ 2.5 ग्राम/लीटर या 1% बोर्डो मिश्रण का सुबह छिड़काव करें।";
-    return "🍅 Yellow Spots on Tomato Leaves (Early Blight):\n1. Remove lower infected leaves touching the soil.\n2. Organic Spray: Neem Oil (10,000 ppm) @ 3–4 ml/L.\n3. Fungicide Control: Foliar spray of Mancozeb 75% WP @ 2.5 g/L or 1% Bordeaux mixture during early morning (6:30–9:00 AM).";
-  }
-  if(m.includes('wheat') || m.includes('ಗೋಧಿ') || m.includes('गेहूं')){
-    if(isKn) return "🌾 ಗೋಧಿ ಬಿತ್ತನೆಗೆ ಸೂಕ್ತ ಸಮಯ (ಹಿಂಗಾರು ಹಂಗಾಮು):\n• ನವೆಂಬರ್ 1 ರಿಂದ ನವೆಂಬರ್ 25 ರೊಳಗೆ ಬಿತ್ತನೆ ಮಾಡುವುದು ಅತ್ಯುತ್ತಮ.\n• ಬೀಜದ ಪ್ರಮಾಣ: ಪ್ರತಿ ಎಕರೆಗೆ 40–45 ಕೆ.ಜಿ.\n• ಮೊದಲ ನೀರಾವರಿ: ಬಿತ್ತಿದ 21 ದಿನಗಳ ನಂತರ (CRI ಹಂತ) ತಪ್ಪದೇ ನೀರು ಹಾಯಿಸಿ.";
-    if(isHi) return "🌾 गेहूं बोने का सबसे अच्छा समय (रबी सीजन):\n• 1 नवंबर से 25 नवंबर के बीच बुवाई सर्वोत्तम है (अंकुरण तापमान 20°C–25°C)।\n• बीज दर: 40–45 किग्रा प्रति एकड़।\n• पहली सिंचाई बुवाई के 21 दिन बाद (CRI अवस्था) अवश्य करें।";
-    return "🌾 Best Time to Plant Wheat (Rabi Season):\n• Optimal Sowing Window: November 1st to November 25th (ideal temperature 20°C–25°C).\n• Seed Rate: 40–45 kg/acre.\n• Critical Irrigation: Apply first irrigation at Crown Root Initiation (21 days after sowing).";
-  }
-  if(m.includes('pm-kisan') || m.includes('pm kisan') || m.includes('scheme') || m.includes('ಯೋಜನೆ') || m.includes('योजना')){
-    if(isKn) return "🏛️ PM-KISAN ಸಮ್ಮಾನ್ ನಿಧಿ ಯೋಜನೆ:\n• ಸೌಲಭ್ಯ: ಅರ್ಹ ರೈತರಿಗೆ ವಾರ್ಷಿಕ ₹6,000 (ಮೂರು ಕಂತುಗಳಲ್ಲಿ ತಲಾ ₹2,000 ನೇರ ಬ್ಯಾಂಕ್ ಖಾತೆಗೆ).\n• ದಾಖಲೆಗಳು: ಆಧಾರ್ ಕಾರ್ಡ್, ಜಮೀನಿನ ಪಹಣಿ (RTC), ಬ್ಯಾಂಕ್ ಪಾಸ್‌ಬುಕ್.\n• ಅರ್ಜಿ ಸಲ್ಲಿಸಲು pmkisan.gov.in ಅಥವಾ ಹತ್ತಿರದ ರೈತ ಸಂಪರ್ಕ ಕೇಂದ್ರಕ್ಕೆ ಭೇಟಿ ನೀಡಿ.";
-    if(isHi) return "🏛️ PM-KISAN सम्मान निधि योजना:\n• लाभ: ₹6,000 प्रति वर्ष (₹2,000 की 3 किस्तों में सीधे बैंक खाते में)।\n• आवश्यक दस्तावेज: आधार कार्ड, भूमि रिकॉर्ड (खसरा/खतौनी/RTC), बैंक खाता।\n• आवेदन: pmkisan.gov.in पर 'New Farmer Registration' चुनें या नजदीकी CSC केंद्र जाएं।";
-    return "🏛️ How to Apply for PM-KISAN Scheme:\n• Benefit: ₹6,000/year in 3 installments of ₹2,000 via Direct Benefit Transfer.\n• Documents Needed: Aadhaar card, Land record (RTC/Pahani), Aadhaar-linked bank account.\n• Apply online at pmkisan.gov.in -> 'New Farmer Registration' and complete OTP e-KYC.";
-  }
-  if(m.includes('sugarcane') || m.includes('ಕಬ್ಬಿನ') || m.includes('ಕಬ್ಬು') || m.includes('गन्ने') || m.includes('गन्ना')){
-    if(isKn) return "🎋 ಕಬ್ಬಿನ ಬೆಳೆಗೆ ಪ್ರತಿ ಎಕರೆಗೆ ಯೂರಿಯಾ ಪ್ರಮಾಣ:\n• ಒಟ್ಟು ಶಿಫಾರಸು: ಪ್ರತಿ ಎಕರೆಗೆ 220 ರಿಂದ 250 ಕೆ.ಜಿ ಬೇವಿನ ಲೇಪಿತ ಯೂರಿಯಾ (3 ಕಂತುಗಳಲ್ಲಿ).\n• 1ನೇ ಕಂತು (30-45 ದಿನ): 75 ಕೆ.ಜಿ/ಎಕರೆ.\n• 2ನೇ ಕಂತು (60-75 ದಿನ): 75 ಕೆ.ಜಿ/ಎಕರೆ.\n• 3ನೇ ಕಂತು (90-110 ದಿನ - ಮಣ್ಣು ಏರಿಸುವಾಗ): 75–90 ಕೆ.ಜಿ/ಎಕರೆ.";
-    if(isHi) return "🎋 गन्ने के लिए प्रति एकड़ यूरिया की खुराक:\n• कुल आवश्यकता: 220 से 250 किग्रा नीम-लेपित यूरिया प्रति एकड़ (3 चरणों में)।\n• पहली खुराक (30-45 दिन): 75 किग्रा/एकड़।\n• दूसरी खुराक (60-75 दिन): 75 किग्रा/एकड़।\n• तीसरी खुराक (90-110 दिन - मिट्टी चढ़ाते समय): 75–90 किग्रा/एकड़।";
-    return "🎋 Urea Dose per Acre for Sugarcane:\n• Total Recommended Dose: 220 to 250 kg Neem-Coated Urea per acre split into 3 applications:\n  1. 30–45 days after planting (Tillering): 75 kg/acre.\n  2. 60–75 days after planting: 75 kg/acre.\n  3. 90–110 days after planting (Earthing-up): 75–90 kg/acre.";
-  }
-  if(m.includes('weather')||m.includes('rain')||m.includes('barish')||m.includes('mausam')||m.includes('ಹವಾಮಾನ')||m.includes('ಮಳೆ')){
-    if(isKn) return "🌦️ ಇಂದಿನ ಹವಾಮಾನ: ಸುಮಾರು 28°C ಮತ್ತು ಭಾಗಶಃ ಮೋಡವಿದೆ. ತೇವಾಂಶ 65% ಆಗಿದೆ. ಮುಂಜಾನೆ 6:30 ರಿಂದ 9:00 ರ ನಡುವೆ ಸಿಂಪಡಣೆಗೆ ಸೂಕ್ತ ಸಮಯ.";
-    if(isHi) return "🌦️ आज का मौसम: लगभग 28°C और आंशिक रूप से बादल छाए हैं। नमी 65% है। सुबह 6:30 से 9:00 बजे के बीच छिड़काव के लिए अनुकूल समय है।";
-    return "🌦️ Live Weather: It's 28°C and partly cloudy with 65% humidity. Early morning (6:30 - 9:00 AM) is optimal for crop spraying.";
-  }
-  if(m.includes('mandi')||m.includes('price')||m.includes('rate')||m.includes('bhaav')||m.includes('ಮಂಡಿ')||m.includes('ದರ')||m.includes('ಬೆಲೆ')){
-    if(isKn) return "📈 ಮಂಡ್ಯ ಮತ್ತು ಕೋಲಾರ ಎಪಿಎಂಸಿ ಮಂಡಿಯಲ್ಲಿ ಟೊಮೆಟೊ ₹1,600/ಕ್ವಿಂಟಾಲ್ ದರದಲ್ಲಿದೆ. ಸಂಪೂರ್ಣ ದರಗಳಿಗಾಗಿ ಮಂಡಿ ಮೆನು ತೆರೆಯಿರಿ.";
-    if(isHi) return "📈 मंड्या और कोलार एपीएमसी मंडी में टमाटर ₹1,600/क्विंटल पर कारोबार कर रहा है। सभी मंडियों के भाव देखने के लिए मंडी टैब खोलें।";
-    return "📈 Tomato is currently trading at ₹1,600/quintal in Kolar & Mandya APMC. Open the Mandi tab for live observations across all APMC markets.";
-  }
-  if(m.includes('diagnos')||m.includes('crop')||m.includes('leaf')||m.includes('disease')||m.includes('bimari')||m.includes('ರೋಗ')||m.includes('ತಪಾಸಣೆ')){
-    if(isKn) return "🌿 ನಿಮ್ಮ ಬೆಳೆಗೆ ರೋಗ ತಪಾಸಣೆ ಮಾಡಲು 'ರೋಗ ತಪಾಸಣೆ' ಮೆನುವಿನಲ್ಲಿ ಎಲೆಯ ಫೋಟೋ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ. AI ಮಾದರಿಯು ರೋಗ ಪತ್ತೆಹಚ್ಚಿ ಸಾವಯವ ಮತ್ತು ರಾಸಾಯನಿಕ ಚಿಕಿತ್ಸೆ ನೀಡುತ್ತದೆ.";
-    if(isHi) return "🌿 अपनी फसल की जांच के लिए 'रोग निदान' टैब में पत्ती की फोटो अपलोड करें। हमारा AI रोग की पहचान कर जैविक और रासायनिक उपचार बताएगा।";
-    return "🌿 You can upload a leaf photo in the Diagnose tab. Agro AI will detect the pathogen and recommend organic and chemical treatments.";
-  }
-  if(m.includes('fertilizer')||m.includes('khad')||m.includes('ಗೊಬ್ಬರ')||m.includes('ಯೂರಿಯಾ')){
-    if(isKn) return "🌾 ನಿಮ್ಮ ಬೆಳೆಗೆ ಸಮತೋಲಿತ NPK 19:19:19 ಮತ್ತು ಬೇವಿನ ಹಿಂಡಿ ಬಳಸುವುದು ಉತ್ತಮ ಎಲೆ ಮತ್ತು ಬೇರಿನ ಬೆಳವಣಿಗೆಗೆ ಸಹಕಾರಿಯಾಗಿದೆ.";
-    if(isHi) return "🌾 संतुलित फसल पोषण के लिए NPK 19:19:19 और नीम खली का प्रयोग करें जिससे जड़ों और पत्तियों का मजबूत विकास हो सके।";
-    return "🌾 For balanced nutrition, apply NPK 19:19:19 water-soluble foliar spray @ 5g/L with neem cake basal nutrition.";
-  }
-  if(isKn) return "ನಮಸ್ಕಾರ! ನಾನು ಆಗ್ರೋ ಜಿಪಿಟಿ (Agro GPT). ಹವಾಮಾನ, ಮಂಡಿ ದರ, ಬೆಳೆ ರೋಗ ಮತ್ತು ಕೃಷಿ ಸಲಹೆಗಳಿಗಾಗಿ ನಾನು ನಿಮಗೆ ಸಹಾಯ ಮಾಡಬಲ್ಲೆ.";
-  if(isHi) return "नमस्ते! मैं एग्रो जीपीटी (Agro GPT) हूँ। मैं मौसम, मंडी भाव, फसल रोग निदान और कृषि सलाह में आपकी सहायता कर सकता हूँ।";
-  return "Namaste! I'm Agro GPT. I can assist you with hyperlocal weather, live mandi prices, leaf disease diagnosis, and agronomy advice.";
+function pickFallbackReply(){
+  // Never present a scripted answer as an AI reply.
+  if (currentLang === 'kn') return 'ಈಗ Agro GPT ಅನ್ನು ಸಂಪರ್ಕಿಸಲಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಇಂಟರ್ನೆಟ್ ಪರಿಶೀಲಿಸಿ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.';
+  if (currentLang === 'hi') return 'अभी Agro GPT से संपर्क नहीं हो सका। कृपया इंटरनेट जाँचकर फिर कोशिश करें।';
+  return 'Agro GPT could not be reached just now. Please check your internet and try again.';
 }
 
 function renderDailyWaBanner() {
