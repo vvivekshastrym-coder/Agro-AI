@@ -2552,7 +2552,7 @@ class MartRefund(Base):
     payment_id = Column(String, ForeignKey('mart_payments.id'), nullable=True)
     amount_paise = Column(Integer, nullable=False)
     reason = Column(String(300), nullable=True)
-    status = Column(String(20), default='pending', nullable=False)  # pending|processed|failed|manual_pending|manual_done
+    status = Column(String(20), default='pending', nullable=False)  # requested|rejected|pending|processed|failed|manual_pending|manual_done
     gateway_refund_id = Column(String(64), unique=True, nullable=True)
     reference = Column(String(120), nullable=True)
     initiated_by = Column(String, nullable=True)

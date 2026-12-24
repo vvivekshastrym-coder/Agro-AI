@@ -114,6 +114,9 @@ async def admin_resolve_dispute(
     disp = db.query(MartDispute).filter(MartDispute.id == dispute_id[:64]).first()
     if disp is None:
         raise _err(404, "DISPUTE_NOT_FOUND", "Dispute not found.")
+    if body.decision == "resolved_refund" and A._role(a) != "super_admin":
+        raise _err(403, "ROLE_FORBIDDEN",
+                   "Only a Super Admin can approve a refund. You can request one from the order page.")
     try:
         P3.resolve_dispute(
             db, disp, admin_user_id=a.user_id, decision=body.decision,

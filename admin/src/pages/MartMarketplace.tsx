@@ -555,6 +555,9 @@ const OrderDetail: React.FC<{ id: string; run: RunFn; onBack: () => void }> = ({
   if (!o) return <div className={card}>Loading…</div>;
   const act = (url: string, body: Json, ok: string) => run(async () => { setO((await call(`/orders/${id}${url}`, 'POST', body)).order); }, ok);
   const paise = amount ? Math.round(Number(amount) * 100) : undefined;
+  const decide = (refundId: string, what: 'approve' | 'reject', body: Json = {}) =>
+    run(async () => { setO((await call(`/refunds/${refundId}/${what}`, 'POST', body)).order); }, what === 'approve' ? 'Refund approved.' : 'Refund rejected.');
+  const verb = o.can_approve_refunds ? 'Refund' : 'Request refund';
   return (
     <div className="space-y-4">
       <button onClick={onBack} className="text-sm font-semibold text-[#1F4D2B] underline">← All orders</button>
@@ -575,7 +578,13 @@ const OrderDetail: React.FC<{ id: string; run: RunFn; onBack: () => void }> = ({
         <h3 className="font-semibold">Payments & refunds</h3>
         {o.payments.length === 0 ? <p className="text-sm text-[#6B7280]">No online payment (Pay on Delivery).</p> : o.payments.map((p: Json) => (
           <p key={p.id} className="text-sm">{p.provider} {p.gateway_order_id} · {p.gateway_payment_id || 'not paid'} · <Badge s={p.status} /> {rupees(p.amount_paise)} (refunded {rupees(p.refunded_paise)}){p.failure_reason ? ` · ${p.failure_reason}` : ''}</p>))}
-        {o.refunds.map((r: Json, i: number) => <p key={i} className="text-sm">Refund {rupees(r.amount_paise)} · <Badge s={r.status} /> · {fmt(r.created_at)}</p>)}
+        {o.refunds.map((r: Json) => (
+          <div key={r.id} className="text-sm">Refund {rupees(r.amount_paise)} · <Badge s={r.status} /> · {fmt(r.created_at)}{r.reason ? ` · ${r.reason}` : ''}
+            {r.status === 'requested' && (o.can_approve_refunds ? <span className="ml-2 inline-flex gap-2">
+              <button onClick={() => window.confirm(`Approve the refund of ${rupees(r.amount_paise)}?`) && void decide(r.id, 'approve')} className={`${btn} bg-emerald-50 text-emerald-700`}>Approve</button>
+              <button disabled={reason.length < 3} title="Write the reason below first" onClick={() => void decide(r.id, 'reject', { reason })} className={`${btn} bg-red-50 text-red-700`}>Reject</button></span>
+              : <span className="ml-2 text-amber-800">Waiting for Super Admin approval</span>)}
+          </div>))}
         <p className="mt-1 text-xs text-[#6B7280]">Refundable now: {rupees(o.refundable_paise)}</p>
       </div>
       <div className={card}>
@@ -583,13 +592,13 @@ const OrderDetail: React.FC<{ id: string; run: RunFn; onBack: () => void }> = ({
         <textarea className={`${input} mt-2`} rows={2} placeholder="Reason / note (required, shown in the audit log)" value={reason} onChange={e => setReason(e.target.value)} />
         <div className="mt-2 flex flex-wrap items-center gap-2">
           {['pending_payment', 'confirmed', 'accepted', 'packed', 'shipped'].includes(o.status) &&
-            <button disabled={reason.length < 3} onClick={() => window.confirm('Cancel this order? Paid amounts are refunded automatically.') && void act('/cancel', { reason }, 'Order cancelled.')} className={`${btn} bg-red-50 text-red-700`}><XCircle size={14} />Cancel order</button>}
+            <button disabled={reason.length < 3} onClick={() => window.confirm(o.can_approve_refunds ? 'Cancel this order? Paid amounts are refunded automatically.' : 'Cancel this order? Any refund waits for Super Admin approval.') && void act('/cancel', { reason }, 'Order cancelled.')} className={`${btn} bg-red-50 text-red-700`}><XCircle size={14} />Cancel order</button>}
           {o.status === 'return_requested' && <>
             <button disabled={reason.length < 3} onClick={() => void act('/return-decision', { approve: true, note: reason, ...(paise ? { refund_paise: paise } : {}) }, 'Return approved.')} className={`${btn} bg-emerald-50 text-emerald-700`}><CheckCircle2 size={14} />Approve return</button>
             <button disabled={reason.length < 3} onClick={() => void act('/return-decision', { approve: false, note: reason }, 'Return rejected.')} className={`${btn} bg-red-50 text-red-700`}>Reject return</button></>}
           {o.refundable_paise > 0 && ['delivered', 'returned', 'cancelled', 'return_requested', 'shipped'].includes(o.status) && <>
             <input className={`${input} w-32`} type="number" min="0" step="0.01" placeholder="₹ (blank = full)" value={amount} onChange={e => setAmount(e.target.value)} />
-            <button disabled={reason.length < 3} onClick={() => window.confirm(`Refund ${paise ? rupees(paise) : 'the full remaining amount'}?`) && void act('/refund', { reason, ...(paise ? { amount_paise: paise } : {}) }, 'Refund created.')} className={`${btn} bg-[#1F4D2B] text-white`}>Refund</button></>}
+            <button disabled={reason.length < 3} onClick={() => window.confirm(`${verb} ${paise ? rupees(paise) : 'the full remaining amount'}?`) && void act('/refund', { reason, ...(paise ? { amount_paise: paise } : {}) }, o.can_approve_refunds ? 'Refund created.' : 'Sent to the Super Admin for approval.')} className={`${btn} bg-[#1F4D2B] text-white`}>{verb}</button></>}
         </div>
       </div>
       <div className={card}>

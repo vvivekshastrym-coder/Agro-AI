@@ -606,20 +606,35 @@ def refundable_paise(db: Session, o: MartCustomerOrder) -> int:
         pay = db.query(MartPayment).filter(MartPayment.order_id == o.id, MartPayment.status == "captured").first()
         return (pay.amount_paise - pay.refunded_paise) if pay else 0
     if o.payment_status == "cod_collected":
-        done = sum(r.amount_paise for r in db.query(MartRefund).filter(MartRefund.order_id == o.id).all())
+        done = sum(r.amount_paise for r in db.query(MartRefund).filter(
+            MartRefund.order_id == o.id, MartRefund.status.notin_(("requested", "rejected"))).all())
         return o.total_paise - done
     return 0
 
 
 def refund_order(db: Session, o: MartCustomerOrder, amount: Optional[int], reason: str, *, actor_id: Optional[str],
-                 actor_type: str) -> Optional[MartRefund]:
-    """Full refund when amount is None. Online → gateway refund (reverses the seller transfer); PoD → manual refund."""
+                 actor_type: str, hold: bool = False) -> Optional[MartRefund]:
+    """Full refund when amount is None. Online → gateway refund (reverses the seller transfer); PoD → manual refund.
+
+    hold=True records a request only: no money moves until a Super Admin approves it (approve_refund)."""
     left = refundable_paise(db, o)
     if left <= 0:
         return None
     amount = left if amount is None else int(amount)
     if amount <= 0 or amount > left:
         raise RuleError(422, "INVALID_REFUND_AMOUNT", f"Refund must be between ₹0.01 and {C.rupees(left)}.")
+    if actor_type == "admin" and db.query(MartRefund).filter(MartRefund.order_id == o.id,
+                                                            MartRefund.status == "requested").first():
+        raise RuleError(409, "REFUND_REQUEST_PENDING",
+                        "A refund request for this order is waiting. A Super Admin must approve or reject it first.")
+    if hold:
+        pay = db.query(MartPayment).filter(MartPayment.order_id == o.id, MartPayment.status == "captured").first()
+        rf = MartRefund(order_id=o.id, payment_id=pay.id if pay else None, amount_paise=amount, reason=reason[:300],
+                        status="requested", initiated_by=actor_id)
+        db.add(rf)
+        C.audit(db, actor_id=actor_id, actor_type=actor_type, action="refund.requested", entity="order", entity_id=o.id,
+                details={"amount_paise": amount})
+        return rf
     if o.payment_method == "online":
         pay = db.query(MartPayment).filter(MartPayment.order_id == o.id, MartPayment.status == "captured").first()
         try:
@@ -645,9 +660,37 @@ def refund_order(db: Session, o: MartCustomerOrder, amount: Optional[int], reaso
     return rf
 
 
+def approve_refund(db: Session, o: MartCustomerOrder, rf: MartRefund, *, actor_id: str) -> bool:
+    """Super Admin approval of a requested refund. False: the gateway refused, the request stays open to retry."""
+    left = refundable_paise(db, o)
+    if rf.amount_paise > left:
+        raise RuleError(422, "INVALID_REFUND_AMOUNT", f"Only {C.rupees(max(left, 0))} can still be refunded.")
+    if o.payment_method == "online":
+        pay = db.query(MartPayment).filter(MartPayment.order_id == o.id,
+                                           MartPayment.status == "captured").with_for_update().first()
+        try:
+            # The id comes from the request, so retrying after a lost reply cannot pay twice.
+            g = G.refund(pay.gateway_order_id, f"RF{rf.id.replace('-', '')[:24]}", rf.amount_paise, rf.reason or "refund")
+        except G.GatewayError as e:
+            rf.reference = str(e)[:120]
+            C.audit(db, actor_id=actor_id, actor_type="admin", action="refund.failed", entity="order", entity_id=o.id,
+                    details={"amount_paise": rf.amount_paise})
+            return False
+        rf.status = "processed" if g.get("status") == "processed" else "pending"
+        rf.gateway_refund_id, rf.reference = g.get("id"), None
+        pay.refunded_paise += rf.amount_paise
+        o.payment_status = "refunded" if pay.refunded_paise >= pay.amount_paise else "partially_refunded"
+    else:
+        rf.status = "manual_pending"
+        o.payment_status = "refunded" if rf.amount_paise >= left else "partially_refunded"
+    C.audit(db, actor_id=actor_id, actor_type="admin", action="refund.approved", entity="order", entity_id=o.id,
+            details={"amount_paise": rf.amount_paise, "status": rf.status})
+    return True
+
+
 # ─── Cancellation, fulfilment, returns ───────────────────────────────────────
 def cancel_order(db: Session, o: MartCustomerOrder, *, by: str, actor_id: Optional[str], reason: str,
-                 allowed: Tuple[str, ...]) -> None:
+                 allowed: Tuple[str, ...], hold_refund: bool = False) -> None:
     if o.status not in allowed:
         raise RuleError(409, "CANNOT_CANCEL", f"This order can no longer be cancelled ({STATUS_LABELS.get(o.status, o.status)}).")
     restock = o.status in RESTOCK_STATUSES
@@ -659,7 +702,7 @@ def cancel_order(db: Session, o: MartCustomerOrder, *, by: str, actor_id: Option
         o.payment_status = "not_required"
     elif o.payment_status == "cod_pending":
         o.payment_status = "not_required"
-    refund_order(db, o, None, f"order cancelled by {by}", actor_id=actor_id, actor_type=by)
+    refund_order(db, o, None, f"order cancelled by {by}", actor_id=actor_id, actor_type=by, hold=hold_refund)
 
 
 def seller_advance(db: Session, o: MartCustomerOrder, action: str, *, actor_id: str, courier: Optional[str] = None,
@@ -706,10 +749,11 @@ def request_return(db: Session, o: MartCustomerOrder, reason: str, actor_id: str
 
 
 def decide_return(db: Session, o: MartCustomerOrder, approve: bool, refund_paise: Optional[int], note: str,
-                  actor_id: str) -> None:
+                  actor_id: str, hold_refund: bool = False) -> None:
     if approve:
         _transition(db, o, ("return_requested",), "returned", actor_id=actor_id, actor_type="admin", reason=note)
-        refund_order(db, o, refund_paise, f"return approved: {note}", actor_id=actor_id, actor_type="admin")
+        refund_order(db, o, refund_paise, f"return approved: {note}", actor_id=actor_id, actor_type="admin",
+                     hold=hold_refund)
     else:
         _transition(db, o, ("return_requested",), "delivered", actor_id=actor_id, actor_type="admin",
                     reason=f"return rejected: {note}")
@@ -783,7 +827,9 @@ def order_view(db: Session, o: MartCustomerOrder, *, viewer: str) -> Dict[str, A
         "seller": {"seller_code": seller.seller_code, "business_name": seller.business_name} if seller else None,
         "delivery": {"status": d.status, "courier": d.courier, "tracking_number": d.tracking_number,
                      "shipped_at": C.ts(d.shipped_at), "delivered_at": C.ts(d.delivered_at)} if d else None,
-        "refunds": [{"amount_paise": r.amount_paise, "status": r.status, "created_at": C.ts(r.created_at)} for r in refunds],
+        "refunds": [{"amount_paise": r.amount_paise, "status": r.status, "created_at": C.ts(r.created_at),
+                     **({"id": r.id, "reason": r.reason} if viewer == "admin" else {})}
+                    for r in refunds if viewer == "admin" or r.status != "rejected"],
         "timeline": [{"status": e.to_status, "label": STATUS_LABELS.get(e.to_status, e.to_status), "at": C.ts(e.created_at),
                       "by": e.actor_type, "note": e.reason if viewer != "customer" or e.actor_type != "system" else None}
                      for e in events],

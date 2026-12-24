@@ -8,10 +8,12 @@ from fastapi.testclient import TestClient
 
 from backend.app.main import app
 from backend.app.auth import deps
+from backend.app.services import mart_payments as G
 from backend.app.database.connection import SessionLocal
 from backend.app.database.models import (
     AdminUser, AdminUserRole, MartCustomerOrder, MartCustomerOrderItem,
     MartSeller, MartProduct, MartCategory, User, UserRole,
+    MartPayment,
 )
 
 client = TestClient(app)
@@ -171,7 +173,7 @@ def test_delivery_vehicle_suitability_and_pod():
     assert cust_del.json()["delivery"]["pod_recipient_name"] == "Mahesh Farmer"
 
 
-def test_dispute_resolution_refund_and_real_analytics():
+def test_dispute_resolution_refund_and_real_analytics(monkeypatch):
     seller_uid, seller_hdr = _mk_user()
     cust_uid, cust_hdr = _mk_user()
     _, admin_hdr = _mk_user(UserRole.admin, AdminUserRole.super_admin)
@@ -196,7 +198,25 @@ def test_dispute_resolution_refund_and_real_analytics():
     assert s_resp.status_code == 200
     assert s_resp.json()["dispute"]["status"] == "seller_responded"
 
-    # Admin resolves with refund
+    # The order was paid online, so the refund must go to the gateway with the right arguments
+    sent = []
+    def fake_refund(order_id, refund_id, amount_paise, note):
+        sent.append((order_id, amount_paise))
+        return {"id": refund_id, "status": "processed"}
+    monkeypatch.setattr(G, "refund", fake_refund)
+    db = SessionLocal()
+    db.add(MartPayment(order_id=order_id, provider="cashfree", gateway_order_id=f"GW{order_id}",
+                       amount_paise=total, status="captured", refunded_paise=0))
+    db.commit()
+    db.close()
+
+    _, staff_hdr = _mk_user(UserRole.admin, AdminUserRole.admin)
+    blocked = client.post(f"/api/admin/mart/v1/disputes/{dispute_id}/resolve",
+                          json={"decision": "resolved_refund", "notes": "Partial refund", "approved_refund_paise": 5000},
+                          headers=staff_hdr)
+    assert blocked.status_code == 403 and not sent
+
+    # Super Admin resolves with refund
     adm_res = client.post(
         f"/api/admin/mart/v1/disputes/{dispute_id}/resolve",
         json={"decision": "resolved_refund", "notes": "Partial refund approved", "approved_refund_paise": 5000},
@@ -205,6 +225,7 @@ def test_dispute_resolution_refund_and_real_analytics():
     assert adm_res.status_code == 200
     assert adm_res.json()["dispute"]["status"] == "resolved_refund"
     assert adm_res.json()["dispute"]["approved_refund_paise"] == 5000
+    assert sent == [(f"GW{order_id}", 5000)]
 
     # Real analytics endpoints return structured data
     an_adm = client.get("/api/admin/mart/v1/analytics?include_test=true", headers=admin_hdr)

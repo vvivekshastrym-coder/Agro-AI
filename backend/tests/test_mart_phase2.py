@@ -597,7 +597,19 @@ def test_cancel_refund_fulfilment_invoice_and_return(admins, gateway):
                     json={"approve": True, "note": "Photo shows a broken handle"})
     assert r.status_code == 200, r.text
     ao = r.json()["order"]
-    assert ao["status"] == "returned" and ao["refunds"][0]["status"] == "manual_pending"
+    # support can only ask: nothing is paid out until the Super Admin approves
+    assert ao["status"] == "returned" and ao["refunds"][0]["status"] == "requested"
+    assert ao["can_approve_refunds"] is False and ao["payment_status"] == "cod_collected"
+    asked = ao["refunds"][0]["id"]
+    for who in ("support", "admin"):
+        assert client.post(f"/api/admin/mart/v1/refunds/{asked}/approve", headers=admins[who]).status_code == 403
+        assert client.post(f"/api/admin/mart/v1/refunds/{asked}/reject", headers=admins[who],
+                           json={"reason": "no"*3}).status_code == 403
+    r = client.post(f"/api/admin/mart/v1/orders/{oid}/refund", headers=admins["super"], json={"reason": "again"})
+    assert r.status_code == 409 and code(r) == "REFUND_REQUEST_PENDING"
+    r = client.post(f"/api/admin/mart/v1/refunds/{asked}/approve", headers=admins["super"])
+    assert r.status_code == 200 and r.json()["order"]["refunds"][0]["status"] == "manual_pending"
+    assert client.post(f"/api/admin/mart/v1/refunds/{asked}/approve", headers=admins["super"]).status_code == 404
     refund_id = client.get("/api/admin/mart/v1/refunds", headers=admins["support"], params={"status": "manual_pending"}).json()["refunds"]
     refund_id = next(x["id"] for x in refund_id if x["order_id"] == oid)
     assert client.post(f"/api/admin/mart/v1/refunds/{refund_id}/manual-done", headers=admins["admin"],
@@ -619,8 +631,32 @@ def test_partial_refund_after_delivery(admins, gateway):
     r = client.post(f"/api/admin/mart/v1/orders/{oid}/refund", headers=admins["admin"], json={"amount_paise": total + 1, "reason": "too much"})
     assert r.status_code == 422 and code(r) == "INVALID_REFUND_AMOUNT"
     r = client.post(f"/api/admin/mart/v1/orders/{oid}/refund", headers=admins["admin"], json={"amount_paise": 5000, "reason": "one item damaged"})
+    assert r.status_code == 200, r.text
+    asked = r.json()["order"]["refunds"][-1]
+    assert asked["status"] == "requested" and r.json()["order"]["payment_status"] == "paid"
+    assert not [x for x in gateway.refunds if x["amount"] == 5000 and x["order_id"] == res["payment"]["gateway_order_id"]]
+
+    # a gateway failure leaves the request open so it can be retried
+    def refuse(*a, **k):
+        raise G.GatewayError("down")
+    working = G.refund
+    G.refund = refuse
+    try:
+        r = client.post(f"/api/admin/mart/v1/refunds/{asked['id']}/approve", headers=admins["super"])
+    finally:
+        G.refund = working
+    assert r.status_code == 502 and code(r) == "REFUND_FAILED"
+    r = client.post(f"/api/admin/mart/v1/refunds/{asked['id']}/approve", headers=admins["super"])
     assert r.status_code == 200 and r.json()["order"]["payment_status"] == "partially_refunded"
     assert r.json()["order"]["refundable_paise"] == total - 5000 and gateway.refunds[-1]["amount"] == 5000
+
+    # rejecting moves no money and the customer does not see the rejected request
+    r = client.post(f"/api/admin/mart/v1/orders/{oid}/refund", headers=admins["admin"], json={"amount_paise": 100, "reason": "second"})
+    second = r.json()["order"]["refunds"][-1]["id"]
+    sent = len(gateway.refunds)
+    r = client.post(f"/api/admin/mart/v1/refunds/{second}/reject", headers=admins["super"], json={"reason": "not damaged"})
+    assert r.status_code == 200 and r.json()["order"]["refundable_paise"] == total - 5000 and len(gateway.refunds) == sent
+    assert [x["amount_paise"] for x in client.get(f"/api/mart/v1/orders/{oid}", headers=h).json()["order"]["refunds"]] == [5000]
 
 
 def test_perishable_return_refused_and_support_ticket(admins):

@@ -35,7 +35,7 @@ internal_router = APIRouter()
 R = AdminUserRole
 require_read = require_admin(R.super_admin, R.admin, R.supervisor, R.support_agent, R.analyst)
 require_support = require_admin(R.super_admin, R.admin, R.supervisor, R.support_agent)
-require_money = require_admin(R.super_admin, R.admin)
+require_money = require_admin(R.super_admin, R.admin)   # request refunds, record manual payment
 require_super = require_admin(R.super_admin)
 _err, Strict, _audit = A._err, A.Strict, A._audit
 ADMIN_CANCELLABLE = ("pending_payment", "confirmed", "accepted", "packed", "shipped")
@@ -59,6 +59,15 @@ def _not_own(a: AdminUser, o: MartCustomerOrder) -> None:
         raise _err(403, "SELF_DECISION_FORBIDDEN", "You cannot act on an order you bought or sold.")
 
 
+def _holds(a: AdminUser) -> bool:
+    """Only a Super Admin moves refund money; anyone else's refund becomes a request."""
+    return A._role(a) != "super_admin"
+
+
+def _view(db: Session, o: MartCustomerOrder, a: AdminUser):
+    return {**O.order_view(db, o, viewer="admin"), "can_approve_refunds": not _holds(a)}
+
+
 # ─── Orders ──────────────────────────────────────────────────────────────────
 @router.get("/orders")
 async def list_orders(status: Optional[str] = Query(None, max_length=20), q: Optional[str] = Query(None, max_length=40),
@@ -77,7 +86,7 @@ async def list_orders(status: Optional[str] = Query(None, max_length=20), q: Opt
 
 @router.get("/orders/{order_id}")
 async def get_order(order_id: str, db: Session = Depends(get_db), a: AdminUser = Depends(require_read)):
-    return {"order": O.order_view(db, _order(db, order_id), viewer="admin")}
+    return {"order": _view(db, _order(db, order_id), a)}
 
 
 class ReasonIn(Strict):
@@ -90,13 +99,14 @@ async def admin_cancel(order_id: str, body: ReasonIn, request: Request, db: Sess
     o = _order(db, order_id)
     _not_own(a, o)
     try:
-        O.cancel_order(db, o, by="admin", actor_id=a.user_id, reason=body.reason, allowed=ADMIN_CANCELLABLE)
+        O.cancel_order(db, o, by="admin", actor_id=a.user_id, reason=body.reason, allowed=ADMIN_CANCELLABLE,
+                       hold_refund=_holds(a))
     except C.RuleError as e:
         db.rollback()
         raise _rule(e)
     _audit(db, a, request, "order.cancelled", "order", o.id, {"reason": body.reason})
     db.commit()
-    return {"order": O.order_view(db, o, viewer="admin")}
+    return {"order": _view(db, o, a)}
 
 
 class RefundIn(Strict):
@@ -112,15 +122,16 @@ async def admin_refund(order_id: str, body: RefundIn, request: Request, db: Sess
     if o.status not in ("delivered", "returned", "cancelled", "return_requested", "shipped"):
         raise _err(409, "REFUND_NOT_ALLOWED", "Cancel the order instead; cancellation refunds automatically.")
     try:
-        rf = O.refund_order(db, o, body.amount_paise, body.reason, actor_id=a.user_id, actor_type="admin")
+        rf = O.refund_order(db, o, body.amount_paise, body.reason, actor_id=a.user_id, actor_type="admin",
+                            hold=_holds(a))
     except C.RuleError as e:
         db.rollback()
         raise _rule(e)
     if rf is None:
         raise _err(409, "NOTHING_TO_REFUND", "Nothing has been paid on this order that can be refunded.")
-    _audit(db, a, request, "order.refund", "order", o.id, {"amount_paise": rf.amount_paise, "status": rf.status})
+    _audit(db, a, request, "order.refund_request" if _holds(a) else "order.refund", "order", o.id, {"amount_paise": rf.amount_paise, "status": rf.status})
     db.commit()
-    return {"order": O.order_view(db, o, viewer="admin")}
+    return {"order": _view(db, o, a)}
 
 
 class ReturnDecision(Strict):
@@ -137,13 +148,51 @@ async def return_decision(order_id: str, body: ReturnDecision, request: Request,
     if body.approve and A._role(a) not in ("super_admin", "admin") and body.refund_paise is not None:
         raise _err(403, "ROLE_FORBIDDEN", "Only an admin can set a partial refund amount.")
     try:
-        O.decide_return(db, o, body.approve, body.refund_paise, body.note, a.user_id)
+        O.decide_return(db, o, body.approve, body.refund_paise, body.note, a.user_id, hold_refund=_holds(a))
     except C.RuleError as e:
         db.rollback()
         raise _rule(e)
     _audit(db, a, request, "order.return_" + ("approved" if body.approve else "rejected"), "order", o.id, {"note": body.note})
     db.commit()
-    return {"order": O.order_view(db, o, viewer="admin")}
+    return {"order": _view(db, o, a)}
+
+
+def _requested(db: Session, refund_id: str) -> MartRefund:
+    rf = db.query(MartRefund).filter(MartRefund.id == refund_id[:64]).with_for_update().first()
+    if rf is None or rf.status != "requested":
+        raise _err(404, "REFUND_NOT_FOUND", "No refund request is waiting with this id.")
+    return rf
+
+
+@router.post("/refunds/{refund_id}/approve")
+async def approve_refund(refund_id: str, request: Request, db: Session = Depends(get_db),
+                         a: AdminUser = Depends(require_super)):
+    rf = _requested(db, refund_id)
+    o = _order(db, rf.order_id)
+    _not_own(a, o)
+    try:
+        ok = O.approve_refund(db, o, rf, actor_id=a.user_id)
+    except C.RuleError as e:
+        db.rollback()
+        raise _rule(e)
+    if ok:
+        _audit(db, a, request, "refund.approved", "order", o.id, {"refund_id": rf.id, "amount_paise": rf.amount_paise})
+    db.commit()
+    if not ok:
+        raise _err(502, "REFUND_FAILED", "The payment gateway did not accept the refund. The request is still open.")
+    return {"order": _view(db, o, a)}
+
+
+@router.post("/refunds/{refund_id}/reject")
+async def reject_refund(refund_id: str, body: ReasonIn, request: Request, db: Session = Depends(get_db),
+                        a: AdminUser = Depends(require_super)):
+    rf = _requested(db, refund_id)
+    o = _order(db, rf.order_id)
+    _not_own(a, o)
+    rf.status, rf.reference = "rejected", body.reason[:120]
+    _audit(db, a, request, "refund.rejected", "order", o.id, {"refund_id": rf.id, "reason": body.reason})
+    db.commit()
+    return {"order": _view(db, o, a)}
 
 
 class ManualRefundDone(Strict):

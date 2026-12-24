@@ -522,27 +522,13 @@ def resolve_dispute(
         if refund_amt <= 0 or refund_amt > order.total_paise:
             raise C.RuleError(422, "INVALID_REFUND_AMOUNT", "Refund amount must be between 1 paisa and order total.")
 
-        pay = db.query(MartPayment).filter_by(order_id=order.id, status="captured").first()
-        if pay:
-            gw_res = G.refund(pay.gateway_payment_id or "", refund_amt, notes, reverse_transfer=True)
-            ref_status = "processed" if gw_res.get("ok") else "failed"
-            gw_ref_id = gw_res.get("refund_id")
-            if gw_res.get("ok"):
-                pay.refunded_paise = (pay.refunded_paise or 0) + refund_amt
-        else:
-            ref_status = "manual_pending"
-            gw_ref_id = None
-
-        ref = MartRefund(
-            order_id=order.id,
-            payment_id=pay.id if pay else None,
-            amount_paise=refund_amt,
-            reason=f"Dispute {dispute.dispute_number}: {notes}",
-            status=ref_status,
-            gateway_refund_id=gw_ref_id,
-            initiated_by=admin_user_id,
-        )
-        db.add(ref)
+        from . import mart_orders as O   # imported here: mart_orders imports this module
+        ref = O.refund_order(db, order, refund_amt, f"Dispute {dispute.dispute_number}: {notes}",
+                             actor_id=admin_user_id, actor_type="admin")
+        if ref is None:
+            raise C.RuleError(409, "NOTHING_TO_REFUND", "Nothing has been paid on this order that can be refunded.")
+        if ref.status == "failed":
+            raise C.RuleError(502, "REFUND_FAILED", "The payment gateway did not accept the refund. Please try again.")
         db.flush()
         dispute.refund_id = ref.id
         dispute.approved_refund_paise = refund_amt
