@@ -35,7 +35,7 @@ export const SettlementsPanel: React.FC<{ run: (fn: () => Promise<void>) => void
       reason = prompt('Reason for holding settlement:') || '';
       if (!reason.trim()) return;
     } else if (action === 'release') {
-      payout_reference = prompt('Enter gateway transfer / UTR reference:') || '';
+      payout_reference = prompt('Online orders are split by Cashfree, which pays the seller directly. Do NOT also send a bank transfer.\nEnter the Cashfree transfer / UTR reference:') || '';
       if (!payout_reference.trim()) return;
     }
     run(async () => {
