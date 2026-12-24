@@ -1,45 +1,43 @@
-# Phase 0 report: preflight (24 December 2026)
+# Phase 0 report (File 28: app and admin panel), 24 December 2026
 
-**Gate: NOT PASSED.** There is no database backup yet.
+**Gate: NOT PASSED.** There is no verified database backup.
 
 ## NOT WORKING
-- Database backup: the database password stored on this computer is rejected.
-- Google Maps: the local key is reported expired.
-- One backend test fails (app login screen wording).
-- Dependency audit reports 1 critical and several high issues.
-- Payment maintenance job logged 21 failed Cashfree lookups.
+- Database backup: the password in the local `.env` files is still rejected (tried again today).
+- One backend test fails: the login screen lacks text that an OTP test expects.
+- Play Store signing is not set up on this computer.
 
 ## FIXED
-- Nothing in this phase. It is inspection only. (The seller order screen, built before Phase 0, is included on the working branch.)
+- Nothing in this phase. The working branch now includes the live payment fixes.
 
 ## NOT TESTED
 - Database tables, row level security, storage, restore: no database access.
-- Production Maps key: the value cannot be read.
-- Cause of the Cashfree lookup errors.
-- Whether email codes arrive (depends on Supabase mail settings).
-- GitHub Actions status: no GitHub tool on this computer.
-- Release (signed) Android build and any real phone.
+- A successful real payment.
+- The APK on a real phone.
 - Phone OTP: DLT pending.
 
-## Done
-- Inspected code, branches, Vercel project, production variable names and logs. Details in `FINDINGS_0.md`.
-- Live site is healthy; no 402 block.
-- Created the working branch `release/file27`.
-- Built the app, admin panel, website and an Android debug app. Ran 699 backend tests.
+## Tests and results
+| Check | Result | Evidence |
+|---|---|---|
+| Backend tests | 720 PASS, 1 FAIL | `pytest backend/tests` from the repo root |
+| App build | PASS | `npm run build` |
+| Admin build and type check | PASS | `npm run build` |
+| Android release build | PASS, 18.3 MB (arm64), 15.6 MB (older phones); limit 60 MB | `flutter build apk --release --split-per-abi` |
+| `npm audit`, shipped packages | Admin 0, app 0, root 2 moderate | `npm audit --omit=dev` |
+| `npm audit`, including build tools | 1 critical each in root, admin and app; root also 16 high | `npm audit` |
+| Database backup | FAIL | password rejected |
 
-## Gate
-| Requirement | State |
-|---|---|
-| Backup verified | NOT DONE |
-| App, website, admin build | PASS |
-| Missing secrets listed, with where to enter them | DONE (`FINDINGS_0.md`) |
+## Can a payment be taken without server confirmation?
+No, going by the code. This was read, and covered by local tests, not proven with real money.
+- Plans and Mart: the server asks Cashfree for the payment, or accepts a webhook with a valid signature.
+- Mart: the amount is calculated by the server, and a different paid amount is not accepted.
+I do not recommend switching online payment off.
 
-## Your steps
-1. **Database password.** In Vercel or Supabase, find the current connection string and put it in `DATABASE_URL` and `DIRECT_URL` in `Agro AI/.env`. **Do not press "Reset password"**: the live site would stop until Vercel is updated. Do not send it in chat.
-2. Also download or confirm a backup in the Supabase dashboard (Database, Backups), and tell me the plan shows one.
-3. New Maps key: both local `.env` files and Vercel.
+## Open decisions and your steps
+1. Update the database password in your local `.env` files.
+2. Send the missing prompt files: 5, 6, 8, 9, 11 to 17, 19 to 21, 23 to 25, and the all-in-one check (7 and 24 for Mart).
+3. Name the real accounts for each role.
+4. Give the refund time text, the windows and amounts, and the GST handling.
+5. Decide whether the "Pay on our website" button goes into the Play Store build.
 
-## Decisions for you
-- May I take the backup to `C:\Users\vivek\AgroAI-backups\`? It contains farmers' personal data, stays on this computer and is not put in the repository or any cloud.
-- Should I commit the uncommitted work in `Agro AI` and `feature/mart-seller` to safety branches? Today it exists only on this computer.
-- The earlier questions still open: the missing prompt files (5 to 21, 23 to 26), which real accounts to use, who else may approve production changes, and the refund values.
+No test accounts or sample records were created. Nothing was deployed.
