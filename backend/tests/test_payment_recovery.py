@@ -75,3 +75,31 @@ def test_daily_recheck_skips_orders_made_in_the_other_payment_mode(paid):
     with SessionLocal() as db:
         assert db.query(PaymentOrder).filter_by(id=other).first().status == "created"    # left untouched
         assert db.query(UserSubscription).filter_by(source_order_id=reported).count() == 1
+
+
+def _webhook(path, order_id, payment_id, monkeypatch):
+    import base64, hashlib, hmac, json, time
+    secret = "test-only-webhook-secret"
+    monkeypatch.setattr(payment_router, "get_cashfree_secret", lambda: secret)
+    monkeypatch.setattr(payment_router.G, "_secret", lambda: secret)
+    body = json.dumps({"type": "PAYMENT_SUCCESS_WEBHOOK", "data": {
+        "order": {"order_id": order_id},
+        "payment": {"cf_payment_id": payment_id, "payment_status": "SUCCESS", "payment_amount": 29,
+                    "payment_currency": "INR"}}}).encode()
+    stamp = str(int(time.time() * 1000))
+    sign = base64.b64encode(hmac.new(secret.encode(), stamp.encode() + body, hashlib.sha256).digest()).decode()
+    return client.post(path, content=body, headers={"x-webhook-signature": sign, "x-webhook-timestamp": stamp})
+
+
+def test_webhook_address_with_a_full_stop_activates_and_a_second_payment_is_flagged(monkeypatch):
+    raised = []
+    from app.services import subscription_billing
+    monkeypatch.setattr(subscription_billing, "raise_payment_alert", lambda db, key, text: raised.append(key))
+    _, oid = _order()
+    for path, pid in (("/api/payments/webhook.", "cf-first"), ("/api/payments/webhook", "cf-second")):
+        r = _webhook(path, oid, f"{pid}-{oid[:8]}", monkeypatch)
+        assert r.status_code == 200, r.text
+    with SessionLocal() as db:
+        assert db.query(UserSubscription).filter_by(source_order_id=oid).count() == 1
+    assert raised == [f"pay_duplicate:{oid}"]
+    assert client.post("/api/payments/webhook.", content=b"{}").status_code == 400    # still needs a signature

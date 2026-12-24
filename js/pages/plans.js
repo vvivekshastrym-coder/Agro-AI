@@ -36,7 +36,7 @@
       sumGet: 'What you get', sumRenew: 'Prepaid for 30 days. It does not renew by itself.', pay: 'Pay securely', back: 'Back',
       okT: 'Payment confirmed', okValid: 'Valid until', okGo: 'Go to Diagnose', pendT: 'We are confirming your payment',
       pendB: 'This can take a few minutes. Do not pay again. Your plan will start automatically.', failT: 'Payment did not go through',
-      failB: 'You were not charged, or any amount taken will be refunded.', checkAgain: 'Check again', histT: 'Payment history',
+      failB: 'This payment did not go through. If money left your account, do not pay again: contact support with the transaction ID.', checkAgain: 'Check again', histT: 'Payment history',
       histNone: 'No payments yet.', statusPaid: 'Paid', statusRefunded: 'Refunded', statusFailed: 'Failed', statusOther: 'Pending', soon: 'Plans coming soon',
       soonB: 'Paid plans are not on sale yet. Free access works as usual.', loadErr: 'Could not load plans.', renewBtn: 'Renew', upgradeBtn: 'Upgrade'
     },
@@ -66,7 +66,7 @@
       sumGet: 'ನಿಮಗೆ ಸಿಗುವುದು', sumRenew: '30 ದಿನಗಳಿಗೆ ಮುಂಗಡ ಪಾವತಿ. ತಾನಾಗಿ ನವೀಕರಣವಾಗುವುದಿಲ್ಲ.', pay: 'ಸುರಕ್ಷಿತವಾಗಿ ಪಾವತಿಸಿ', back: 'ಹಿಂದೆ',
       okT: 'ಪಾವತಿ ದೃಢವಾಗಿದೆ', okValid: 'ಮಾನ್ಯತೆ', okGo: 'ರೋಗ ಪತ್ತೆಗೆ ಹೋಗಿ', pendT: 'ನಿಮ್ಮ ಪಾವತಿಯನ್ನು ದೃಢಪಡಿಸುತ್ತಿದ್ದೇವೆ',
       pendB: 'ಇದಕ್ಕೆ ಕೆಲವು ನಿಮಿಷ ಬೇಕಾಗಬಹುದು. ಮತ್ತೆ ಪಾವತಿಸಬೇಡಿ. ನಿಮ್ಮ ಯೋಜನೆ ತಾನಾಗಿ ಪ್ರಾರಂಭವಾಗುತ್ತದೆ.', failT: 'ಪಾವತಿ ಆಗಲಿಲ್ಲ',
-      failB: 'ನಿಮ್ಮಿಂದ ಹಣ ಕಡಿತವಾಗಿಲ್ಲ, ಅಥವಾ ಕಡಿತವಾಗಿದ್ದರೆ ಮರುಪಾವತಿಯಾಗುತ್ತದೆ.', checkAgain: 'ಮತ್ತೆ ಪರಿಶೀಲಿಸಿ', histT: 'ಪಾವತಿ ಇತಿಹಾಸ',
+      failB: 'ಈ ಪಾವತಿ ಪೂರ್ಣವಾಗಿಲ್ಲ. ನಿಮ್ಮ ಖಾತೆಯಿಂದ ಹಣ ಕಡಿತವಾಗಿದ್ದರೆ ಮತ್ತೆ ಪಾವತಿಸಬೇಡಿ: ವಹಿವಾಟು ಐಡಿಯೊಂದಿಗೆ ಬೆಂಬಲವನ್ನು ಸಂಪರ್ಕಿಸಿ.', checkAgain: 'ಮತ್ತೆ ಪರಿಶೀಲಿಸಿ', histT: 'ಪಾವತಿ ಇತಿಹಾಸ',
       histNone: 'ಇನ್ನೂ ಪಾವತಿಗಳಿಲ್ಲ.', statusPaid: 'ಪಾವತಿಯಾಗಿದೆ', statusRefunded: 'ಮರುಪಾವತಿಯಾಗಿದೆ', statusFailed: 'ವಿಫಲ', statusOther: 'ಬಾಕಿ', soon: 'ಯೋಜನೆಗಳು ಶೀಘ್ರದಲ್ಲೇ',
       soonB: 'ಪಾವತಿ ಯೋಜನೆಗಳು ಇನ್ನೂ ಮಾರಾಟಕ್ಕಿಲ್ಲ. ಉಚಿತ ಬಳಕೆ ಎಂದಿನಂತೆ ಕೆಲಸ ಮಾಡುತ್ತದೆ.', loadErr: 'ಯೋಜನೆಗಳನ್ನು ಲೋಡ್ ಮಾಡಲಾಗಲಿಲ್ಲ.', renewBtn: 'ನವೀಕರಿಸಿ', upgradeBtn: 'ಅಪ್‌ಗ್ರೇಡ್'
     }

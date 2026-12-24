@@ -286,6 +286,7 @@ async def verify_payment(
     }
 
 
+@router.post("/webhook.", include_in_schema=False)   # the address saved in Cashfree ends in a full stop
 @router.post("/webhook")
 async def cashfree_webhook(
     request: Request,
@@ -384,6 +385,9 @@ async def cashfree_webhook(
         if tx and (tx.order_id != order.id or tx.user_id != order.user_id):
             db.rollback()
             raise HTTPException(status_code=409, detail={"error": {"code": "PAYMENT_ALREADY_LINKED", "message": "Payment is already linked to another order."}})
+        if order.status == "paid" and not tx:   # a second, different payment on an order already paid
+            from ..services.subscription_billing import raise_payment_alert
+            raise_payment_alert(db, f"pay_duplicate:{order.id}", "A plan order was paid twice. Check Cashfree and refund the extra payment.")
         if order.status != "paid":
             if order.status not in {"created", "attempted", "issue_reported", "failed", "expired"}:
                 db.rollback()
