@@ -15,7 +15,7 @@ type View = {
   agreed_rate_paise: number | null; rate_locked: boolean;
   pending_rate_change: { new_rate_paise: number; reason: string } | null;
   pickup_pin: string | null; drop_pin: string | null;
-  driver: { name: string; phone: string | null; verified: boolean; vehicle_type: string | null; registration: string | null;
+  driver: { name: string; phone: string | null; verified: boolean; vehicle_type: string | null; vehicle_label?: string | null; registration: string | null;
             rating: number | null; rating_count: number } | null;
   fare_received_paise: number | null; fare_method: string | null; fare_confirmed: boolean;
   cancel_reason: string | null; share_link_token: string | null; rated: boolean;
@@ -201,7 +201,7 @@ export default function TransportBooking() {
               {v.driver.verified && <span className="inline-flex items-center gap-1 text-xs font-semibold text-forest"><Icon name="shield" size={14} />{t("verified")}</span>}
             </span>
           </div>
-          <div className="mt-3 flex justify-between gap-3 text-sm"><span className="text-ink-soft">{t("vehicle")}</span><b>{v.driver.vehicle_type?.replace(/_/g, " ")} · {v.driver.registration}</b></div>
+          <div className="mt-3 flex justify-between gap-3 text-sm"><span className="text-ink-soft">{t("vehicle")}</span><b>{v.driver.vehicle_label || v.driver.vehicle_type?.replace(/_/g, " ")} · {v.driver.registration}</b></div>
           <p className="mt-1 text-sm text-ink-soft">
             {v.driver.rating !== null ? t("rating", { r: v.driver.rating, n: v.driver.rating_count }) : t("newDriver")}
           </p>

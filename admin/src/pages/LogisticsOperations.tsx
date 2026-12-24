@@ -174,6 +174,9 @@ const BookingPanel: React.FC<{ b: any; reload: () => void } & P> = ({ b, reload,
       {b.status === 'arrived' && b.agreed_rate_paise && !b.rate_locked && (
         <button className={primary} onClick={() => act('/confirm-rate', {}, 'Rate locked (farmer confirmed by phone).')}>Farmer confirmed rate by phone</button>
       )}
+      {b.status === 'completed' && !b.fare_confirmed && (
+        <button className={primary} onClick={() => act('/confirm-fare', { reason: 'Farmer confirmed the amount paid on a phone call' }, 'Payment confirmation recorded.')}>Farmer confirmed payment by phone</button>
+      )}
       {b.status !== 'cancelled' && b.status !== 'completed' && (
         <div className="flex flex-wrap gap-2">
           <input className={input} placeholder="Reason" value={reason} onChange={(e) => setReason(e.target.value)} />

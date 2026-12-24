@@ -76,7 +76,8 @@ def _driver_card(db: Session, booking: LgBooking) -> Optional[Dict[str, Any]]:
     p = db.query(DriverProfile).filter_by(id=booking.driver_profile_id).first()
     v = db.query(DriverVehicle).filter_by(id=booking.driver_vehicle_id).first() if booking.driver_vehicle_id else None
     st = L.standing(db, p.id)
-    return {"name": (p.full_name or "Driver").split()[0], "phone": p.phone if booking.status in L.ACTIVE else None,
+    vt = db.query(DriverVehicleType).filter_by(key=v.vehicle_type).first() if v else None
+    return {"vehicle_label": vt.label if vt else None, "name": (p.full_name or "Driver").split()[0], "phone": p.phone if booking.status in L.ACTIVE else None,
             "verified": p.status == "approved", "vehicle_type": v.vehicle_type if v else None,
             "registration": v.registration_number if v else None,
             "rating": round(st.rating_sum / st.rating_count, 1) if st.rating_count else None,
