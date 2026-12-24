@@ -173,6 +173,14 @@
   ],
   "crons": [
     {
+      "path": "/api/internal/logistics/tick",
+      "schedule": "*/2 * * * *"
+    },
+    {
+      "path": "/api/internal/mart/reservations-sweep",
+      "schedule": "*/10 * * * *"
+    },
+    {
       "path": "/api/internal/drivers/expiry-sweep",
       "schedule": "30 0 * * *"
     },

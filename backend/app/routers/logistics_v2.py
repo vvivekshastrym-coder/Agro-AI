@@ -305,6 +305,17 @@ def create_booking(db: Session, body: BookingIn, *, channel: str, created_by: st
     return b
 
 
+def _just_booked(db: Session, user_id: str, body: BookingIn) -> Optional[LgBooking]:
+    """A double tap or a request resent on a weak network must not make a second booking and a second fee."""
+    last = db.query(LgBooking).filter(LgBooking.farmer_user_id == user_id,
+                                      LgBooking.status.in_(("staff_review", "awaiting_fee", "searching"))
+                                      ).order_by(LgBooking.created_at.desc()).first()
+    if last is None or (L.now() - L._aware(last.created_at)).total_seconds() > 120:
+        return None
+    fields = ("pickup_village", "drop_name", "goods", "weight_kg", "vehicle_type", "pickup_landmark")
+    return last if all(getattr(last, f) == getattr(body, f) for f in fields) else None
+
+
 def _own_booking(db: Session, user: User, booking_id: str) -> LgBooking:
     b = db.query(LgBooking).filter_by(id=booking_id, farmer_user_id=user.id).first()
     if b is None:
@@ -332,6 +343,9 @@ def quote(body: QuoteIn, user: User = Depends(require_farmer), db: Session = Dep
 
 @router.post("/bookings", status_code=201)
 def book(body: BookingIn, user: User = Depends(require_farmer), db: Session = Depends(get_db)):
+    same = _just_booked(db, user.id, body)
+    if same is not None:
+        return farmer_view(db, same)
     b = create_booking(db, body, channel="app", created_by=user.id, farmer_user_id=user.id, contact_id=None)
     db.commit()
     return farmer_view(db, b)

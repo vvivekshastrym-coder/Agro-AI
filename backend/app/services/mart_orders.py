@@ -643,6 +643,7 @@ def refund_order(db: Session, o: MartCustomerOrder, amount: Optional[int], reaso
             rf = MartRefund(order_id=o.id, payment_id=pay.id, amount_paise=amount, reason=reason[:300], status="failed",
                             initiated_by=actor_id, reference=str(e)[:120])
             db.add(rf)
+            _alert_refund_failed(db, o, amount)
             C.audit(db, actor_id=actor_id, actor_type=actor_type, action="refund.failed", entity="order", entity_id=o.id,
                     details={"amount_paise": amount})
             return rf
@@ -667,6 +668,16 @@ def _refresh_payout(db: Session, o: MartCustomerOrder) -> None:
     db.flush()
     if db.query(P3.MartSellerSettlement).filter_by(order_id=o.id).first():
         P3.ensure_settlement_for_order(db, o)
+
+
+def _alert_refund_failed(db: Session, o: MartCustomerOrder, amount: int) -> None:
+    """The order may already be cancelled, so a refused refund must reach a person."""
+    from ..database.models import AdminAlert
+    key = f"mart_refund_failed:{o.id}"
+    if not db.query(AdminAlert.id).filter_by(dedupe_key=key).first():
+        db.add(AdminAlert(kind="payment", severity="critical", dedupe_key=key,
+                          message=f"Refund of {C.rupees(amount)} for order {o.order_number} failed at Cashfree. "
+                                  "Retry it from the order; the customer has not been refunded."))
 
 
 def approve_refund(db: Session, o: MartCustomerOrder, rf: MartRefund, *, actor_id: str) -> bool:
