@@ -115,3 +115,10 @@ def test_site_rules_allow_the_cashfree_checkout_frame():
     for policy in policies:
         frames = next(part for part in policy.split(";") if part.strip().startswith("frame-src"))
         assert {"https://api.cashfree.com", "https://*.cashfree.com"} <= set(frames.split())
+
+
+def test_phones_open_cashfree_as_a_full_page():
+    """Cashfree's script uses a frame under 768px, and this site refuses to be framed."""
+    from pathlib import Path
+    page = (Path(__file__).resolve().parents[2] / "js" / "pages" / "plans.js").read_text(encoding="utf-8")
+    assert "if (window.innerWidth < 768) { payFullPage(o); return; }" in page

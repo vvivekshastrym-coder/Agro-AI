@@ -282,12 +282,32 @@
       document.head.appendChild(s);
     });
   }
+  // Under 768px Cashfree's script opens checkout in a frame. This site refuses to be framed, so phones showed
+  // "This content is blocked". Phones send the same form the script uses on wide screens: a normal full page.
+  function payFullPage(o) {
+    var f = document.createElement('form');
+    f.method = 'post';
+    f.action = 'https://' + (o.mode === 'production' ? 'api' : 'sandbox') + '.cashfree.com/pg/view/sessions/checkout';
+    var fields = {
+      payment_session_id: o.payment_session_id, x_request_id: 'x_request_id_form_atom', form_id: 'form_id_atom',
+      browser_meta: btoa(unescape(encodeURIComponent(JSON.stringify({ userAgent: navigator.userAgent })))),
+      platform: 'jsxx-c-2026.12.14-x-m-c-4-a-xx.xx', checkForPayFast: 'false', referrer_url: location.origin + location.pathname
+    };
+    Object.keys(fields).forEach(function (k) {
+      var i = document.createElement('input'); i.type = 'hidden'; i.name = k; i.value = fields[k]; f.appendChild(i);
+    });
+    document.body.appendChild(f);
+    f.submit();
+  }
+  // Coming back with the phone's Back button must not leave a dead Pay button.
+  window.addEventListener('pageshow', function (e) { if (e.persisted && document.getElementById('plansPayBtn')) render(); });
   async function buy(versionId, b) {
     if (!canBuy) return;
     b.disabled = true;
     try {
       var o = await api('/payments/create-order', { method: 'POST', body: JSON.stringify({ plan_version_id: versionId }) });
       if (o.mode === 'sandbox' && window.showToast) showToast(t('sandbox'));
+      if (window.innerWidth < 768) { payFullPage(o); return; }
       var CF = await loadCashfree();
       var cf = CF({ mode: o.mode === 'production' ? 'production' : 'sandbox' });
       var res = await cf.checkout({ paymentSessionId: o.payment_session_id, redirectTarget: '_self' });
