@@ -103,3 +103,15 @@ def test_webhook_address_with_a_full_stop_activates_and_a_second_payment_is_flag
         assert db.query(UserSubscription).filter_by(source_order_id=oid).count() == 1
     assert raised == [f"pay_duplicate:{oid}"]
     assert client.post("/api/payments/webhook.", content=b"{}").status_code == 400    # still needs a signature
+
+
+def test_site_rules_allow_the_cashfree_checkout_frame():
+    """Without api.cashfree.com here, phones show "This content is blocked" at checkout."""
+    import json
+    from pathlib import Path
+    config = json.loads((Path(__file__).resolve().parents[2] / "vercel.json").read_text(encoding="utf-8"))
+    policies = [h["value"] for rule in config["headers"] for h in rule["headers"] if h["key"] == "Content-Security-Policy"]
+    assert policies
+    for policy in policies:
+        frames = next(part for part in policy.split(";") if part.strip().startswith("frame-src"))
+        assert "https://api.cashfree.com" in frames.split()
