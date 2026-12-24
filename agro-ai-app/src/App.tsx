@@ -36,6 +36,7 @@ const MartCart = lazy(() =>
 const MartHelp = lazy(() =>
   import("./pages/MartOrders").then((module) => ({ default: module.MartHelp })),
 );
+const MartSellerOrders = lazy(() => import("./pages/MartSellerOrders"));
 const MartOrderDetail = lazy(() =>
   import("./pages/MartOrders").then((module) => ({
     default: module.MartOrderDetail,
@@ -91,6 +92,7 @@ function MainLayout() {
               <Route path="/inputs" element={<InputsCompare />} />
               <Route path="/mart" element={<Mart />} />
               <Route path="/mart/seller" element={<MartSeller />} />
+              <Route path="/mart/seller/orders" element={<MartSellerOrders />} />
               <Route path="/mart/cart" element={<MartCart />} />
               <Route path="/mart/orders" element={<MartOrderList />} />
               <Route path="/mart/orders/:id" element={<MartOrderDetail />} />

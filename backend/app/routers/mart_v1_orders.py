@@ -19,7 +19,9 @@ from ..database.models import MartAddress, MartCustomerOrder, MartInvoice, MartS
 from ..services import driver_validators as V
 from ..services import mart_core as C
 from ..services import mart_orders as O
-from ..services.security_rate_limiter import check_rate_limit
+from ..services.map_provider import get_map_provider, get_routing_provider
+from ..services.security_rate_limiter import check_rate_limit, ensure_phase_a_schema
+from . import logistics_maps as maps
 from . import mart_v1 as M
 
 logger = logging.getLogger(__name__)
@@ -406,6 +408,34 @@ async def seller_order(order_id: str, db: Session = Depends(get_db), user: User 
     if o.status in ("pending_payment", "expired"):
         raise _err(404, "ORDER_NOT_FOUND", "Order not found.")
     return {"order": O.order_view(db, o, viewer="seller")}
+
+
+@router.get("/seller/orders/{order_id}/route")
+async def seller_order_route(order_id: str, request: Request, db: Session = Depends(get_db),
+                             user: User = Depends(require_member)):
+    """Road distance from the seller's address to the buyer's (Geocoding, then Routes). Paid Google calls, so it
+    runs only when the seller asks, only while Super Admin has address lookup on, and is rate limited.
+    Nothing is stored."""
+    o = _seller_order(db, user, order_id)
+    if o.status not in ("confirmed", "accepted", "packed", "shipped"):
+        raise _err(409, "ORDER_CLOSED", "This order is closed.")
+    ensure_phase_a_schema(db)
+    if not maps._address_search_on(db):
+        return {"available": False, "reason": "Maps are currently unavailable."}
+    maps._limit_lookups(db, request, user, "seller_route", per_minute=10, per_day=60)
+    s = db.query(MartSeller).filter(MartSeller.id == o.seller_id).first()
+    a = o.address or {}
+    geo = get_map_provider(db)
+    ends = []
+    for parts, pin in (((s.address_line, s.village_city, s.district, s.state), s.pincode),
+                       ((a.get("line1"), a.get("city"), a.get("district"), a.get("state")), a.get("pincode"))):
+        found = geo.geocode(", ".join(p for p in parts if p), pin)
+        if not found.available:
+            return {"available": False, "reason": found.reason}
+        ends += [found.lat, found.lng]
+    r = get_routing_provider(db).route(*ends)
+    return {"available": r.available, "reason": r.reason,
+            "distance_km": getattr(r, "distance_km", None), "duration_min": getattr(r, "duration_min", None)}
 
 
 @router.post("/seller/orders/{order_id}/cancel")

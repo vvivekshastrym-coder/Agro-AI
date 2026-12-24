@@ -139,6 +139,7 @@ export default function MartSeller() {
         </div>)}</div>
       </section>
       {data.seller.status === "approved" && <>
+        <Link to="/mart/seller/orders" className="btn-primary block text-center">Orders to fulfil · ಆರ್ಡರ್‌ಗಳು</Link>
         <div className="grid grid-cols-2 gap-2.5">
           <div className="card !p-3"><p className="text-xs text-ink-soft">Listings</p><p className="font-display text-2xl font-bold">{products.length}</p></div>
           <div className="card !p-3"><p className="text-xs text-ink-soft">Live in Mart</p><p className="font-display text-2xl font-bold">{products.filter(p => p.status === "approved").length}</p></div>
