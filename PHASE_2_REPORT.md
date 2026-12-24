@@ -1,53 +1,32 @@
-# Phase 2 report: PARTIAL (24 December 2026)
+# Phase 2 report (File 28: admin and staff operations), 24 December 2026
 
-Done **without Files 19 and 20**, against File 27's three gate points. File 20 (live mandi prices) was already built and merged into `main`. Branch `release/file27`. Nothing deployed or pushed. The live database was not touched.
+Done without Files 19 and 20, against File 28's three gate points. The live database was not touched. Nothing pushed or deployed.
+
+**Gate: the three checks pass on a local test database. Not checked on the live system or a real phone.**
 
 ## NOT WORKING
-- File 27 says only the Super Admin approves. On the server, other roles can still approve (table below). Mart refunds are the exception, fixed earlier.
-- One backend test fails (app login screen wording, sign-in area).
-
-| What can be approved | Who can today, besides Super Admin |
-|---|---|
-| Driver and transport company applications, documents, vehicles, suspension | Admin, Supervisor |
-| Mart sellers, category permissions, documents, licences | Admin, Supervisor, Seller reviewer |
-| Mart products and photos | Admin, Supervisor, Listing reviewer |
-| Older mart applications and listings | Admin, Seller or Listing reviewer |
-| Seller payout (settlement) decisions | Admin |
-| Over-cap booking fee, logistics disputes | Admin, Supervisor |
-| Broadcasts, content pages, datasets, knowledge sources, Excel imports | Admin |
-| Government scheme verification | Admin, Supervisor, Content manager, Staff |
+- One old backend test fails (login screen wording for OTP).
+- Database backup still missing (Phase 0).
 
 ## FIXED
-| Fix | How it was checked |
-|---|---|
-| Farmers saw "vegetable" and "Vegetables" as two filters | Test |
-| Built-in category filters showed in English in Kannada | Code only; not seen on screen |
-
-## PASS (checked, nothing to change)
-| Gate point | Evidence |
-|---|---|
-| Roles enforced on the server for mandi prices | Existing tests |
-| A price typed by a staff account is live in the app and on the website | Done on screen with sample data |
-| Audit log records it | Entry `manual_price_created`, role staff |
-| Analyst is read-only in logistics; support can only ask a driver for more information | Read from the permission code |
-| Admin cannot make anyone Admin or Super Admin, or change their own role | Read from the code |
-
-Tests: 703 pass, 1 fails.
+- Nothing needed fixing. Added a permanent test that calls every admin address as a signed-out caller and as a farmer.
 
 ## NOT TESTED
-- The same on the live database, including row level security.
-- Real staff accounts and their district limits.
-- PDF reading on real rate sheets (none provided).
-- Real phone, offline view, Kannada screens.
+- The admin-role checklist in File 19 (file not provided).
+- Real staff accounts and their district limits on the live database.
+- The app's Mandi screen on a real phone.
+- PDF reading on a real rate sheet.
 
-## Decision for you
-Who should approve? Choose one:
-1. **Only you**, for everything in the table. Staff and Admin lose the Approve buttons; a "recommend" step would be needed so their checking is not lost.
-2. **Only you for money** (payouts, booking fees); others as today.
-3. **As today**, and File 27's rule is relaxed.
+## Tests and results
+| Gate point | Result | Evidence |
+|---|---|---|
+| Roles enforced on the server | PASS | `test_admin_route_sweep.py`: every admin operation refuses signed-out and farmer callers. Sign-in, two-step verification, sign-out, access request and the signed evidence link are open by design. Mandi role tests (staff, Admin, Super Admin, market limits) pass |
+| Prices updated in admin appear in the app | PASS (server) | The app reads `/api/markets/live/*` and checks for a change every 30 s; tests show a saved or withdrawn price moves the change token. Seen on screen in the earlier File 27 pass |
+| Audit log | PASS | Price writes are logged; editing or deleting a log entry is refused and recorded |
+| CSV and PDF upload in admin | PASS (server tests, screens present) | `MandiPublishPanel.tsx`, `MandiLivePrices.tsx` |
 
-This also affects the unfinished seller work on `feature/mart-seller`, which already limits seller approvals to the Super Admin.
+## Open decision
+File 28 says "only the Super Admin approves". Your earlier decision the same day was that only **money** approvals are Super Admin only. I kept that. Driver, seller and product approvals can still be done by Admin and some reviewer roles.
 
 ## Your steps
-- Add real APMC markets, the crop list with Kannada names, and staff accounts.
-- Review the new Kannada category names.
+Publish one real Mandi price from the admin panel and check it appears on your phone within about 30 seconds. This needs no release: the feature is already live.

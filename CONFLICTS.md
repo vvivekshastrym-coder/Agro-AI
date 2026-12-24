@@ -19,3 +19,4 @@ Payment assist-activate was already blocked for everyone.
 | 4 | Keys go only in Supabase secrets | The server runs on Vercel and reads Vercel settings | Server keys stay in Vercel |
 | 5 | Phase 1 includes Play Store compliance | The "Pay on our website" button (requested earlier the same day) links to outside payment for digital plans | Owner decision before any Play upload |
 | 6 | Website is out of scope | One server serves both; publishing a server fix also redeploys the website | Ask before any publish |
+| 7 | "Only the Super Admin approves" | The owner earlier limited this to money approvals | Kept the owner's decision; asked again in PHASE_2_REPORT.md |
