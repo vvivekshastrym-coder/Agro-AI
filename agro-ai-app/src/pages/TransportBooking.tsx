@@ -270,6 +270,7 @@ export default function TransportBooking() {
             ? <button className="btn-outline" onClick={() => share(apiUrl(`/api/trip-share/${v.share_link_token}`))}>{t("shareTrip")}</button>
             : <span />}
           <button disabled={busy} onClick={() => window.confirm(t("sosAsk")) && act("/sos", {}, t("sosSent"))} className={`${btn} bg-red-600 text-white`}>SOS</button>
+          <a href="tel:112" className={`${btn} flex items-center justify-center border-2 border-red-600 text-red-700 col-span-2`}>{t("call112")}</a>
         </div>
       )}
 

@@ -1,38 +1,40 @@
-# Phase 6 report: failures and edge cases (PARTIAL)
+# Phase 6 report (File 28: failures and real-world problems), 26 December 2026
 
-File 25 was not available. The failure list below comes from reading the code, not from your file. Phase 6 is **not** complete and the gate is **not passed**: money and safety items remain open.
+File 25 was not available, so this matrix comes from the code and the tests, not from your file. Nothing pushed or deployed; the live database was not touched.
+
+**Gate: NOT PASSED.** Money and safety items are still open.
 
 ## NOT WORKING
-1. **SOS** creates an urgent staff task and a critical alert, but nobody is messaged or called. Staff see it only if the admin panel is open.
-2. **Breakdown after pickup:** no way to hand a loaded trip to another driver.
-3. **Mart:** if a seller never accepts, nothing times out. The buyer can cancel and be refunded, but it is not automatic (the time limit is not set).
-4. **Mart:** there is no "delivery failed" step; a shipped order stays shipped even after a refund.
-5. **Logistics:** when no driver is found there is no automatic fee refund (the time limit is not set).
-6. The Google Maps key is reported expired.
+- SOS creates a staff task and alert but messages nobody.
+- A loaded trip cannot be handed to another driver after a breakdown.
+- No automatic booking-fee refund when no driver is found; staff get an urgent task.
+- No rider system. Google Maps key reported expired.
 
-## FIXED (on the branch; only item 1 is meant for release now)
-1. Checkout on phones showed "This content is blocked". Phones now open Cashfree as a full page instead of a frame. On branch `hotfix/payments`, waiting for your approval.
-2. A double tap or resent request made two bookings. The second now returns the first (within two minutes).
-3. A mart refund refused by Cashfree told nobody. It now raises a critical admin alert.
-4. The jobs that move a booking to the next drivers, and release unpaid stock, were never scheduled. Now listed to run every 2 and 10 minutes (takes effect only when released).
+## FIXED (on the branch, not live)
+- Added a **Call 112** button beside SOS for farmers and drivers. It opens the phone dialler and needs no internet.
 
 ## NOT TESTED
-- Anything from File 25.
-- A real payment from a phone, and Cashfree's full page with a real order.
-- The scheduled jobs on the live server.
-- Real devices with weak or no network, real drivers, real breakdowns.
-- The live database.
+- File 25. The 112 button on a real phone. Weak or no network on real devices. A real breakdown, driver or seller.
 
-## Evidence
-- Release branch: 718 passed, 1 failed (old OTP wording test), before the phone checkout commit.
-- Hotfix branch (live version plus the phone fix): 705 passed, 1 failed (same test).
-- test_failure_cases.py (new): each fault reproduced before fixing.
-- Phone-size browser click-through: Pay opens `api.cashfree.com` as a full page (invalid session used, nothing charged).
+## Failure matrix
+| Failure | Handled today | Money or safety still open | Evidence |
+|---|---|---|---|
+| Farmer taps Book twice | One booking | No | `test_failure_cases.py` |
+| No driver accepts | Urgent staff task | **Yes**: fee refund is by hand | `test_logistics_core_phase1.py` |
+| Two drivers accept at once | One wins | No | same |
+| Driver cancels before pickup | Sent to other drivers, penalty | No | same |
+| Breakdown after loading | SOS or dispute only | **Yes** | no code |
+| Accident or danger | SOS, share link, now Call 112 | **Yes**: nobody is messaged | same |
+| Wrong pickup or drop code | Locks, staff unlock | No | same |
+| Driver loses network | Steps saved and sent later | No | same |
+| Seller never accepts | Cancel and refund after the limit, once set | **Yes** until you set it | `test_mart_auto_refunds.py` |
+| Delivery fails | Staff button, full refund | No | same |
+| Mart refund fails | Alert, 3 retries, no double payment | No | same |
+| Customer pays, app closes | Server confirms with Cashfree | No (not tried with real money) | payment tests |
 
-## Open decisions for you
-1. Who should be messaged or called on an SOS, and how?
-2. Time limits for: seller accepting, finding a driver.
-3. Please paste File 25.
+## Tests
+40 failure-related tests pass. The app builds; Android release 18.3 MB (arm64).
 
-## Your manual steps
-- After the phone fix is released, try Choose plan and Pay on your phone.
+## Open decisions
+1. Which phone number should staff be messaged on for an SOS, and by SMS or WhatsApp? Both need a provider set up.
+2. For a breakdown after loading: may staff move the trip to a new driver, and what happens to the fee?

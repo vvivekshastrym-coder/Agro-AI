@@ -197,6 +197,7 @@ const T = {
   reported: ["Reported. Agro AI staff will contact you.", "ವರದಿಯಾಗಿದೆ. ಅಗ್ರೋ ಎಐ ಸಿಬ್ಬಂದಿ ಸಂಪರ್ಕಿಸುತ್ತಾರೆ."],
   shareTrip: ["Share trip link", "ಪ್ರಯಾಣ ಲಿಂಕ್ ಹಂಚಿ"],
   sosAsk: ["Send an SOS alert to Agro AI staff?", "ಅಗ್ರೋ ಎಐ ಸಿಬ್ಬಂದಿಗೆ ತುರ್ತು ಸೂಚನೆ ಕಳುಹಿಸಬೇಕೆ?"],
+  call112: ["Call 112", "112 ಗೆ ಕರೆ ಮಾಡಿ"],
   sosSent: ["Agro AI staff have been alerted. If anyone is in danger, call 112.", "ಅಗ್ರೋ ಎಐ ಸಿಬ್ಬಂದಿಗೆ ತಿಳಿಸಲಾಗಿದೆ. ಅಪಾಯವಿದ್ದರೆ 112 ಗೆ ಕರೆ ಮಾಡಿ."],
   cancelBooking: ["Cancel booking", "ಬುಕಿಂಗ್ ರದ್ದುಮಾಡಿ"],
   reason: ["Reason", "ಕಾರಣ"],

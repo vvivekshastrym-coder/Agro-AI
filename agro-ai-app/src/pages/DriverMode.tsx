@@ -322,6 +322,7 @@ export default function DriverMode() {
             )}
             <button disabled={busy} onClick={() => window.confirm(t("sosAsk")) && run(() => lg.post(`/driver/trips/${trip.id}/sos`), t("sosSent"))}
               className={`${btn} mt-2 bg-red-600 text-white`}>SOS</button>
+            <a href="tel:112" className={`${btn} flex items-center justify-center border-2 border-red-600 text-red-700 mt-2`}>{t("call112")}</a>
           </div>
         </div>
       )}
