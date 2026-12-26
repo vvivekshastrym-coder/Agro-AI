@@ -19,6 +19,7 @@ import base64
 import hashlib
 import hmac
 import os
+import uuid
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional
 
@@ -100,11 +101,11 @@ def _headers() -> Dict[str, str]:
             "Content-Type": "application/json", "Accept": "application/json"}
 
 
-def _call(method: str, path: str, json: Optional[Dict[str, Any]] = None) -> Any:
+def _call(method: str, path: str, json: Optional[Dict[str, Any]] = None, headers: Optional[Dict[str, str]] = None) -> Any:
     if not configured():
         raise GatewayError("Online payment is not configured.")
     try:
-        with httpx.Client(base_url=_BASES[_env()], headers=_headers(), timeout=TIMEOUT) as c:
+        with httpx.Client(base_url=_BASES[_env()], headers={**_headers(), **(headers or {})}, timeout=TIMEOUT) as c:
             r = c.request(method, path, json=json)
     except httpx.HTTPError:
         raise GatewayError("The payment gateway could not be reached. Please try again.")
@@ -153,7 +154,9 @@ def refund(order_id: str, refund_id: str, amount_paise: int, note: str) -> Dict[
     """Refund against the Cashfree order. Returns a normalised dict: id, status (processed|pending)."""
     body = {"refund_amount": paise_to_rupees(amount_paise), "refund_id": refund_id[:40],
             "refund_note": note[:100], "refund_speed": "STANDARD"}
-    r = _call("POST", f"/orders/{order_id}/refunds", body)
+    # Cashfree: the same key on a retry returns the first refund instead of making another.
+    key = str(uuid.uuid5(uuid.NAMESPACE_URL, f"cashfree-refund/{order_id}/{body['refund_id']}"))
+    r = _call("POST", f"/orders/{order_id}/refunds", body, headers={"x-idempotency-key": key})
     return {"id": r.get("refund_id") or refund_id,
             "status": "processed" if str(r.get("refund_status") or "").upper() == "SUCCESS" else "pending"}
 

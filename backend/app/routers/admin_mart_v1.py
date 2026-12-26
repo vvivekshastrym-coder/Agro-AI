@@ -87,6 +87,7 @@ SETTING_RULES = {
     "mart_checkout_enabled": lambda v: isinstance(v, bool),   # switching ON also needs CHECKOUT_PREREQUISITES
     "commission_bps": lambda v: isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 5000,
     "pod_max_order_paise": lambda v: isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 10_000_000,
+    "seller_accept_hours": lambda v: isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 720,
     "reservation_minutes": lambda v: isinstance(v, int) and not isinstance(v, bool) and 5 <= v <= 120,
     "split_settlement_enabled": lambda v: isinstance(v, bool),
     "invoice_settings": lambda v: v is None or (isinstance(v, dict) and set(v) <= {"platform_legal_name", "platform_gstin", "platform_address", "invoice_footer"}

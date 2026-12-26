@@ -18,12 +18,12 @@ import json
 import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
-from sqlalchemy import update
+from sqlalchemy import func, update
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 from ..database.models import (
-    MartAddress, MartCart, MartCartItem, MartCategory, MartCustomerOrder, MartCustomerOrderItem, MartDelivery,
+    MartAddress, MartAuditLog, MartCart, MartCartItem, MartCategory, MartCustomerOrder, MartCustomerOrderItem, MartDelivery,
     MartIdempotencyKey, MartInventoryHistory, MartInvoice, MartOrderEvent, MartPayment, MartPaymentEvent, MartProduct,
     MartRefund, MartSeller, MartServiceablePincode, MartStockReservation, MartSupportMessage, MartSupportTicket,
 )
@@ -593,6 +593,9 @@ def handle_webhook(db: Session, raw: bytes, signature: Optional[str], timestamp:
             result = "unknown_refund"
         elif new is None:
             result = "refund_still_pending"   # PENDING / ONHOLD: wait for the final status
+        elif rf.status == "failed" and new == "processed":
+            _claim_refund(db, db.query(MartCustomerOrder).filter(MartCustomerOrder.id == rf.order_id).first(), rf, new)
+            result = "refund_processed"
         else:
             rf.status = new
             result = f"refund_{rf.status}"
@@ -617,6 +620,8 @@ def refund_order(db: Session, o: MartCustomerOrder, amount: Optional[int], reaso
     """Full refund when amount is None. Online → gateway refund (reverses the seller transfer); PoD → manual refund.
 
     hold=True records a request only: no money moves until a Super Admin approves it (approve_refund)."""
+    if o.payment_method == "online":
+        adopt_lost_refunds(db, o)
     left = refundable_paise(db, o)
     if left <= 0:
         return None
@@ -637,11 +642,12 @@ def refund_order(db: Session, o: MartCustomerOrder, amount: Optional[int], reaso
         return rf
     if o.payment_method == "online":
         pay = db.query(MartPayment).filter(MartPayment.order_id == o.id, MartPayment.status == "captured").first()
+        refund_id = f"RF{uuid.uuid4().hex[:24]}"
         try:
-            g = G.refund(pay.gateway_order_id, f"RF{uuid.uuid4().hex[:24]}", amount, reason)
+            g = G.refund(pay.gateway_order_id, refund_id, amount, reason)
         except G.GatewayError as e:
             rf = MartRefund(order_id=o.id, payment_id=pay.id, amount_paise=amount, reason=reason[:300], status="failed",
-                            initiated_by=actor_id, reference=str(e)[:120])
+                            initiated_by=actor_id, reference=str(e)[:120], gateway_refund_id=refund_id)
             db.add(rf)
             _alert_refund_failed(db, o, amount)
             C.audit(db, actor_id=actor_id, actor_type=actor_type, action="refund.failed", entity="order", entity_id=o.id,
@@ -707,6 +713,102 @@ def approve_refund(db: Session, o: MartCustomerOrder, rf: MartRefund, *, actor_i
             details={"amount_paise": rf.amount_paise, "status": rf.status})
     _refresh_payout(db, o)
     return True
+
+
+def _claim_refund(db: Session, o: MartCustomerOrder, rf: MartRefund, status: str) -> None:
+    """A failed refund turned out to be (or is now) accepted by Cashfree. Counted once, whoever gets here first."""
+    res = db.execute(update(MartRefund).where(MartRefund.id == rf.id, MartRefund.status == "failed")
+                     .values(status=status, reference=None).execution_options(synchronize_session=False))
+    if not res.rowcount:
+        return
+    db.refresh(rf)
+    pay = db.query(MartPayment).filter(MartPayment.order_id == o.id, MartPayment.status == "captured").first()
+    pay.refunded_paise += rf.amount_paise
+    o.payment_status = "refunded" if pay.refunded_paise >= pay.amount_paise else "partially_refunded"
+    C.audit(db, actor_id=None, actor_type="system", action="refund.recovered", entity="order", entity_id=o.id,
+            details={"amount_paise": rf.amount_paise, "status": status})
+    _refresh_payout(db, o)
+
+
+def adopt_lost_refunds(db: Session, o: MartCustomerOrder) -> bool:
+    """Ask Cashfree whether a refund we recorded as failed actually went through. False: could not ask."""
+    rows = db.query(MartRefund).filter(MartRefund.order_id == o.id, MartRefund.status == "failed",
+                                       MartRefund.gateway_refund_id.isnot(None)).all()
+    pay = db.query(MartPayment).filter(MartPayment.order_id == o.id, MartPayment.status == "captured").first()
+    if not rows or pay is None:
+        return True
+    try:
+        found = {x["id"]: x["status"] for x in G.fetch_order_refunds(pay.gateway_order_id)}
+    except G.GatewayError:
+        return False
+    for rf in rows:
+        status = found.get(rf.gateway_refund_id)
+        if status in ("SUCCESS", "PENDING", "ONHOLD"):
+            _claim_refund(db, o, rf, "processed" if status == "SUCCESS" else "pending")
+    return True
+
+
+REFUND_RETRIES = 3
+
+
+def retry_failed_refunds(db: Session, limit: int = 20) -> int:
+    """Send a failed online refund again with the same id, a few times at most. The alert stays for staff."""
+    sent = 0
+    rows = db.query(MartRefund).filter(MartRefund.status == "failed", MartRefund.gateway_refund_id.isnot(None)) \
+        .order_by(MartRefund.created_at.desc()).limit(200).all()
+    for rf in rows:
+        if sent >= limit:
+            break
+        tries = db.query(func.count(MartAuditLog.id)).filter(MartAuditLog.action == "refund.retry",
+                                                             MartAuditLog.entity_id == rf.id).scalar()
+        if tries >= REFUND_RETRIES:
+            continue
+        # Someone has refunded this order again since: a person decides what is still owed.
+        if db.query(MartRefund.id).filter(MartRefund.order_id == rf.order_id, MartRefund.id != rf.id,
+                                          MartRefund.created_at >= rf.created_at,
+                                          MartRefund.status.notin_(("failed", "rejected"))).first():
+            continue
+        o = db.query(MartCustomerOrder).filter(MartCustomerOrder.id == rf.order_id).first()
+        if not adopt_lost_refunds(db, o):
+            continue                      # never resend without knowing what Cashfree already has
+        db.refresh(rf)
+        if rf.status == "failed" and rf.amount_paise <= refundable_paise(db, o):
+            pay = db.query(MartPayment).filter(MartPayment.order_id == o.id, MartPayment.status == "captured").first()
+            C.audit(db, actor_id=None, actor_type="system", action="refund.retry", entity="refund", entity_id=rf.id)
+            sent += 1
+            try:
+                g = G.refund(pay.gateway_order_id, rf.gateway_refund_id, rf.amount_paise, rf.reason or "refund")
+                _claim_refund(db, o, rf, "processed" if g.get("status") == "processed" else "pending")
+            except G.GatewayError as e:
+                rf.reference = str(e)[:120]
+        db.commit()
+    db.commit()
+    return sent
+
+
+def cancel_unaccepted(db: Session, now: Optional[dt.datetime] = None, limit: int = 20) -> int:
+    """Cancel and refund orders the seller did not accept within the Super Admin's time limit."""
+    hours = int(C.get_settings(db).get("seller_accept_hours") or 0)
+    if hours <= 0:
+        return 0
+    cutoff = (now or C.now_utc()) - dt.timedelta(hours=hours)
+    n = 0
+    for o in db.query(MartCustomerOrder).filter(MartCustomerOrder.status == "confirmed", MartCustomerOrder.created_at < cutoff) \
+            .order_by(MartCustomerOrder.created_at).limit(200).all():
+        since = db.query(func.max(MartOrderEvent.created_at)).filter(MartOrderEvent.order_id == o.id,
+                                                                     MartOrderEvent.to_status == "confirmed").scalar()
+        if since is not None and C.aware(since) >= cutoff:
+            continue
+        try:
+            cancel_order(db, o, by="system", actor_id=None, allowed=("confirmed",),
+                         reason="The seller did not accept in time. ಮಾರಾಟಗಾರರು ಸಮಯಕ್ಕೆ ಸ್ವೀಕರಿಸಲಿಲ್ಲ.")
+        except RuleError:
+            continue
+        db.commit()
+        n += 1
+        if n >= limit:
+            break
+    return n
 
 
 # ─── Cancellation, fulfilment, returns ───────────────────────────────────────

@@ -60,6 +60,7 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     # Phase 2 (cart / checkout / payments). All Super Admin only.
     "commission_bps": 0,                  # platform commission, basis points of item value (category may override)
     "pod_max_order_paise": 0,             # Pay on Delivery order-value limit; 0 = PoD off everywhere
+    "seller_accept_hours": 0,             # 0 = no time limit; after it an unaccepted order is cancelled and refunded
     "reservation_minutes": 15,            # unpaid online orders hold stock this long
     "split_settlement_enabled": False,    # online payment needs gateway split settlement to the seller's linked account
     "invoice_settings": None,             # {platform_legal_name, platform_gstin, platform_address, invoice_footer}

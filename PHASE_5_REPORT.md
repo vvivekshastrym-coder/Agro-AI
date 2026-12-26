@@ -1,46 +1,47 @@
-# Phase 5 report: payments, refunds, subscriptions (PARTIAL)
+# Phase 5 report (File 28: payments, refunds, subscriptions), 26 December 2026
 
-Files 18, 21, 23 and 26 were not available. Payment safety was checked first. Phase 5 is **not** complete and the gate is **not passed**.
+Files 21 and 23 were not available. File 22 is on the computer; the subscription rules in R5 were not re-worked in this pass. Nothing pushed or deployed; the live database and Cashfree were not touched.
 
-## NOT WORKING (on the live site today)
-1. **Cashfree notifications are lost.** Cashfree calls `https://www.agroai.live/api/payments/webhook.` with a full stop at the end. Every call since 23 December 2026, about 4:59 pm UTC, got "404 not found" (32 calls in the last 7 days of logs, latest 24 December 05:05 UTC).
-2. So a farmer who pays and does not come back to the site may not get the plan. The only other backup is a re-check once a day (01:00 UTC), and it is logging errors on many orders (21 in the last run seen).
-3. A paid order earlier marked failed, expired or "problem reported" is refused by the live code (fixed on the branch, not deployed).
-4. There is no refund policy page. The plans page says the policy is being finalised, and the terms page does not mention refunds.
-5. The failed-payment message says any amount taken "will be refunded", but nothing refunds it automatically.
-6. From the refund rules: duplicate payments are not refunded or flagged, and refund notifications from Cashfree are not processed for plans.
+**Gate: NOT PASSED.** No real payment or sandbox run, and several rules are not built.
 
-## FIXED (on the branch only)
-- A payment Cashfree confirms now activates the plan even if the order was marked failed, expired or "problem reported". Refunded orders stay closed.
-- The daily re-check no longer asks Cashfree about orders made in the other (test) mode, and logs the error number when a lookup fails.
+## NOT WORKING
+- No automatic booking-fee refund when no driver is found, and no cancel-after-accept deduction.
+- No refund notice to the customer by WhatsApp or push.
+- No daily reconciliation report against Cashfree, and no abuse flags (many requests, large amounts).
+- Subscription change-of-mind rule is not set or enforced.
+- No "report within the window with photos" time limit for Mart complaints.
+- One old backend test fails (login screen wording for OTP).
+
+## FIXED (on the branch, not live)
+- A failed Mart refund that had in fact reached Cashfree could be refunded a second time by hand. Cashfree is now asked first, and every refund request carries an idempotency key (this also covers plan refunds, which use the same function).
+- Failed Mart refunds are retried up to 3 times by the 10-minute job, never without first checking Cashfree.
+- A successful refund notice for a "failed" refund now updates the paid and refunded amounts.
+
+## Added (on the branch, not live)
+- Seller time limit: the Super Admin sets hours; 0 (the default) means off. When it is first switched on, orders already older than the limit are cancelled too.
+- "Delivery failed" button for shipped orders: cancels and refunds in full at once. Admin, Supervisor and support staff can use it.
 
 ## NOT TESTED
-- Whether any farmer has actually paid without receiving a plan: I cannot see the database or the Cashfree dashboard.
-- That the daily errors are old test-mode orders: this is my best explanation, not proven. Orders older than the mode label are still re-checked.
-- Whether the live app id and secret belong together: the values are hidden. Settings say production, with live calls allowed.
-- Real payments, real refunds, a real webhook after the address is corrected.
-- Anything from Files 18, 21, 23 and 26. The full refund rules R1 to R6 were not tested path by path.
-- Cashfree's current refund charges and limits (rule R1.10): not researched yet.
+- Real Cashfree refunds, idempotency replay and webhooks; the scheduled job on the live server.
+- The new admin controls on screen (they build).
+- Files 21 and 23.
 
-## Payment safety answer
-The live site does **not** activate a plan without server confirmation: it asks Cashfree directly, or accepts a signed notification, and checks the amount. The risk is the opposite one: money taken and no plan.
+## Tests and results
+| Check | Result | Evidence |
+|---|---|---|
+| New refund tests (with a stand-in for Cashfree) | 7 PASS; all 7 failed before the change | `test_mart_auto_refunds.py` |
+| All backend tests | 740 PASS, 1 FAIL (old) | `pytest backend/tests` |
+| Admin build | PASS | `npm run build` |
 
-**My recommendation:** correct the address in Cashfree now. That needs no release. Sales do not need to be switched off if you do it today; if you cannot, pause plan sales until you can.
+## Cashfree's documented refund rules (rule R1.10)
+Read from docs.cashfree.com on 26 December 2026.
+- Refunds only within 6 months of the payment. Partial and several refunds are allowed up to the amount paid; some payment methods do not allow partial refunds (not named).
+- Retry safely with the `x-idempotency-key` header.
+- Instant refunds (UPI only) carry a fee; the amount is not published on the pages read. No fee is stated for standard refunds.
+- Time to reach the customer: one page says 7 to 10 business days, another 5 to 7. Use your own wording for the policy text.
+Sources: /docs/api-reference/payments/latest/refunds/create, /docs/payments/manage/refunds/overview.md, /docs/payments/manage/refunds/instant-refunds.md
 
-## Also noticed
-- Plans bought in test mode before going live still give access until they expire.
-- Preview deployments use test keys and have no production database settings, so test payments there cannot unlock live plans.
-- A second Vercel project (`api-n1s3`) fails on every deploy.
-
-Full run: 713 passed, 1 failed (the old OTP wording test). Local test database only.
-
-## Your manual steps
-1. Cashfree dashboard (production) → Developers → Webhooks: change the address to `https://www.agroai.live/api/payments/webhook` with no full stop.
-2. Cashfree dashboard → Transactions: since 23 December, check each successful payment has an active plan in the admin panel.
-
-## Open decisions for you
-1. The refund rule values marked [SET], and the refund policy text.
-2. May the two payment fixes be released to the live site? It needs your approval and a database backup.
-3. Please paste Files 18, 21, 23 and 26.
-
-No payment was made. No key, switch or live setting was changed. Nothing was deployed or pushed.
+## Your steps
+1. After a release, set the seller time limit in Admin, Mart, Settings.
+2. Ask Cashfree what a standard refund costs on your account.
+3. Give the refund time wording, the cancel-after-accept deduction, the farmer no-show rule, the subscription change-of-mind window and GST handling.

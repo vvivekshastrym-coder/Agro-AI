@@ -109,6 +109,23 @@ async def admin_cancel(order_id: str, body: ReasonIn, request: Request, db: Sess
     return {"order": _view(db, o, a)}
 
 
+@router.post("/orders/{order_id}/delivery-failed")
+async def admin_delivery_failed(order_id: str, body: ReasonIn, request: Request, db: Session = Depends(get_db),
+                                a: AdminUser = Depends(require_support)):
+    """A shipped order that could not be delivered: cancelled, and an online payment refunded in full at once."""
+    o = _order(db, order_id)
+    _not_own(a, o)
+    try:
+        O.cancel_order(db, o, by="admin", actor_id=a.user_id, reason=f"Delivery failed: {body.reason}"[:500],
+                       allowed=("shipped",))
+    except C.RuleError as e:
+        db.rollback()
+        raise _rule(e)
+    _audit(db, a, request, "order.delivery_failed", "order", o.id, {"reason": body.reason})
+    db.commit()
+    return {"order": _view(db, o, a)}
+
+
 class RefundIn(Strict):
     amount_paise: Optional[int] = Field(None, gt=0)
     reason: str = Field(..., min_length=3, max_length=300)
@@ -336,4 +353,5 @@ async def reservations_sweep(authorization: Optional[str] = Header(None), db: Se
         raise _err(503, "NOT_CONFIGURED", "Scheduled jobs are not configured.")
     if not authorization or not hmac.compare_digest(authorization.strip(), f"Bearer {secret}"):
         raise _err(401, "UNAUTHORIZED", "Not permitted.")
-    return {"expired_orders": O.release_expired(db)}
+    return {"expired_orders": O.release_expired(db), "timed_out_orders": O.cancel_unaccepted(db),
+            "refunds_retried": O.retry_failed_refunds(db)}
