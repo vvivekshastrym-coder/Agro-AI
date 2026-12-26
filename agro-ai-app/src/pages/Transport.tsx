@@ -85,7 +85,7 @@ export default function Transport() {
 
           {cfg.booking_phone && (
             <a href={`tel:${cfg.booking_phone.replace(/ /g, "")}`} className="btn-outline flex min-h-[52px] items-center justify-center">
-              {t("callToBook")}: {cfg.booking_phone}
+              {t("callToBook")}: {cfg.booking_phone}{cfg.booking_phone_hours ? ` (${cfg.booking_phone_hours})` : ""}
             </a>
           )}
 

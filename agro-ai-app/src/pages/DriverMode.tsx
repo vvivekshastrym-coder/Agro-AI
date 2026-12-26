@@ -15,7 +15,7 @@ type Trip = {
   id: string; ref: string; status: string; stage: string; pickup_contact: string | null; drop_contact: string | null;
   pickup: { village: string; taluk: string | null; district: string; pincode: string | null; landmark: string | null; lat: number | null; lng: number | null };
   drop: { name: string; address: string | null; district: string | null }; goods: string; weight_kg: number; perishable: boolean;
-  farmer_name: string | null; farmer_phone: string | null; quote_total_paise: number | null;
+  farmer_name: string | null; farmer_phone: string | null; quote_total_paise: number | null; discount_paise?: number;
   agreed_rate_paise: number | null; rate_locked: boolean; fee_to_collect_paise: number;
   next_step: string | null;
 };
@@ -27,7 +27,7 @@ type Me = {
 type Offer = {
   offer_id: string; expires_at: string; distance_km: number | null; distance_note: string;
   booking: { ref: string; pickup_village: string; pickup_district: string; landmark: string | null; drop: string; goods: string;
-             weight_kg: number; perishable: boolean; quote_total_paise: number | null;
+             weight_kg: number; perishable: boolean; quote_total_paise: number | null; discount_paise?: number;
              pickup_window_start?: string | null };
 };
 
@@ -250,6 +250,7 @@ export default function DriverMode() {
               <p className="text-sm text-ink-soft">{o.booking.pickup_window_start ? `${when(o.booking.pickup_window_start)} · ` : ""}{o.booking.goods}, {o.booking.weight_kg} {t("kg")}{o.booking.perishable ? ` · ${t("spoils")}` : ""}</p>
               {o.distance_km !== null && <p className="text-xs text-ink-soft">{t("kmAway", { km: o.distance_km })}</p>}
               {o.booking.quote_total_paise !== null && <><p className="mt-2 flex items-end justify-between"><span className="text-xs text-ink-soft">{t("approxFare")}</span><span className="font-display text-xl font-bold">{rupees(o.booking.quote_total_paise)}</span></p><p className="text-xs text-ink-soft">{t("agreeAtPickup")}. {t("youCollect")}</p></>}
+              {!!o.booking.discount_paise && <p className="text-sm font-semibold text-forest">{t("firstOffer", { amount: rupees(o.booking.discount_paise) })}{o.booking.quote_total_paise !== null ? `. ${t("farePays", { amount: rupees(o.booking.quote_total_paise - o.booking.discount_paise) })}` : ""}</p>}
               <p className="text-xs text-ink-soft">{t("answerBefore", { time: new Date(o.expires_at).toLocaleTimeString() })}</p>
               <div className="mt-3 grid grid-cols-2 gap-2">
                 <button disabled={busy} onClick={() => run(() => lg.post(`/driver/offers/${o.offer_id}/decline`), t("declined"))} className={`${btn} border border-line text-ink-soft`}>{t("decline")}</button>

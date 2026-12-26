@@ -19,7 +19,8 @@ type View = {
             rating: number | null; rating_count: number } | null;
   fare_received_paise: number | null; fare_method: string | null; fare_confirmed: boolean;
   cancel_reason: string | null; share_link_token: string | null; rated: boolean;
-  cancellation_rules: Record<string, { fee: "refund" | "keep" }>;
+  cancellation_rules: Record<string, { fee: "refund" | "keep" | "partial" }>;
+  discount_paise?: number;
   timeline: { kind: string; at: string }[];
 };
 
@@ -30,7 +31,7 @@ const REACHED: Record<string, number> = {
 };
 const PICKUP_DONE = ["pickup_verified", "rate_locked", "loaded", "in_transit", "arrived_drop", "delivered", "fare_received", "completed"];
 const DROP_DONE = ["delivered", "fare_received", "completed"];
-const DISPUTES = ["damaged", "missing", "overcharging", "no_show", "other"];
+const DISPUTES = ["driver_behaviour", "miscommunication", "overcharging", "marked_paid_unpaid", "no_show", "damaged", "missing", "fee_problem", "wrong_discount", "other"];
 const btn = "flex min-h-[50px] w-full items-center justify-center gap-2 rounded-[14px] px-4 text-base font-semibold disabled:opacity-50";
 
 export default function TransportBooking() {
@@ -162,10 +163,15 @@ export default function TransportBooking() {
           <button disabled={busy} onClick={() => act("/confirm-rate-change")} className={`${btn} mt-2 bg-forest text-white`}>{t("agreeRate")}</button>
         </div>
       )}
+      {!!v.discount_paise && <p className="card text-sm font-semibold text-forest">{t("firstOffer", { amount: rupees(v.discount_paise) })}</p>}
       {v.fare_received_paise !== null && !v.fare_confirmed && (
         <div className="card">
           <p className="text-sm">{t("driverRecorded", { amount: rupees(v.fare_received_paise), method: (v.fare_method || "").toUpperCase() })}</p>
           <button disabled={busy} onClick={() => act("/confirm-fare", {}, t("thanks"))} className={`${btn} mt-2 bg-forest text-white`}>{t("yesPaid")}</button>
+          {stage !== "disputed" && (
+            <button disabled={busy} onClick={() => act("/disputes", { category: "marked_paid_unpaid", description: t("noNotPaidText") }, t("reported"))}
+              className={`${btn} mt-2 border border-red-300 text-red-700`}>{t("noNotPaid")}</button>
+          )}
           <p className="mt-2 text-xs text-ink-soft">{t("notPaid")}</p>
         </div>
       )}

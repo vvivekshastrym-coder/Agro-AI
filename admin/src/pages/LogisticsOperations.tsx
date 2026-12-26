@@ -476,7 +476,17 @@ const Settings: React.FC<P> = ({ flash }) => {
       <FeeTable submit={submit} flash={flash} />
       <div className={card}>
         <p className="mb-2 font-semibold text-sm">Dispatch and booking settings</p>
-        <p className="text-xs">Edit the values you want to change (booking_enabled, booking_phone, no_driver_refund_hours (0 = off), pilot_districts, waves, cancellation rules, limits). Only changed keys are submitted.</p>
+        <p className="text-xs">Edit the values you want to change. Only changed keys are submitted.</p>
+        <ul className="mt-1 list-disc pl-4 text-xs">
+          <li>booking_phone, booking_phone_hours: shown in the app. ಆ್ಯಪ್‌ನಲ್ಲಿ ತೋರಿಸುವ ಫೋನ್ ಮತ್ತು ಸಮಯ.</li>
+          <li>booking_fee_payment_timeout_minutes (0 = off): cancel unpaid bookings. ಶುಲ್ಕ ಪಾವತಿಸದ ಬುಕಿಂಗ್ ರದ್ದು.</li>
+          <li>farmer_payment_confirm_wait_hours (0 = off): then staff call the farmer. ನಂತರ ಸಿಬ್ಬಂದಿ ರೈತರಿಗೆ ಕರೆ ಮಾಡುತ್ತಾರೆ.</li>
+          <li>no_driver_refund_hours (0 = off): cancel and refund when no driver is found. ಚಾಲಕರು ಸಿಗದಿದ್ದರೆ ಮರುಪಾವತಿ.</li>
+          <li>first_booking_discount_*: off the driver fare, verified phone numbers only. ದೃಢೀಕರಿಸಿದ ಫೋನ್‌ಗೆ ಮಾತ್ರ ಬಾಡಿಗೆ ರಿಯಾಯಿತಿ.</li>
+          <li>block_vehicle_without_fare: a vehicle class with no fare cannot be booked. ದರ ಇಲ್ಲದ ವಾಹನ ಬುಕ್ ಆಗುವುದಿಲ್ಲ.</li>
+          <li>cancellation_charge_paise: kept when a farmer cancels after a driver accepts. ಚಾಲಕ ಒಪ್ಪಿದ ನಂತರ ರದ್ದತಿ ಕಡಿತ.</li>
+          <li>cancellation_rules fee: refund, keep, or partial with deduct_paise. ಪೂರ್ಣ, ಭಾಗಶಃ ಅಥವಾ ಮರುಪಾವತಿ ಇಲ್ಲ.</li>
+        </ul>
         <textarea className={`${input} mt-1 h-72 w-full font-mono text-xs`} value={settingsText} onChange={(e) => setSettingsText(e.target.value)} />
         <button className={`${primary} mt-2`} onClick={() => {
           let next: any;

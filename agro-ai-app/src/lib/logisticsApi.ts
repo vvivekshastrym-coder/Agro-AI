@@ -47,10 +47,11 @@ export const rupees = (paise?: number | null) =>
 export type LgConfig = {
   booking_enabled: boolean;
   booking_phone?: string;
+  booking_phone_hours?: string;
   open_districts: { state: string; district: string }[];
   fees_configured: boolean;
-  vehicle_types: { key: string; label: string; fare_rule_set: boolean }[];
-  cancellation_rules: Record<string, { fee: "refund" | "keep"; reliability_penalty: number }>;
+  vehicle_types: { key: string; label: string; fare_rule_set: boolean; bookable?: boolean }[];
+  cancellation_rules: Record<string, { fee: "refund" | "keep" | "partial"; reliability_penalty: number }>;
   fare_note: string;
   fee_payment: string;
   fee_cap_km?: number;

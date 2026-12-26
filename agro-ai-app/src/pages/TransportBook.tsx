@@ -168,12 +168,12 @@ export default function TransportBook() {
             {cfg.vehicle_types.map((v) => {
               const on = f.vehicle_type === v.key;
               return (
-                <button key={v.key} role="radio" aria-checked={on} onClick={() => setF((x) => ({ ...x, vehicle_type: v.key }))}
-                  className={`flex min-h-[64px] items-center gap-3 rounded-[14px] border px-3.5 py-2 text-left ${on ? "border-[1.5px] border-forest bg-leaf-pale/50" : "border-line bg-white"}`}>
+                <button key={v.key} role="radio" aria-checked={on} disabled={v.bookable === false} onClick={() => setF((x) => ({ ...x, vehicle_type: v.key }))}
+                  className={`flex min-h-[64px] items-center gap-3 disabled:opacity-50 rounded-[14px] border px-3.5 py-2 text-left ${on ? "border-[1.5px] border-forest bg-leaf-pale/50" : "border-line bg-white"}`}>
                   <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-saffron-pale text-forest"><Icon name="truck" size={22} /></span>
                   <span className="flex-1">
                     <span className="block text-sm font-semibold">{v.label}</span>
-                    <span className="text-xs text-ink-soft">{hint(v.key)}</span>
+                    <span className="text-xs text-ink-soft">{v.bookable === false ? t("notBookable") : hint(v.key)}</span>
                   </span>
                   {on && <Icon name="check" className="text-forest" />}
                 </button>
