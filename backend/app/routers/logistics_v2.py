@@ -22,7 +22,7 @@ from ..auth.deps import get_current_user
 from ..database.connection import get_db
 from ..database.models import (
     DriverAvailability, DriverProfile, DriverVehicle, DriverVehicleType, LgBooking, LgDispatchOffer, LgDispute,
-    LgLedgerEntry, LgNotification, LgRating, LgTripEvent, LgTripPhoto, User,
+    LgLedgerEntry, LgNotification, LgRating, LgTripEvent, LgTripPhoto, LgVehicleFare, User,
 )
 from ..services import logistics_core as L
 
@@ -109,6 +109,7 @@ def farmer_view(db: Session, booking: LgBooking) -> Dict[str, Any]:
         "perishable": booking.perishable,
         "prebooking_fee_paise": booking.prebooking_fee_paise, "fee_status": booking.fee_status,
         "quote": L.farmer_quote(booking.quote),
+        "discount_paise": L.applied_discount(db, booking, booking.agreed_rate_paise or (booking.quote or {}).get("total_paise")),
         "fare_note": "The final rate is agreed with the driver at pickup and locked before loading.",
         "agreed_rate_paise": booking.agreed_rate_paise, "rate_locked": booking.rate_locked_at is not None,
         "pending_rate_change": _pending_rate_change(db, booking),
@@ -152,6 +153,7 @@ def driver_view(db: Session, booking: LgBooking) -> Dict[str, Any]:
         "perishable": booking.perishable, "farmer_name": farmer_name, "farmer_phone": farmer_phone,
         "quote_total_paise": (booking.quote or {}).get("total_paise"),
         "agreed_rate_paise": booking.agreed_rate_paise, "rate_locked": booking.rate_locked_at is not None,
+        "discount_paise": L.applied_discount(db, booking, booking.agreed_rate_paise or (booking.quote or {}).get("total_paise")),
         "pickup_pin_done": booking.pickup_pin_used_at is not None, "drop_pin_done": booking.drop_pin_used_at is not None,
         "load_photo_done": L.has_photo(db, booking, "load"), "delivery_photo_done": L.has_photo(db, booking, "delivery"),
         "fee_to_collect_paise": booking.prebooking_fee_paise if booking.fee_status == "collect_by_driver" else 0,
@@ -200,6 +202,7 @@ def config(db: Session = Depends(get_db)):
     return {
         "booking_enabled": is_open,
         "booking_phone": cfg.get("booking_phone", ""),
+        "booking_phone_hours": cfg.get("booking_phone_hours", ""),
         "open_districts": cfg["pilot_districts"] if is_open else [],
         "open_villages": F.open_villages(db) if is_open else [],   # the farmer picks from this list
         "any_village": bool(cfg.get("any_village_in_open_district")),
@@ -207,7 +210,8 @@ def config(db: Session = Depends(get_db)):
         "fee_cap_km": cfg.get("fee_cap_km", 50),
         "cancellation_charge_paise": cfg.get("cancellation_charge_paise", 0),
         "gst_enabled": bool(cfg.get("gst_enabled")),
-        "vehicle_types": [{"key": t.key, "label": t.label, "fare_rule_set": t.key in fares} for t in types],
+        "vehicle_types": [{"key": t.key, "label": t.label, "fare_rule_set": t.key in fares,
+                           "bookable": t.key in fares or not cfg["block_vehicle_without_fare"]} for t in types],
         "cancellation_rules": cfg["cancellation_rules"],
         "fare_note": "Any amount shown is approximate. The final rate is agreed with the driver at pickup and locked before the trip starts.",
         "fee_payment": "Pay the pre-booking fee to Agro AI staff and keep the receipt. The booking is confirmed when staff mark it received.",
@@ -270,6 +274,9 @@ def _bookable(db: Session, body) -> Dict[str, Any]:
         raise L._err(422, "VILLAGE_NOT_OPEN", "Transport booking is not open in this village yet.")
     if not db.query(DriverVehicleType).filter_by(key=body.vehicle_type, is_active=True).first():
         raise L._err(422, "INVALID_VEHICLE_TYPE", "Choose a vehicle type from the list.")
+    if cfg["block_vehicle_without_fare"] and not db.query(LgVehicleFare).filter_by(
+            vehicle_type=body.vehicle_type, is_active=True).first():
+        raise L._err(422, "VEHICLE_FARE_NOT_SET", "This vehicle type cannot be booked yet.")
     if not body.distance_km:
         raise L._err(422, "DISTANCE_REQUIRED", "Enter the distance in km. It is needed to work out the booking fee.")
     info = F.compute_booking_fee(db, cfg, body.pickup_state, body.pickup_district, body.pickup_village, body.distance_km)
@@ -290,6 +297,7 @@ def create_booking(db: Session, body: BookingIn, *, channel: str, created_by: st
                   fee_rule_type=info["rule_type"], fee_rule_id=info["rule_id"], fee_distance_km=info["distance_km_used"],
                   fee_gst_paise=info.get("gst_paise", 0),
                   share_token=secrets.token_urlsafe(24), **body.model_dump())
+    b.discount_paise = L.discount_promise(db, cfg, farmer_user_id)
     L.issue_pins(b)
     db.add(b)
     db.flush()
@@ -443,7 +451,8 @@ def farmer_rate(booking_id: str, body: RateIn, user: User = Depends(require_farm
 
 
 class DisputeIn(_Strict):
-    category: Literal["damaged", "missing", "overcharging", "no_show", "other"]
+    category: Literal["driver_behaviour", "miscommunication", "overcharging", "marked_paid_unpaid", "no_show",
+                      "damaged", "missing", "fee_problem", "wrong_discount", "other"]
     description: str = Field(..., min_length=10, max_length=2000)
 
 
@@ -454,7 +463,9 @@ def _dispute(db: Session, b: LgBooking, role: str, actor_id: str, body: DisputeI
     db.add(d)
     db.flush()
     L.log_event(db, b, "dispute_raised", actor_id, role, data={"dispute_id": d.id, "category": body.category})
-    L.staff_task(db, "dispute", b, f"Dispute on {b.ref}: {body.category}", body.description[:500], key=f"dispute:{d.id}")
+    urgent = body.category in ("driver_behaviour", "marked_paid_unpaid")
+    L.staff_task(db, "dispute", b, f"Dispute on {b.ref}: {body.category}", body.description[:500], key=f"dispute:{d.id}",
+                 priority="urgent" if urgent else "normal")
     return d
 
 
@@ -583,7 +594,8 @@ def driver_offers(profile: DriverProfile = Depends(require_driver), db: Session 
                                 "landmark": b.pickup_landmark, "drop": b.drop_name, "goods": b.goods,
                                 "weight_kg": b.weight_kg, "vehicle_type": b.vehicle_type, "perishable": b.perishable,
                                 "pickup_window_start": _ts(b.pickup_window_start),
-                                "quote_total_paise": (b.quote or {}).get("total_paise")}})
+                                "quote_total_paise": (b.quote or {}).get("total_paise"),
+                                "discount_paise": L.applied_discount(db, b, (b.quote or {}).get("total_paise"))}})
     db.commit()
     return {"offers": out}
 

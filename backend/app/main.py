@@ -152,6 +152,12 @@ else:
             apply_logistics_fee_slabs_migration(engine)
     except Exception as _lf_err:
         logger.warning("Logistics fee slabs PostgreSQL migration notice: %s", _lf_err)
+    try:
+        if "logistics_discount_v1" not in _applied_migrations:
+            from .database.logistics_discount_migration import apply_logistics_discount_migration
+            apply_logistics_discount_migration(engine)
+    except Exception as _ld_err:
+        logger.warning("Logistics discount PostgreSQL migration notice: %s", _ld_err)
 
 # ─── Rate Limiter ─────────────────────────────────────────────
 limiter = Limiter(key_func=get_remote_address)

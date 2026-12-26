@@ -36,6 +36,16 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "booking_enabled": False,
     "no_driver_refund_hours": 0,          # 0 = off; otherwise cancel and mark the fee for refund after this long
     "booking_phone": "",                   # shown in the app so farmers can book by calling staff
+    "booking_phone_hours": "",             # calling hours shown beside the number
+    "booking_fee_payment_timeout_minutes": 0,   # 0 = off; an unpaid booking is then cancelled
+    "farmer_payment_confirm_wait_hours": 0,     # 0 = off; then staff are asked to call the farmer
+    "first_booking_discount_enabled": False,
+    "first_booking_discount_paise": 20000,      # off the driver fare
+    "first_booking_discount_count": 3,          # per verified phone number
+    "first_booking_discount_applies_to": "driver_fare",
+    "first_booking_discount_end_date": "",      # YYYY-MM-DD, empty = no end
+    "first_booking_discount_below_minimum": False,  # False: never take the fare below the vehicle minimum
+    "block_vehicle_without_fare": True,         # a vehicle class with no fare cannot be booked
     "pilot_districts": [],                 # [{"state": "Karnataka", "district": "Mandya"}]; empty = none open
     "wave_size": 5,
     "wave_seconds": 60,
@@ -96,6 +106,8 @@ _INT_RANGES = {
     "rate_difference_flag_percent": (1, 500), "overdue_balance_block_days": (0, 365),
     "share_link_hours_after_completion": (1, 168), "fee_cap_km": (1, 500),
     "cancellation_charge_paise": (0, 10_000_000), "gst_percent": (0, 28), "no_driver_refund_hours": (0, 168),
+    "booking_fee_payment_timeout_minutes": (0, 1440), "farmer_payment_confirm_wait_hours": (0, 168),
+    "first_booking_discount_paise": (0, 1_000_000), "first_booking_discount_count": (0, 20),
 }
 
 
@@ -109,13 +121,26 @@ def validate_settings(values: Dict[str, Any]) -> None:
             lo, hi = _INT_RANGES[key]
             if isinstance(value, bool) or not isinstance(value, int) or not lo <= value <= hi:
                 raise _err(422, "INVALID_SETTING", f"{key} must be a whole number from {lo} to {hi}.")
-        elif key in ("booking_enabled", "allow_driver_collects_fee", "gst_enabled", "any_village_in_open_district"):
+        elif key in ("booking_enabled", "allow_driver_collects_fee", "gst_enabled", "any_village_in_open_district",
+                     "first_booking_discount_enabled", "first_booking_discount_below_minimum", "block_vehicle_without_fare"):
             if not isinstance(value, bool):
                 raise _err(422, "INVALID_SETTING", f"{key} must be true or false.")
         elif key == "booking_phone":
             digits = value.replace(" ", "").removeprefix("+") if isinstance(value, str) else None
             if value != "" and not (digits and digits.isascii() and digits.isdigit() and 8 <= len(digits) <= 13):
                 raise _err(422, "INVALID_SETTING", "booking_phone must be a phone number (digits, spaces, optional +) or empty.")
+        elif key == "booking_phone_hours":
+            if not isinstance(value, str) or len(value) > 80:
+                raise _err(422, "INVALID_SETTING", "booking_phone_hours must be short text (up to 80 characters).")
+        elif key == "first_booking_discount_applies_to":
+            if value != "driver_fare":
+                raise _err(422, "INVALID_SETTING", "The discount applies to the driver fare only.")
+        elif key == "first_booking_discount_end_date":
+            try:
+                if value != "":
+                    dt.date.fromisoformat(value)
+            except (TypeError, ValueError):
+                raise _err(422, "INVALID_SETTING", "first_booking_discount_end_date must be YYYY-MM-DD or empty.")
         elif key == "pilot_districts":
             if not isinstance(value, list) or len(value) > 100 or any(
                     not isinstance(d, dict) or not str(d.get("state", "")).strip() or not str(d.get("district", "")).strip() for d in value):
@@ -130,8 +155,12 @@ def validate_settings(values: Dict[str, Any]) -> None:
             for kind, rule in value.items():
                 if kind not in CANCEL_KINDS or not isinstance(rule, dict):
                     raise _err(422, "INVALID_SETTING", f"Unknown cancellation case: {kind}")
-                if rule.get("fee") not in ("refund", "keep"):
-                    raise _err(422, "INVALID_SETTING", f"{kind}: fee must be 'refund' or 'keep'.")
+                if rule.get("fee") not in ("refund", "keep", "partial"):
+                    raise _err(422, "INVALID_SETTING", f"{kind}: fee must be 'refund', 'partial' or 'keep'.")
+                if rule.get("fee") == "partial":
+                    cut = rule.get("deduct_paise")
+                    if isinstance(cut, bool) or not isinstance(cut, int) or not 0 < cut <= 10_000_000:
+                        raise _err(422, "INVALID_SETTING", f"{kind}: a partial refund needs deduct_paise above 0.")
                 pen = rule.get("reliability_penalty", 0)
                 if isinstance(pen, bool) or not isinstance(pen, int) or not 0 <= pen <= 100:
                     raise _err(422, "INVALID_SETTING", f"{kind}: reliability penalty must be 0 to 100.")
@@ -205,6 +234,35 @@ def validate_fare_rule(p: Dict[str, Any]) -> None:
                 raise _err(422, "INVALID_FARE", f"{key} must be a whole number from 0 to {hi}.")
     if p.get("rounding_paise", 100) == 0:
         raise _err(422, "INVALID_FARE", "Rounding must be at least 1 paisa.")
+
+
+# Smallest first. A tractor-trolley is not on this scale.
+SIZE_ORDER = ("bike_scooter", "auto_mini", "pickup", "mini_truck", "truck", "refrigerated_truck")
+_CHECK_KM = (1, 5, 10, 17, 25, 50, 100, 200)
+
+
+def check_bigger_not_cheaper(db: Session, p: Dict[str, Any]) -> None:
+    """Refuse a fare that makes a bigger vehicle class cheaper than a smaller one for the same distance."""
+    rules: Dict[str, LgVehicleFare] = {}
+    for row in db.query(LgVehicleFare).all():
+        rules[row.vehicle_type] = LgVehicleFare(**{f: getattr(row, f) for f in FARE_FIELDS}, vehicle_type=row.vehicle_type)
+    vt = p["vehicle_type"]
+    new = rules.get(vt) or LgVehicleFare(vehicle_type=vt, is_active=True)
+    for f in FARE_FIELDS:
+        if f in p:
+            setattr(new, f, p[f])
+        elif getattr(new, f) is None:
+            setattr(new, f, True if f == "is_active" else [] if f == "km_slabs" else 100 if f == "rounding_paise" else 0)
+    rules[vt] = new
+    live = [rules[k] for k in SIZE_ORDER if k in rules and rules[k].is_active]
+    for i, small in enumerate(live):
+        for big in live[i + 1:]:
+            if vt not in (small.vehicle_type, big.vehicle_type):
+                continue
+            for km in _CHECK_KM:
+                if compute_fare(big, km, 0)["total_paise"] < compute_fare(small, km, 0)["total_paise"]:
+                    raise _err(422, "BIGGER_CHEAPER", f"{big.vehicle_type} would be cheaper than the smaller "
+                               f"{small.vehicle_type} for {km} km.")
 
 
 def compute_fare(rule: LgVehicleFare, distance_km: float, weight_kg: int, *, wait_minutes: int = 0,
@@ -536,6 +594,8 @@ def advance_all(db: Session) -> int:
         if advance(db, b):
             moved += 1
     moved += _give_up_no_driver(db)
+    moved += _expire_unpaid(db)
+    _chase_payment_confirmation(db)
     db.commit()
     return moved
 
@@ -553,6 +613,78 @@ def _give_up_no_driver(db: Session) -> int:
             cancel(db, b, "admin_cancel", "system", "system", "No driver was found in time")
             done += 1
     return done
+
+
+def _expire_unpaid(db: Session) -> int:
+    minutes = int(settings(db).get("booking_fee_payment_timeout_minutes") or 0)
+    if not minutes:
+        return 0
+    limit, done = now() - dt.timedelta(minutes=minutes), 0
+    for b in db.query(LgBooking).filter(LgBooking.status == "awaiting_fee", LgBooking.created_at <= limit).limit(200).all():
+        cancel(db, b, "admin_cancel", "system", "system", "The booking fee was not paid in time")
+        done += 1
+    return done
+
+
+def _chase_payment_confirmation(db: Session) -> None:
+    """The farmer has not answered after the owner's wait time: ask staff to call. Nothing is completed for them."""
+    hours = int(settings(db).get("farmer_payment_confirm_wait_hours") or 0)
+    if not hours:
+        return
+    limit = now() - dt.timedelta(hours=hours)
+    for b in db.query(LgBooking).filter(LgBooking.status == "completed", LgBooking.fare_confirmed_by_farmer_at.is_(None),
+                                        LgBooking.completed_at <= limit).limit(200).all():
+        staff_task(db, "payment_unconfirmed", b, f"Call the farmer: payment not confirmed on {b.ref}",
+                   "Ask whether the driver was paid and how much. Confirm the fare, or raise a problem.",
+                   key=f"payment_unconfirmed:{b.id}")
+
+
+# ───────────────────────────── first bookings discount ─────────────────────────────
+
+def _last10(phone: Optional[str]) -> str:
+    return "".join(ch for ch in (phone or "") if ch.isdigit())[-10:]
+
+
+def discount_promise(db: Session, cfg: Dict[str, Any], farmer_user_id: Optional[str]) -> int:
+    """The discount a new booking gets: only for a verified phone number with offers left."""
+    if not cfg["first_booking_discount_enabled"] or not farmer_user_id:
+        return 0
+    end = cfg["first_booking_discount_end_date"]
+    if end and (now() + dt.timedelta(hours=5, minutes=30)).date() > dt.date.fromisoformat(end):   # India time
+        return 0
+    user = db.query(User).filter_by(id=farmer_user_id).first()
+    phone = _last10(user.phone) if user else ""
+    if len(phone) != 10 or user.phone_verified_at is None:
+        return 0
+    used = 0
+    rows = (db.query(LgBooking, User.phone, LgCustomerContact.phone)
+            .outerjoin(User, User.id == LgBooking.farmer_user_id)
+            .outerjoin(LgCustomerContact, LgCustomerContact.id == LgBooking.contact_id)
+            .filter(LgBooking.discount_paise > 0).all())
+    for b, user_phone, contact_phone in rows:
+        if phone not in (_last10(user_phone), _last10(contact_phone)):
+            continue
+        # cancelled before any driver accepted, with the fee given back or never paid: the offer returns
+        if b.status == "cancelled" and b.driver_profile_id is None and b.fee_status != "kept":
+            continue
+        used += 1
+    return int(cfg["first_booking_discount_paise"]) if used < cfg["first_booking_discount_count"] else 0
+
+
+def applied_discount(db: Session, booking: LgBooking, fare_paise: Optional[int]) -> int:
+    """How much comes off this fare. By default it never takes the fare below the vehicle's minimum fare."""
+    promise = int(booking.discount_paise or 0)
+    if not promise or not fare_paise:
+        return 0
+    floor = 0
+    if not settings(db)["first_booking_discount_below_minimum"]:
+        rule = db.query(LgVehicleFare).filter_by(vehicle_type=booking.vehicle_type, is_active=True).first()
+        floor = int(rule.minimum_fare_paise or 0) if rule else 0
+    return max(0, min(promise, int(fare_paise) - floor))
+
+
+def farmer_pays(db: Session, booking: LgBooking, fare_paise: Optional[int]) -> Optional[int]:
+    return None if fare_paise is None else int(fare_paise) - applied_discount(db, booking, fare_paise)
 
 
 def accept_offer(db: Session, profile: DriverProfile, offer_id: str) -> LgBooking:
@@ -783,10 +915,11 @@ def record_fare(db: Session, booking: LgBooking, profile: DriverProfile, amount_
     booking.fare_method = method
     booking.fare_received_at = happened_at or now()
     booking.completed_at = now()
-    if booking.agreed_rate_paise and amount_paise != booking.agreed_rate_paise:
+    expected = farmer_pays(db, booking, booking.agreed_rate_paise)
+    if expected and amount_paise != expected:
         booking.needs_review = True
         staff_task(db, "fare_mismatch", booking, f"Fare differs from the locked rate on {booking.ref}",
-                   f"Locked Rs {rupees(booking.agreed_rate_paise)}, recorded Rs {rupees(amount_paise)}.",
+                   f"Expected Rs {rupees(expected)}, recorded Rs {rupees(amount_paise)}.",
                    key=f"fare_mismatch:{booking.id}")
     hours = cfg["share_link_hours_after_completion"]
     if booking.share_token:
@@ -824,6 +957,9 @@ def cancel(db: Session, booking: LgBooking, kind: str, actor_id: str, role: str,
                                                            "penalty": rule.get("reliability_penalty", 0)})
         start_dispatch(db, booking, actor_id, role)
         return
+    if kind == "farmer_cancel" and booking.status in ("loaded", "in_transit", "delivered"):
+        raise _err(409, "LOAD_PICKED_UP", "The load is already picked up, so this cannot be cancelled. "
+                   "Use Report a problem and our staff will help.")
     allowed = {"farmer_cancel": ("staff_review", "awaiting_fee", "searching", "no_driver", "assigned", "arrived"),
                "farmer_no_show": ("arrived",),
                "admin_cancel": OPEN}[kind]
@@ -838,12 +974,14 @@ def cancel(db: Session, booking: LgBooking, kind: str, actor_id: str, role: str,
     fee_paid = booking.fee_status in ("paid_online", "received_offline", "collected_by_driver")
     was_status = booking.status
     if fee_paid:
-        booking.fee_status = "refunded" if rule["fee"] == "refund" else "kept"
-        if rule["fee"] == "refund":
-            amount = int(booking.prebooking_fee_paise or 0)
-            if kind == "farmer_cancel" and was_status == "arrived":
-                # the driver already reached the pickup: the Super Admin's cancellation amount is kept
-                amount = max(0, amount - int(settings(db).get("cancellation_charge_paise") or 0))
+        amount = 0 if rule["fee"] == "keep" else int(booking.prebooking_fee_paise or 0)
+        if rule["fee"] == "partial":
+            amount = max(0, amount - int(rule["deduct_paise"]))
+        elif kind == "farmer_cancel" and was_status in ("assigned", "arrived"):
+            # a driver had already accepted: the Super Admin's cancellation amount is kept
+            amount = max(0, amount - int(settings(db).get("cancellation_charge_paise") or 0))
+        booking.fee_status = "refunded" if amount > 0 else "kept"
+        if amount > 0:
             booking.refund_due_paise = amount
             staff_task(db, "refund", booking, f"Refund pre-booking fee for {booking.ref}",
                        f"Refund Rs {rupees(amount)} ({kind.replace('_', ' ')}). The Super Admin approves the refund entry; "

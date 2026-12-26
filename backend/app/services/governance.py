@@ -615,6 +615,8 @@ register("lg_settings", Handler(
 def _fare_validate(db: Session, p: Dict[str, Any]) -> Tuple[str, str]:
     from .logistics_core import validate_fare_rule
     validate_fare_rule(p)
+    from .logistics_core import check_bigger_not_cheaper
+    check_bigger_not_cheaper(db, p)
     return f"fare:{p['vehicle_type']}", f"Fare rule for {p['vehicle_type']}"
 
 

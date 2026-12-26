@@ -3675,6 +3675,7 @@ class LgBooking(Base):
     fee_distance_km = Column(Integer, nullable=True)           # whole km used to pick the slab (rounded up)
     fee_gst_paise = Column(Integer, nullable=False, default=0)
     refund_due_paise = Column(Integer, nullable=False, default=0)
+    discount_paise = Column(Integer, nullable=False, default=0, server_default="0")   # first-bookings offer (0031)
     quote = Column(JSON, nullable=True)                        # approximate fare snapshot incl. rules used
     agreed_rate_paise = Column(Integer, nullable=True)
     rate_proposed_by = Column(String, nullable=True)

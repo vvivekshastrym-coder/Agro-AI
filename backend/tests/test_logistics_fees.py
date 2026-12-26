@@ -312,13 +312,13 @@ def test_refund_when_no_driver_accepts_is_full(starting_table):
     assert _ledger(bid)[-1] == ("refund", -7000, True)
 
 
-def test_farmer_cancel_after_acceptance_full_until_the_driver_arrives_then_minus_the_charge(starting_table):
+def test_farmer_cancel_after_a_driver_accepts_keeps_the_charge(starting_table):
     sa = P._super()
     P._gov(sa, "lg_settings", {"cancellation_charge_paise": 1500})
     try:
         farmer_h, driver_h, bid, _ = P._assigned(sa)
-        assert _cancel(farmer_h, bid)["fee_status"] == "refunded"                        # accepted, not arrived: full
-        assert _approve_refund(sa, bid).status_code == 200 and _ledger(bid)[-1] == ("refund", -7000, True)
+        assert _cancel(farmer_h, bid)["fee_status"] == "refunded"                        # accepted: charge kept
+        assert _approve_refund(sa, bid).status_code == 200 and _ledger(bid)[-1] == ("refund", -5500, True)
         farmer_h, driver_h, bid, _ = P._assigned(sa)
         assert client.post(f"{API}/driver/trips/{bid}/arrive", headers=driver_h).status_code == 200
         _cancel(farmer_h, bid)
