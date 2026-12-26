@@ -20,3 +20,7 @@ Payment assist-activate was already blocked for everyone.
 | 5 | Phase 1 includes Play Store compliance | The "Pay on our website" button (requested earlier the same day) links to outside payment for digital plans | Owner decision before any Play upload |
 | 6 | Website is out of scope | One server serves both; publishing a server fix also redeploys the website | Ask before any publish |
 | 7 | "Only the Super Admin approves" | The owner earlier limited this to money approvals | Kept the owner's decision; asked again in PHASE_2_REPORT.md |
+
+| # | File 28 says | Reality | Handling |
+|---|---|---|---|
+| 8 | Website is out of scope | This branch carries an earlier change to `index.html` (ready-made chat answers removed) | Publishing would change the website; listed in GO_LIVE_CHECKLIST.md for your approval |
