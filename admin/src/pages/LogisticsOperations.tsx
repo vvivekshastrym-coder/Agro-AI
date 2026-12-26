@@ -448,8 +448,14 @@ const Settings: React.FC<P> = ({ flash }) => {
   const load = useCallback(() => call('/settings').then((d) => { setS(d); setSettingsText(JSON.stringify(d.settings, null, 2)); }).catch((e) => flash(e.message)), [flash]);
   useEffect(() => { load(); }, [load]);
   const submit = async (type: string, payload: unknown) => {
-    if (reason.trim().length < 5) { flash('Write a reason (at least 5 characters).'); return; }
-    try { flash(await propose(type, payload, reason.trim())); load(); } catch (e: any) { flash(e.message); }
+    let why = reason.trim();
+    if (why.length < 5) {   // the reason box is far above the buttons, so ask right here
+      why = (window.prompt('Reason for this change (at least 5 characters):') || '').trim();
+      if (why.length < 5) { window.alert('Nothing was submitted: a reason of at least 5 characters is needed.'); return; }
+      setReason(why);
+    }
+    try { const done = await propose(type, payload, why); flash(done); window.alert(done); load(); }
+    catch (e: any) { flash(e.message); window.alert(e.message); }
   };
   if (!s) return <p className={card}>Loading…</p>;
   const numeric = s.fare_fields.filter((f: string) => f !== 'km_slabs' && f !== 'is_active');
