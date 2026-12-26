@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import ReportAnswer from "../components/ReportAnswer";
 import { diagnoseLeaf, getDiagnosisQuota, type DiagnosisQuota, type LeafDiagnosisResult } from "../lib/ai";
 import { useApp } from "../lib/AppContext";
 import { Icon } from "../components/Icon";
@@ -212,6 +213,7 @@ export default function Diagnose() {
             </div>}
             {!!result.alternatives?.length && <p className="mt-2 text-xs text-ink-soft">{result.alternatives.map((a) => a.name).join(" · ")}</p>}
             <p className="text-[11px] text-ink-soft italic mt-2">{copy.disclaimer}</p>
+            <ReportAnswer source="Crop diagnosis" text={[result.crop, result.disease, ...(result.organic_treatment || []), ...(result.chemical_treatment || [])].filter(Boolean).join("; ")} />
           </> : <div className="rounded-2xl bg-saffron-pale p-4">
             <p className="text-sm font-semibold text-[#6E430A]">{result.message || copy.newPhoto}</p>
             {result.next_action && <p className="mt-2 text-sm">{result.next_action}</p>}

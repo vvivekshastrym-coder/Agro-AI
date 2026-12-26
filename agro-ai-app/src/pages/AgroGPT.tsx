@@ -5,6 +5,7 @@ import { agroChat, CHAT_LANGS, chatLangCode, deleteAgroChat, getAgroChat, getAgr
 import { useApp } from "../lib/AppContext";
 import { supabase } from "../lib/supabaseClient";
 import { Icon } from "../components/Icon";
+import ReportAnswer from "../components/ReportAnswer";
 
 interface Msg {
   role: "user" | "bot" | "err";
@@ -195,6 +196,7 @@ export default function AgroGPT() {
               }`}
             >
               {m.role === "bot" ? m.text.split("**").map((part, j) => (j % 2 ? <strong key={j}>{part}</strong> : part)) : m.text}
+              {m.role === "bot" && <ReportAnswer source="AgroGPT" text={m.text} />}
             </div>
           ))}
           {sending && <div className="text-xs italic text-ink-soft">Agro GPT is thinking…</div>}
