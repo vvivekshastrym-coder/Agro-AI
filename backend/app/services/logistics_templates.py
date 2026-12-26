@@ -60,6 +60,10 @@ TEMPLATES: Dict[str, Dict[str, Tuple[str, str]]] = {
         "en": ("New trip request ({ref})", "Pickup in {village}, drop at {drop}. Open the app to accept before it expires."),
         "kn": ("ಹೊಸ ಪ್ರಯಾಣ ವಿನಂತಿ ({ref})", "{village} ನಲ್ಲಿ ಪಿಕಪ್, {drop} ನಲ್ಲಿ ಇಳಿಸುವುದು. ಅವಧಿ ಮುಗಿಯುವ ಮೊದಲು ಆ್ಯಪ್‌ನಲ್ಲಿ ಒಪ್ಪಿಕೊಳ್ಳಿ."),
     },
+    "confirm_payment": {
+        "en": ("Did you pay the driver? ({ref})", "The driver recorded Rs {amount}. Open the app and confirm, or report a problem."),
+        "kn": ("ಚಾಲಕರಿಗೆ ಪಾವತಿಸಿದಿರಾ? ({ref})", "ಚಾಲಕರು ರೂ {amount} ದಾಖಲಿಸಿದ್ದಾರೆ. ಆ್ಯಪ್ ತೆರೆದು ಖಚಿತಪಡಿಸಿ, ಅಥವಾ ಸಮಸ್ಯೆ ವರದಿ ಮಾಡಿ."),
+    },
     "trip_assigned_driver": {
         "en": ("Trip {ref} is yours", "Go to {village}. Ask the farmer for the pickup PIN only after you arrive."),
         "kn": ("ಪ್ರಯಾಣ {ref} ನಿಮಗೆ ನಿಗದಿಯಾಗಿದೆ", "{village} ಗೆ ಹೋಗಿ. ತಲುಪಿದ ನಂತರವೇ ರೈತರಿಂದ ಪಿಕಪ್ ಪಿನ್ ಕೇಳಿ."),

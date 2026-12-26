@@ -13,6 +13,8 @@ type Quote = {
   fee_distance_km?: number;
   gst_paise?: number | null;
   cancellation_charge_paise?: number;
+  discount_paise?: number;
+  pickup_free_wait_minutes?: number;
   quote: { total_paise: number; distance_km: number } | null;
   cancellation_rules: LgConfig["cancellation_rules"];
 };
@@ -300,7 +302,8 @@ export default function TransportBook() {
               <p className="text-xs text-ink-soft">{t("tollNote")}</p>
             </div>
             <div className="border-t border-line pt-3">
-              <div className="flex justify-between gap-3 text-sm font-semibold"><span>{t("payDriver")}</span><span>{quote.quote ? rupees(quote.quote.total_paise) : t("atPickup")}</span></div>
+              <div className="flex justify-between gap-3 text-sm font-semibold"><span>{t("payDriver")}</span><span>{quote.quote ? rupees(quote.quote.total_paise - (quote.discount_paise ?? 0)) : t("atPickup")}</span></div>
+              {!!quote.discount_paise && <p className="text-xs font-semibold text-forest">{t("firstOffer", { amount: rupees(quote.discount_paise) })}</p>}
               <p className="text-xs text-ink-soft">{t("rateNote")}</p>
             </div>
           </div>
@@ -319,6 +322,8 @@ export default function TransportBook() {
               <li>{t("refundAccepted", { charge: rupees(quote.cancellation_charge_paise ?? 0) })}</li>
               <li>{t("refundDriver")}</li>
               <li>{t("refundPickup")}</li>
+              {!!quote.pickup_free_wait_minutes && <li>{t("freeWait", { minutes: String(quote.pickup_free_wait_minutes) })}</li>}
+              {quote.cancellation_rules.farmer_no_show?.fee === "keep" && <li>{t("noShowKept")}</li>}
             </ul>
             <p className="text-xs text-ink-soft">{t("refundApproval")}</p>
           </div>

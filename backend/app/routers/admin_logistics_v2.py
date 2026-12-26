@@ -229,6 +229,8 @@ def create_contact(body: ContactIn, request: Request, admin: AdminUser = Depends
 
 class AssistedBookingIn(BookingIn):
     contact_id: str = Field(..., min_length=8, max_length=64)
+    # How staff know the number is the farmer's. Needed for the first-bookings discount.
+    phone_confirmed: Optional[Literal["farmer_called_from_number", "staff_called_back"]] = None
 
 
 @router.post("/bookings", status_code=201)
@@ -239,10 +241,15 @@ def assisted_booking(body: AssistedBookingIn, request: Request, admin: AdminUser
         raise L._err(404, "CONTACT_NOT_FOUND", "Record the farmer's contact and consent first.")
     if not _in_scope(admin, body.pickup_district):
         raise L._err(403, "OUT_OF_REGION", "This district is outside your region.")
-    data = body.model_dump(exclude={"contact_id"})
+    data = body.model_dump(exclude={"contact_id", "phone_confirmed"})
     b = create_booking(db, BookingIn(**data), channel="staff", created_by=admin.user_id,
                        farmer_user_id=contact.user_id, contact_id=contact.id)
-    log_admin_action(db, admin, "logistics.assisted_booking", "lg_booking", b.id, {"ref": b.ref}, request)
+    if body.phone_confirmed:
+        L.log_event(db, b, "phone_confirmed", admin.user_id, "staff", data={"how": body.phone_confirmed})
+        if not b.discount_paise:
+            b.discount_paise = L.phone_discount(db, L.settings(db), contact.phone)
+    log_admin_action(db, admin, "logistics.assisted_booking", "lg_booking", b.id,
+                     {"ref": b.ref, "phone_confirmed": body.phone_confirmed}, request)
     db.commit()
     return staff_view(db, b)
 

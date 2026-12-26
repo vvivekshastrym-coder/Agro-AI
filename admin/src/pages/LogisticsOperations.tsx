@@ -226,6 +226,7 @@ const Assisted: React.FC<P> = ({ flash }) => {
       const body: any = { ...f, contact_id: contactId, weight_kg: Number(f.weight_kg) };
       if (f.distance_km) body.distance_km = Number(f.distance_km); else delete body.distance_km;
       if (!body.pickup_landmark) delete body.pickup_landmark;
+      if (!body.phone_confirmed) delete body.phone_confirmed;
       const r = await call('/bookings', 'POST', body);
       flash(`Booking ${r.ref} created. Collect the fee ${rs(r.prebooking_fee_paise)} and record the receipt on the board.`);
     } catch (e: any) { flash(e.message); }
@@ -257,6 +258,11 @@ const Assisted: React.FC<P> = ({ flash }) => {
         {['pickup_state', 'pickup_district', 'pickup_village', 'pickup_landmark', 'drop_name', 'goods', 'weight_kg', 'distance_km'].map((k) => (
           <input key={k} className={`${input} w-full`} placeholder={k.replace(/_/g, ' ') + (k === 'distance_km' ? ' (optional, typed)' : '')} value={f[k]} onChange={set(k)} />
         ))}
+        <select className={`${input} w-full`} value={f.phone_confirmed || ''} onChange={set('phone_confirmed')} aria-label="Phone check">
+          <option value="">Phone number not checked (no first-booking discount)</option>
+          <option value="farmer_called_from_number">Farmer called from this number</option>
+          <option value="staff_called_back">I called this number back</option>
+        </select>
         <select className={`${input} w-full`} value={f.vehicle_type} onChange={set('vehicle_type')}>
           <option value="">Vehicle type</option>{types.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
         </select>
@@ -483,6 +489,8 @@ const Settings: React.FC<P> = ({ flash }) => {
           <li>farmer_payment_confirm_wait_hours (0 = off): then staff call the farmer. ನಂತರ ಸಿಬ್ಬಂದಿ ರೈತರಿಗೆ ಕರೆ ಮಾಡುತ್ತಾರೆ.</li>
           <li>no_driver_refund_hours (0 = off): cancel and refund when no driver is found. ಚಾಲಕರು ಸಿಗದಿದ್ದರೆ ಮರುಪಾವತಿ.</li>
           <li>first_booking_discount_*: off the driver fare, verified phone numbers only. ದೃಢೀಕರಿಸಿದ ಫೋನ್‌ಗೆ ಮಾತ್ರ ಬಾಡಿಗೆ ರಿಯಾಯಿತಿ.</li>
+          <li>pickup_free_wait_minutes (0 = no limit): wait needed before a no-show. ನೋ-ಶೋ ಮೊದಲು ಕಾಯುವ ನಿಮಿಷ.</li>
+          <li>farmer_payment_reminder_hours (0 = off): remind the farmer. ರೈತರಿಗೆ ನೆನಪಿಸುವಿಕೆ.</li>
           <li>block_vehicle_without_fare: a vehicle class with no fare cannot be booked. ದರ ಇಲ್ಲದ ವಾಹನ ಬುಕ್ ಆಗುವುದಿಲ್ಲ.</li>
           <li>cancellation_charge_paise: kept when a farmer cancels after a driver accepts. ಚಾಲಕ ಒಪ್ಪಿದ ನಂತರ ರದ್ದತಿ ಕಡಿತ.</li>
           <li>cancellation_rules fee: refund, keep, or partial with deduct_paise. ಪೂರ್ಣ, ಭಾಗಶಃ ಅಥವಾ ಮರುಪಾವತಿ ಇಲ್ಲ.</li>

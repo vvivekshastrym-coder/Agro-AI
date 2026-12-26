@@ -1,7 +1,7 @@
 # File 29: settings gap findings (26 Dec 2026)
 
 ## NOT WORKING / NOT BUILT
-- Waiting time charge: the fare table has `free_wait_minutes` and `wait_per_minute_paise`, but no waiting charge is ever added to a trip and there is no farmer confirmation step.
+- Waiting time charge (not wanted for the pilot): the fare table has `free_wait_minutes` and `wait_per_minute_paise`, but no waiting charge is ever added to a trip and there is no farmer confirmation step.
 - `pickup_pay_per_km_paise`: the setting is saved but no code uses it. 0 and any other value both mean no extra pay.
 - No-driver refund is not immediate after the last wave. The booking goes to "no driver" with an urgent staff task. Automatic cancel and refund runs only after `no_driver_refund_hours` (whole hours, 0 = off).
 - A locked rate can be changed by a mid-level admin or above, not only the Super Admin. With `max_staff_rate_change_percent` 0 nobody can change it, the Super Admin included.

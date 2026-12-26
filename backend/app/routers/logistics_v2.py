@@ -340,12 +340,16 @@ def quote(body: QuoteIn, user: User = Depends(require_farmer), db: Session = Dep
     info = checked["fee_info"]
     draft = LgBooking(vehicle_type=body.vehicle_type, weight_kg=body.weight_kg, distance_km=body.distance_km)
     cfg = checked["cfg"]
-    return {"booking_fee_paise": checked["fee"],
+    fare = L.build_quote(db, draft, cfg)
+    draft.discount_paise = L.discount_promise(db, cfg, user.id)
+    return {"discount_paise": L.applied_discount(db, draft, (fare or {}).get("total_paise")),
+            "pickup_free_wait_minutes": cfg.get("pickup_free_wait_minutes", 0),
+            "booking_fee_paise": checked["fee"],
             "needs_staff_review": info["needs_staff_review"],
             "fee_distance_km": info["distance_km_used"],
             "distance_source": "typed",
             "gst_paise": info.get("gst_paise", 0) if cfg.get("gst_enabled") else None,
-            "quote": L.farmer_quote(L.build_quote(db, draft, cfg)),
+            "quote": L.farmer_quote(fare),
             "cancellation_rules": cfg["cancellation_rules"],
             "cancellation_charge_paise": cfg.get("cancellation_charge_paise", 0)}
 

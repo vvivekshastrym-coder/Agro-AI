@@ -39,6 +39,8 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "booking_phone_hours": "",             # calling hours shown beside the number
     "booking_fee_payment_timeout_minutes": 0,   # 0 = off; an unpaid booking is then cancelled
     "farmer_payment_confirm_wait_hours": 0,     # 0 = off; then staff are asked to call the farmer
+    "farmer_payment_reminder_hours": 0,         # 0 = off; one reminder to the farmer before staff step in
+    "pickup_free_wait_minutes": 0,              # 0 = no limit; a farmer no-show needs the driver to wait this long
     "first_booking_discount_enabled": False,
     "first_booking_discount_paise": 20000,      # off the driver fare
     "first_booking_discount_count": 3,          # per verified phone number
@@ -107,6 +109,7 @@ _INT_RANGES = {
     "share_link_hours_after_completion": (1, 168), "fee_cap_km": (1, 500),
     "cancellation_charge_paise": (0, 10_000_000), "gst_percent": (0, 28), "no_driver_refund_hours": (0, 168),
     "booking_fee_payment_timeout_minutes": (0, 1440), "farmer_payment_confirm_wait_hours": (0, 168),
+    "farmer_payment_reminder_hours": (0, 168), "pickup_free_wait_minutes": (0, 240),
     "first_booking_discount_paise": (0, 1_000_000), "first_booking_discount_count": (0, 20),
 }
 
@@ -628,7 +631,14 @@ def _expire_unpaid(db: Session) -> int:
 
 def _chase_payment_confirmation(db: Session) -> None:
     """The farmer has not answered after the owner's wait time: ask staff to call. Nothing is completed for them."""
-    hours = int(settings(db).get("farmer_payment_confirm_wait_hours") or 0)
+    cfg = settings(db)
+    remind = int(cfg.get("farmer_payment_reminder_hours") or 0)
+    if remind:
+        for b in db.query(LgBooking).filter(LgBooking.status == "completed", LgBooking.fare_confirmed_by_farmer_at.is_(None),
+                                            LgBooking.completed_at <= now() - dt.timedelta(hours=remind)).limit(200).all():
+            if stage(db, b) == "fare_received":        # not while a problem is already reported
+                notify_farmer(db, b, "confirm_payment", amount=rupees(b.fare_received_paise))
+    hours = int(cfg.get("farmer_payment_confirm_wait_hours") or 0)
     if not hours:
         return
     limit = now() - dt.timedelta(hours=hours)
@@ -647,14 +657,21 @@ def _last10(phone: Optional[str]) -> str:
 
 def discount_promise(db: Session, cfg: Dict[str, Any], farmer_user_id: Optional[str]) -> int:
     """The discount a new booking gets: only for a verified phone number with offers left."""
-    if not cfg["first_booking_discount_enabled"] or not farmer_user_id:
-        return 0
-    end = cfg["first_booking_discount_end_date"]
-    if end and (now() + dt.timedelta(hours=5, minutes=30)).date() > dt.date.fromisoformat(end):   # India time
+    if not farmer_user_id:
         return 0
     user = db.query(User).filter_by(id=farmer_user_id).first()
-    phone = _last10(user.phone) if user else ""
-    if len(phone) != 10 or user.phone_verified_at is None:
+    if user is None or user.phone_verified_at is None:
+        return 0
+    return phone_discount(db, cfg, user.phone)
+
+
+def phone_discount(db: Session, cfg: Dict[str, Any], raw_phone: Optional[str]) -> int:
+    """The offer left on a phone number that has already been verified (by login, or by a staff call)."""
+    phone = _last10(raw_phone)
+    end = cfg["first_booking_discount_end_date"]
+    if not cfg["first_booking_discount_enabled"] or len(phone) != 10:
+        return 0
+    if end and (now() + dt.timedelta(hours=5, minutes=30)).date() > dt.date.fromisoformat(end):   # India time
         return 0
     used = 0
     rows = (db.query(LgBooking, User.phone, LgCustomerContact.phone)
@@ -964,6 +981,11 @@ def cancel(db: Session, booking: LgBooking, kind: str, actor_id: str, role: str,
                "farmer_no_show": ("arrived",),
                "admin_cancel": OPEN}[kind]
     need(booking, *allowed)
+    if kind == "farmer_no_show" and booking.arrived_at is not None:
+        wait = int(settings(db).get("pickup_free_wait_minutes") or 0)
+        if wait and now() < _aware(booking.arrived_at) + dt.timedelta(minutes=wait):
+            raise _err(409, "STILL_WAITING", f"The driver must wait {wait} minutes at the pickup before this "
+                       "can be recorded as a no-show.")
     db.query(LgDispatchOffer).filter(LgDispatchOffer.booking_id == booking.id, LgDispatchOffer.status == "offered") \
         .update({"status": "withdrawn"}, synchronize_session=False)
     booking.cancelled_at = now()

@@ -1,6 +1,7 @@
 """File 29 settings: cancellation by stage, fare size rule, class without a fare, unpaid expiry, unconfirmed
 payment, report types and the first-bookings discount. Amounts are test fixtures only."""
 import datetime as dt
+import uuid
 
 import pytest
 
@@ -12,7 +13,7 @@ from app.services import logistics_core as L
 client, API, GOV = P.client, P.API, P.GOV
 setup_module_state, drivers_offline, _gate = P.setup_module_state, P.drivers_offline, P._gate
 
-OFF = {"booking_fee_payment_timeout_minutes": 0, "farmer_payment_confirm_wait_hours": 0,
+OFF = {"farmer_payment_reminder_hours": 0, "pickup_free_wait_minutes": 0, "booking_fee_payment_timeout_minutes": 0, "farmer_payment_confirm_wait_hours": 0,
        "first_booking_discount_enabled": False, "first_booking_discount_end_date": "",
        "block_vehicle_without_fare": True}
 
@@ -137,6 +138,55 @@ def test_paid_not_received_report_is_urgent():
     with SessionLocal() as db:
         assert db.query(LgStaffTask).filter_by(booking_id=bid, kind="dispute").one().priority == "urgent"
         assert db.query(LgDispute).filter_by(booking_id=bid).one().category == "marked_paid_unpaid"
+
+
+def test_no_show_needs_the_driver_to_have_waited():
+    sa = P._super()
+    P._gov(sa, "lg_settings", {"pickup_free_wait_minutes": 30,
+                               "cancellation_rules": {"farmer_no_show": {"fee": "keep", "reliability_penalty": 0}}})
+    _, driver_h, bid, _ = P._assigned(sa)
+    assert client.post(f"{API}/driver/trips/{bid}/arrive", headers=driver_h).status_code == 200
+    r = client.post(f"{P.ADM}/bookings/{bid}/cancel", headers=sa, json={"kind": "farmer_no_show", "reason": "Not there"})
+    assert r.status_code == 409 and r.json()["detail"]["error"]["code"] == "STILL_WAITING"
+    _age(bid, arrived_at=L.now() - dt.timedelta(minutes=31))
+    r = client.post(f"{P.ADM}/bookings/{bid}/cancel", headers=sa, json={"kind": "farmer_no_show", "reason": "Not there"})
+    assert r.status_code == 200, r.text
+    assert _booking(bid).fee_status == "kept" and _booking(bid).refund_due_paise == 0
+
+
+def test_payment_reminder_reaches_the_farmer_once():
+    sa = P._super()
+    _, _, bid, _ = P._assigned(sa)
+    _age(bid, status="completed", completed_at=L.now() - dt.timedelta(hours=3), fare_received_paise=90000)
+    P._gov(sa, "lg_settings", {"farmer_payment_reminder_hours": 2})
+    _tick()
+    _tick()
+    with SessionLocal() as db:
+        assert db.query(P.LgNotification).filter_by(booking_id=bid, template="confirm_payment").count() == 1
+
+
+def test_staff_booking_gets_the_discount_only_with_a_checked_phone_and_the_limit_is_per_number():
+    sa = P._super()
+    P._gov(sa, "lg_settings", {"first_booking_discount_enabled": True, "first_booking_discount_count": 1})
+    phone = f"+9170{uuid.uuid4().int % 10**8:08d}"
+    c = client.post(f"{P.ADM}/contacts", headers=sa, json={
+        "phone": phone, "name": "Phone Farmer", "village": "Testhalli", "district": P.DISTRICT, "state": P.STATE,
+        "consent_method": "phone_call_verbal", "consent_text": "Farmer agreed on the call"})
+    assert c.status_code == 201, c.text
+
+    def book(**extra):
+        r = client.post(f"{P.ADM}/bookings", headers=sa, json={**P._booking_body(**extra), "contact_id": c.json()["id"]})
+        assert r.status_code == 201, r.text
+        return _booking(r.json()["id"]).discount_paise
+
+    try:
+        assert book(goods="Unchecked") == 0
+        assert book(goods="Checked", phone_confirmed="staff_called_back") == 20000
+        assert book(goods="Second", phone_confirmed="staff_called_back") == 0
+    finally:
+        with SessionLocal() as db:
+            L.store_settings(db, {"first_booking_discount_count": 3}, None)
+            db.commit()
 
 
 def _verified_farmer():

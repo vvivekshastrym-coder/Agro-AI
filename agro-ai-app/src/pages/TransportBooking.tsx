@@ -163,7 +163,7 @@ export default function TransportBooking() {
           <button disabled={busy} onClick={() => act("/confirm-rate-change")} className={`${btn} mt-2 bg-forest text-white`}>{t("agreeRate")}</button>
         </div>
       )}
-      {!!v.discount_paise && <p className="card text-sm font-semibold text-forest">{t("firstOffer", { amount: rupees(v.discount_paise) })}</p>}
+      {!!v.discount_paise && <p className="card text-sm font-semibold text-forest">{t("firstOffer", { amount: rupees(v.discount_paise) })}{v.agreed_rate_paise ? `. ${t("farePays", { amount: rupees(v.agreed_rate_paise - v.discount_paise) })}` : ""}</p>}
       {v.fare_received_paise !== null && !v.fare_confirmed && (
         <div className="card">
           <p className="text-sm">{t("driverRecorded", { amount: rupees(v.fare_received_paise), method: (v.fare_method || "").toUpperCase() })}</p>

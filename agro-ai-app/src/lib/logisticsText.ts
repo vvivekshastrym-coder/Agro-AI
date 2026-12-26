@@ -194,6 +194,8 @@ const T = {
   d_driver_behaviour: ["Driver behaviour (rude, unsafe, asked extra money)", "ಚಾಲಕರ ವರ್ತನೆ (ಒರಟು, ಅಸುರಕ್ಷಿತ, ಹೆಚ್ಚು ಹಣ ಕೇಳಿದರು)"],
   d_miscommunication: ["Miscommunication", "ತಪ್ಪು ತಿಳುವಳಿಕೆ"],
   d_marked_paid_unpaid: ["Driver marked paid, but I did not pay", "ಚಾಲಕ ಪಾವತಿಯಾಗಿದೆ ಎಂದಿದ್ದಾರೆ, ಆದರೆ ನಾನು ಪಾವತಿಸಿಲ್ಲ"],
+  freeWait: ["The driver waits {minutes} minutes free at your field.", "ಚಾಲಕರು ನಿಮ್ಮ ಹೊಲದಲ್ಲಿ {minutes} ನಿಮಿಷ ಉಚಿತವಾಗಿ ಕಾಯುತ್ತಾರೆ."],
+  noShowKept: ["If the driver comes and waits but you are not there, the booking fee is not refunded.", "ಚಾಲಕ ಬಂದು ಕಾದರೂ ನೀವು ಇಲ್ಲದಿದ್ದರೆ, ಬುಕಿಂಗ್ ಶುಲ್ಕ ಮರುಪಾವತಿ ಇಲ್ಲ."],
   notBookable: ["Not available for booking yet", "ಇನ್ನೂ ಬುಕಿಂಗ್‌ಗೆ ಲಭ್ಯವಿಲ್ಲ"],
   d_fee_problem: ["Booking fee problem", "ಬುಕಿಂಗ್ ಶುಲ್ಕದ ಸಮಸ್ಯೆ"],
   d_wrong_discount: ["Wrong first-booking discount", "ಮೊದಲ ಬುಕಿಂಗ್ ರಿಯಾಯಿತಿ ತಪ್ಪಾಗಿದೆ"],
