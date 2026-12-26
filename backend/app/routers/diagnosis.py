@@ -317,7 +317,7 @@ async def analyze_diagnosis(
         # Paid accounts are capped by their plan credit (taken below), not by the Free daily limit.
         disposition, replay = reserve_request(db, user.id, req_id, payload_hash, daily_limit=100000 if paid_plan else None)
         if disposition == "replay":
-            return {**(replay or {}), "quota": quota_snapshot(db, user.id)}
+            return {**(replay or {}), "idempotent_replay": True, "quota": quota_snapshot(db, user.id)}
         reserved = True
         # One paid credit per request; a 402/403 here releases the reservation through the normal failure path,
         # and a failed or abstained diagnosis gives the credit back (see diagnosis_quota.mark_failed/mark_abstained).
@@ -414,6 +414,7 @@ async def analyze_diagnosis(
             "quota": quota_snapshot(db, user.id),
         }
         try:
+            from ..database.models import DiagnosisRequestLog
             req_row = db.query(DiagnosisRequestLog).filter_by(user_id=user.id, request_id=req_id).populate_existing().first()
             if req_row:
                 req_row.result_payload = final_payload

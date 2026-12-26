@@ -2,6 +2,7 @@
 import datetime
 import logging
 import os
+import urllib.parse
 from typing import List, Dict, Any, Optional
 
 import httpx

@@ -230,10 +230,11 @@ async def verify_payment(
     POST /api/payments/verify-payment
     Confirms the payment with Cashfree's authenticated API and activates the subscription.
     """
-    order = db.query(PaymentOrder).filter(
+    owned = db.query(PaymentOrder).filter(
         PaymentOrder.id == req.order_id,
         PaymentOrder.user_id == user.id
-    ).with_for_update().first()
+    )
+    order = owned.first()   # no row lock yet: never hold one while waiting for Cashfree
 
     if not order:
         raise HTTPException(
@@ -257,6 +258,8 @@ async def verify_payment(
             detail={"error": {"code": "PAYMENT_NOT_RECONCILED", "message": "The provider has not confirmed a successful payment matching this order."}},
         )
     provider_payment_id = provider_payment["id"]
+    # Lock only now, and re-read: the webhook may have changed the order while Cashfree was answering.
+    order = owned.populate_existing().with_for_update().first()
 
     existing_tx = db.query(PaymentTransaction).filter(
         PaymentTransaction.provider_payment_id == provider_payment_id
