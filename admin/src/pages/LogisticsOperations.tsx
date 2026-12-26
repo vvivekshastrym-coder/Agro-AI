@@ -36,7 +36,8 @@ const LogisticsOperations: React.FC = () => {
   const [tab, setTab] = useState<Tab>('board');
   const [msg, setMsg] = useState('');
   const [overview, setOverview] = useState<any>(null);
-  const flash = (m: string) => { setMsg(m); window.setTimeout(() => setMsg(''), 6000); };
+  // Must keep one identity: the tabs reload their data when it changes, which wiped whatever was typed.
+  const flash = useCallback((m: string) => { setMsg(m); window.setTimeout(() => setMsg(''), 6000); }, []);
   useEffect(() => { call('/overview').then(setOverview).catch((e) => flash(e.message)); }, [tab]);
 
   const tabs: [Tab, string][] = [['board', 'Dispatch board'], ['assisted', 'Assisted booking'], ['tasks', 'Staff tasks'],
