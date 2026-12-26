@@ -1,5 +1,6 @@
 // Kannada for screen text, keyed by the English. Draft: have a Kannada reader check it.
 export const KN: Record<string, string> = {
+  "Agro AI helps farmers in India check crop health from a photo, see weather and mandi prices, find government schemes, buy and sell farm produce, and book transport for their harvest. AI answers are estimates and can be wrong.": "ಭಾರತದ ರೈತರಿಗೆ ಫೋಟೋದಿಂದ ಬೆಳೆ ಆರೋಗ್ಯ ಪರೀಕ್ಷೆ, ಹವಾಮಾನ ಮತ್ತು ಮಂಡಿ ದರ, ಸರ್ಕಾರಿ ಯೋಜನೆ, ಕೃಷಿ ಉತ್ಪನ್ನ ಖರೀದಿ-ಮಾರಾಟ ಮತ್ತು ಕೊಯ್ಲು ಸಾಗಾಣಿಕೆ ಬುಕಿಂಗ್‌ಗೆ Agro AI ಸಹಾಯ ಮಾಡುತ್ತದೆ. AI ಉತ್ತರಗಳು ಅಂದಾಜು ಮಾತ್ರ; ತಪ್ಪಾಗಬಹುದು.",
   "Transport": "ಸಾರಿಗೆ",
   "Harvest ready? Book a truck": "ಕೊಯ್ಲು ಸಿದ್ಧವೇ? ಲಾರಿ ಬುಕ್ ಮಾಡಿ",
   "See the full fare first. Pay the driver directly.": "ಮೊದಲು ಪೂರ್ತಿ ಬಾಡಿಗೆ ನೋಡಿ. ಚಾಲಕರಿಗೆ ನೇರವಾಗಿ ಪಾವತಿಸಿ.",

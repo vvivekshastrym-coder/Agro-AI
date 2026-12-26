@@ -29,7 +29,7 @@ export default function About() {
       <div className="card">
         {error && <p className="text-sm text-red-700">{error}</p>}
         {!page && !error && <p className="text-sm text-ink-soft">{tr("Loading…")}</p>}
-        {page && !page.available && <p className="text-sm text-ink-soft">{tr("This page is being prepared by the Agro AI team.")}</p>}
+        {page && !page.available && <p className="text-sm text-ink-soft">{tr("Agro AI helps farmers in India check crop health from a photo, see weather and mandi prices, find government schemes, buy and sell farm produce, and book transport for their harvest. AI answers are estimates and can be wrong.")}</p>}
         {page?.available && <>
           <div className="text-sm whitespace-pre-line leading-relaxed">{page.body}</div>
           {page.updated_at && <p className="mt-3 text-[11px] text-ink-soft">{tr("Updated")}{" "}{new Date(page.updated_at).toLocaleDateString()}</p>}

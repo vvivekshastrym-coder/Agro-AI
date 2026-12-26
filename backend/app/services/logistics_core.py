@@ -34,6 +34,7 @@ OPEN = ("staff_review", "awaiting_fee", "searching", "no_driver") + ACTIVE
 # Operational defaults only (no prices): the owner changes them in the admin panel under maker-checker.
 DEFAULT_SETTINGS: Dict[str, Any] = {
     "booking_enabled": False,
+    "no_driver_refund_hours": 0,          # 0 = off; otherwise cancel and mark the fee for refund after this long
     "booking_phone": "",                   # shown in the app so farmers can book by calling staff
     "pilot_districts": [],                 # [{"state": "Karnataka", "district": "Mandya"}]; empty = none open
     "wave_size": 5,
@@ -94,7 +95,7 @@ _INT_RANGES = {
     "pin_max_attempts": (3, 10), "pickup_pay_per_km_paise": (0, 100000), "max_staff_rate_change_percent": (0, 50),
     "rate_difference_flag_percent": (1, 500), "overdue_balance_block_days": (0, 365),
     "share_link_hours_after_completion": (1, 168), "fee_cap_km": (1, 500),
-    "cancellation_charge_paise": (0, 10_000_000), "gst_percent": (0, 28),
+    "cancellation_charge_paise": (0, 10_000_000), "gst_percent": (0, 28), "no_driver_refund_hours": (0, 168),
 }
 
 
@@ -534,8 +535,24 @@ def advance_all(db: Session) -> int:
     for b in due:
         if advance(db, b):
             moved += 1
+    moved += _give_up_no_driver(db)
     db.commit()
     return moved
+
+
+def _give_up_no_driver(db: Session) -> int:
+    """Owner's time limit: a booking nobody could take is cancelled and its fee marked for refund."""
+    hours = int(settings(db).get("no_driver_refund_hours") or 0)
+    if not hours:
+        return 0
+    limit, done = now() - dt.timedelta(hours=hours), 0
+    for b in db.query(LgBooking).filter(LgBooking.status == "no_driver").limit(200).all():
+        since = db.query(LgTripEvent.created_at).filter_by(booking_id=b.id, kind="no_driver_found") \
+            .order_by(LgTripEvent.created_at.desc()).limit(1).scalar()
+        if since is not None and _aware(since) <= limit:
+            cancel(db, b, "admin_cancel", "system", "system", "No driver was found in time")
+            done += 1
+    return done
 
 
 def accept_offer(db: Session, profile: DriverProfile, offer_id: str) -> LgBooking:
@@ -599,7 +616,8 @@ def decline_offer(db: Session, profile: DriverProfile, offer_id: str) -> None:
 
 def staff_assign(db: Session, booking: LgBooking, driver_profile_id: str, actor_id: str) -> LgBooking:
     cfg = settings(db)
-    if booking.status not in ("searching", "no_driver", "assigned"):
+    loaded = booking.status in ("loaded", "in_transit")   # breakdown with the load on board: hand the trip over
+    if booking.status not in ("searching", "no_driver", "assigned") and not loaded:
         raise _err(409, "CANNOT_ASSIGN", f"A {booking.status} booking cannot be assigned.")
     profile = db.query(DriverProfile).filter_by(id=driver_profile_id).first()
     if profile is None:
@@ -614,6 +632,8 @@ def staff_assign(db: Session, booking: LgBooking, driver_profile_id: str, actor_
     if vehicle is None:
         raise _err(409, "NO_SUITABLE_VEHICLE", f"This driver has no approved {booking.vehicle_type} that can carry {booking.weight_kg} kg.")
     previous = booking.driver_profile_id
+    if loaded and previous == profile.id:
+        raise _err(409, "SAME_DRIVER", "Choose a different driver for the handover.")
     db.query(LgDispatchOffer).filter(LgDispatchOffer.booking_id == booking.id, LgDispatchOffer.status == "offered") \
         .update({"status": "withdrawn"}, synchronize_session=False)
     booking.driver_profile_id = profile.id
@@ -621,8 +641,13 @@ def staff_assign(db: Session, booking: LgBooking, driver_profile_id: str, actor_
     booking.assigned_at = now()
     booking.assigned_by = actor_id
     booking.wave_expires_at = None
-    log_event(db, booking, "staff_assigned" if previous is None else "staff_reassigned", actor_id, "staff",
-              to_status="assigned", data={"driver_profile_id": profile.id, "previous": previous})
+    kind = "breakdown_handover" if loaded else ("staff_assigned" if previous is None else "staff_reassigned")
+    # A loaded trip keeps its stage and agreed rate; the booking fee is unchanged.
+    log_event(db, booking, kind, actor_id, "staff", to_status=booking.status if loaded else "assigned",
+              data={"driver_profile_id": profile.id, "previous": previous})
+    old = db.query(DriverProfile).filter_by(id=previous).first() if loaded and previous else None
+    if old:
+        notify_user(db, old.user_id, booking, "cancelled", reason="Trip moved to another driver")
     notify_farmer(db, booking, "driver_assigned")
     notify_user(db, profile.user_id, booking, "trip_assigned_driver")
     db.commit()

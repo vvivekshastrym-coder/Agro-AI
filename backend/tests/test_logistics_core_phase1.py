@@ -692,3 +692,50 @@ def test_waiting_list_is_told_only_once_booking_is_really_open():
 
     client.delete("/api/coming-soon/logistics/notify", headers=waiting)
     assert mine(waiting)["opened"] == []  # turned the alert off
+
+
+# ───────────────────────────── breakdown handover, no-driver time limit ─────────────────────────────
+def test_staff_can_hand_a_loaded_trip_to_another_driver():
+    sa = _super()
+    farmer_h, old_h, bid, old_pid = _assigned(sa)
+    new_h, new_pid = _driver()
+    with SessionLocal() as db:
+        db.query(LgBooking).filter_by(id=bid).update({"status": "in_transit"})
+        db.commit()
+    r = client.post(f"{ADM}/bookings/{bid}/assign", headers=sa, json={"driver_profile_id": old_pid})
+    assert r.status_code == 409 and r.json()["detail"]["error"]["code"] == "SAME_DRIVER"
+    r = client.post(f"{ADM}/bookings/{bid}/assign", headers=sa, json={"driver_profile_id": new_pid})
+    assert r.status_code == 200, r.text
+    with SessionLocal() as db:
+        b = db.query(LgBooking).filter_by(id=bid).first()
+        assert (b.status, b.driver_profile_id) == ("in_transit", new_pid)
+
+
+def test_no_driver_time_limit_is_off_by_default_and_marks_the_fee_for_refund():
+    sa = _super()
+    farmer_h, _ = _user()
+    bid = _confirmed_booking(farmer_h, sa)
+    with SessionLocal() as db:
+        db.query(LgBooking).filter_by(id=bid).update({"status": "no_driver"})
+        b = db.query(LgBooking).filter_by(id=bid).first()
+        L.log_event(db, b, "no_driver_found", None, "system")
+        db.flush()
+        db.query(LgTripEvent).filter_by(booking_id=bid, kind="no_driver_found") \
+            .update({"created_at": L.now() - dt.timedelta(hours=5)})
+        db.commit()
+    status = lambda: client.get(f"{ADM}/bookings/{bid}", headers=sa).json()["status"]
+    client.post(f"{ADM}/tick", headers=sa)
+    assert status() == "no_driver"
+    with SessionLocal() as db:
+        L.store_settings(db, {"no_driver_refund_hours": 2}, None)
+        db.commit()
+    try:
+        client.post(f"{ADM}/tick", headers=sa)
+        assert status() == "cancelled"
+        with SessionLocal() as db:
+            b = db.query(LgBooking).filter_by(id=bid).first()
+            assert b.refund_due_paise == b.prebooking_fee_paise > 0 and b.fee_status == "refunded"
+    finally:
+        with SessionLocal() as db:
+            L.store_settings(db, {"no_driver_refund_hours": 0}, None)
+            db.commit()

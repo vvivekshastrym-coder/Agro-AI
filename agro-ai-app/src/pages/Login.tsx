@@ -721,6 +721,9 @@ export default function Login() {
               </button>
 
               <h2 className="page-title">{isKn ? "6 ಅಂಕಿಯ ಕೋಡ್ ನಮೂದಿಸಿ" : "Enter the 6-digit code"}</h2>
+              <p className="text-sm font-semibold">{otpChannel === "email"
+                  ? isKn ? "ನಿಮ್ಮ ಇಮೇಲ್ ಪರಿಶೀಲಿಸಿ - ಕೋಡ್ ಇಮೇಲ್‌ಗೆ ಕಳುಹಿಸಲಾಗಿದೆ" : "Verify your email - code sent to your email"
+                  : isKn ? "ನಿಮ್ಮ ಸಂಖ್ಯೆ ಪರಿಶೀಲಿಸಿ - ಕೋಡ್ SMS ಮೂಲಕ ಕಳುಹಿಸಲಾಗಿದೆ" : "Verify your number - code sent via SMS"}</p>
               <p className="mt-2 text-sm text-ink-soft">
                 {otpChannel === "email"
                   ? isKn ? "ಈ ಇಮೇಲ್‌ಗೆ ಕೋಡ್ ಕಳುಹಿಸಲಾಗಿದೆ: " : "We sent a code by email to "

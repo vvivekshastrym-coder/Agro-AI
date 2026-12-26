@@ -156,7 +156,7 @@ const BookingPanel: React.FC<{ b: any; reload: () => void } & P> = ({ b, reload,
           <button className={ghost} onClick={() => act('/distance', { distance_km: Number(km) }, 'Distance saved; approximate quote updated.')}>Save distance</button>
         </div>
       )}
-      {['searching', 'no_driver', 'assigned'].includes(b.status) && (
+      {['searching', 'no_driver', 'assigned', 'loaded', 'in_transit'].includes(b.status) && (
         <div className="space-y-2">
           <div className="flex gap-2">
             <button className={ghost} onClick={() => call(`/bookings/${b.id}/nearby-drivers`).then((d) => setDrivers(d.drivers)).catch((e) => flash(e.message))}>Nearby online drivers</button>
@@ -166,7 +166,7 @@ const BookingPanel: React.FC<{ b: any; reload: () => void } & P> = ({ b, reload,
           {drivers?.map((d) => (
             <div key={d.driver_profile_id} className="flex items-center justify-between rounded-lg border border-[#F3F4F6] p-2 text-xs">
               <span>{d.name} · {d.vehicle_type} {d.registration} · {d.distance_km !== null ? `${d.distance_km} km (approx.)` : 'no location'} · {d.completed_trips} trips</span>
-              <button className={primary} onClick={() => act('/assign', { driver_profile_id: d.driver_profile_id }, 'Driver assigned.')}>Assign</button>
+              <button className={primary} onClick={() => act('/assign', { driver_profile_id: d.driver_profile_id }, 'Driver assigned.')}>{['loaded', 'in_transit'].includes(b.status) ? 'Hand over load' : 'Assign'}</button>
             </div>
           ))}
         </div>
@@ -476,7 +476,7 @@ const Settings: React.FC<P> = ({ flash }) => {
       <FeeTable submit={submit} flash={flash} />
       <div className={card}>
         <p className="mb-2 font-semibold text-sm">Dispatch and booking settings</p>
-        <p className="text-xs">Edit the values you want to change (booking_enabled, booking_phone, pilot_districts, waves, cancellation rules, limits). Only changed keys are submitted.</p>
+        <p className="text-xs">Edit the values you want to change (booking_enabled, booking_phone, no_driver_refund_hours (0 = off), pilot_districts, waves, cancellation rules, limits). Only changed keys are submitted.</p>
         <textarea className={`${input} mt-1 h-72 w-full font-mono text-xs`} value={settingsText} onChange={(e) => setSettingsText(e.target.value)} />
         <button className={`${primary} mt-2`} onClick={() => {
           let next: any;
