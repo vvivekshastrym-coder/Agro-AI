@@ -1,3 +1,4 @@
+import { tr } from "../lib/tr";
 import { PageHeader } from "../components/PageHeader";
 import { Icon } from "../components/Icon";
 import { useEffect, useState } from "react";
@@ -59,7 +60,7 @@ export default function PestRadar() {
       const data = await pestRequest(`/api/pest-reports?village=${encodeURIComponent(v.trim())}`);
       setReports(data.reports || []);
     } catch {
-      setError("Could not load reports. Please try again.");
+      setError(tr("Could not load reports. Please try again."));
     } finally {
       setLoading(false);
     }
@@ -84,7 +85,7 @@ export default function PestRadar() {
       setFormOpen(false);
       await scan(village);
     } catch (err) {
-      setError((err as Error).message || "Could not submit report. Please try again.");
+      setError((err as Error).message || tr("Could not submit report. Please try again."));
     } finally {
       setSubmitting(false);
     }
@@ -96,25 +97,25 @@ export default function PestRadar() {
 
   return (
     <div className="flex flex-col gap-3.5 p-4 lg:p-8">
-      <PageHeader title="Pest Radar" />
+      <PageHeader title={tr("Pest Radar")} />
 
       <form onSubmit={(e) => { e.preventDefault(); scan(village); }} className="flex gap-2">
-        <input value={village} onChange={(e) => setVillage(e.target.value)} aria-label="Village name" placeholder="Village name" className="field flex-1" />
-        <button type="submit" disabled={loading} className="pill !border-forest !text-forest">{loading ? "Scanning…" : "Scan"}</button>
+        <input value={village} onChange={(e) => setVillage(e.target.value)} aria-label={tr("Village name")} placeholder={tr("Village name")} className="field flex-1" />
+        <button type="submit" disabled={loading} className="pill !border-forest !text-forest">{loading ? tr("Scanning…") : tr("Scan")}</button>
       </form>
 
       {error && <p className="text-sm text-red-700">{error}</p>}
 
       <div className="card">
         <div className="flex items-center justify-between">
-          <span className="text-sm font-semibold">Risk today</span>
-          <span className={`rounded-full px-3 py-1 text-xs font-bold ${riskClass}`}>{riskLevel}</span>
+          <span className="text-sm font-semibold">{tr("Risk today")}</span>
+          <span className={`rounded-full px-3 py-1 text-xs font-bold ${riskClass}`}>{tr(riskLevel)}</span>
         </div>
-        <p className="mt-1.5 text-sm text-ink-soft">{reports.length} report{reports.length === 1 ? "" : "s"} near {village || "your village"} in the last 14 days.</p>
+        <p className="mt-1.5 text-sm text-ink-soft">{reports.length} report{reports.length === 1 ? "" : "s"} near {village || tr("your village")}{" "}{tr("in the last 14 days.")}</p>
       </div>
 
-      <h2 className="section-title">Reported near you</h2>
-      {reports.length === 0 && !loading && <p className="card text-sm text-ink-soft">No verified reports for this village yet — be the first to report.</p>}
+      <h2 className="section-title">{tr("Reported near you")}</h2>
+      {reports.length === 0 && !loading && <p className="card text-sm text-ink-soft">{tr("No verified reports for this village yet — be the first to report.")}</p>}
       {reports.length > 0 && (
         <div className="card divide-y divide-line !py-1">
           {reports.map((r) => (
@@ -131,14 +132,14 @@ export default function PestRadar() {
 
       {formOpen && (
         <form onSubmit={submitReport} className="card flex flex-col gap-2.5">
-          <input value={crop} onChange={(e) => setCrop(e.target.value)} placeholder="Crop (e.g. Tomato)" required className="field" />
-          <input value={symptom} onChange={(e) => setSymptom(e.target.value)} placeholder="What are you seeing? (e.g. yellow leaf spots)" required className="field" />
-          <button type="submit" disabled={submitting} className="btn-primary">{submitting ? "Submitting…" : "Submit report"}</button>
+          <input value={crop} onChange={(e) => setCrop(e.target.value)} placeholder={tr("Crop (e.g. Tomato)")} required className="field" />
+          <input value={symptom} onChange={(e) => setSymptom(e.target.value)} placeholder={tr("What are you seeing? (e.g. yellow leaf spots)")} required className="field" />
+          <button type="submit" disabled={submitting} className="btn-primary">{submitting ? tr("Submitting…") : tr("Submit report")}</button>
         </form>
       )}
 
       <button onClick={() => setFormOpen((v) => !v)} className={formOpen ? "btn-outline" : "flex min-h-[52px] items-center justify-center gap-2 rounded-[14px] bg-saffron font-semibold text-ink"}>
-        {formOpen ? "Cancel" : <><Icon name="camera" />Report a pest I found</>}
+        {formOpen ? tr("Cancel") : <><Icon name="camera" />{tr("Report a pest I found")}</>}
       </button>
     </div>
   );

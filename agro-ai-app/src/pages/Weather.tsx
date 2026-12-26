@@ -1,3 +1,4 @@
+import { tr } from "../lib/tr";
 import { useEffect, useState } from "react";
 import { fetchWeather, geocode } from "../lib/ai";
 import { useApp } from "../lib/AppContext";
@@ -28,7 +29,7 @@ export default function Weather() {
   const [search, setSearch] = useState("");
 
   function useCurrentLocation() {
-    if (!navigator.geolocation) return setError("This device cannot share its location.");
+    if (!navigator.geolocation) return setError(tr("This device cannot share its location."));
     setLoading(true);
     setError(null);
     navigator.geolocation.getCurrentPosition(
@@ -37,13 +38,13 @@ export default function Weather() {
           setData(await fetchWeather(pos.coords.latitude, pos.coords.longitude));
           setLabel("Your current location");
         } catch {
-          setError("Live weather data unavailable. Please try again.");
+          setError(tr("Live weather data unavailable. Please try again."));
         } finally {
           setLoading(false);
         }
       },
       () => {
-        setError("Location permission was not given.");
+        setError(tr("Location permission was not given."));
         setLoading(false);
       },
       { timeout: 10000 }
@@ -68,7 +69,7 @@ export default function Weather() {
         const w = await fetchWeather(fallbackGeo.lat, fallbackGeo.lon);
         setData(w);
       } catch {
-        setError("Live weather data unavailable. Please try again.");
+        setError(tr("Live weather data unavailable. Please try again."));
       }
     } finally {
       setLoading(false);
@@ -104,15 +105,15 @@ export default function Weather() {
   return (
     <div className="flex flex-col gap-3.5 p-4 lg:grid lg:grid-cols-2 lg:items-start lg:gap-6 lg:p-8">
       <section className="card flex flex-col gap-2.5 lg:col-span-2">
-        <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-ink-soft"><Icon name="pin" size={14} />Select weather &amp; farm location</p>
+        <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-ink-soft"><Icon name="pin" size={14} />{tr("Select weather & farm location")}</p>
         <div className="flex flex-wrap gap-2">
-          <button onClick={useCurrentLocation} disabled={loading} className="pill !border-forest !text-forest"><Icon name="pin" size={16} />Use My Current Location</button>
-          <button onClick={() => refresh()} disabled={loading} className="pill !border-forest !text-forest">{loading ? "Loading…" : "Refresh"}</button>
+          <button onClick={useCurrentLocation} disabled={loading} className="pill !border-forest !text-forest"><Icon name="pin" size={16} />{tr("Use My Current Location")}</button>
+          <button onClick={() => refresh()} disabled={loading} className="pill !border-forest !text-forest">{loading ? tr("Loading…") : tr("Refresh")}</button>
         </div>
         <form onSubmit={(e) => { e.preventDefault(); if (search.trim()) refresh(search.trim()); }}>
-          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search village, town or district" className="field" />
+          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={tr("Search village, town or district")} className="field" />
         </form>
-        {profile?.village && <p className="text-xs">Farm Profile: <strong>{profile.village}, {profile.district || profile.state}</strong></p>}
+        {profile?.village && <p className="text-xs">{tr("Farm Profile:")}{" "}<strong>{profile.village}, {profile.district || profile.state}</strong></p>}
       </section>
 
       {error && <p className="text-sm text-red-700 lg:col-span-2">{error}</p>}
@@ -122,41 +123,41 @@ export default function Weather() {
         <div className="mt-1 flex items-center gap-3">
           <span className="font-display text-5xl font-bold">{now ? `${Math.round(now.temperature_2m)}°` : "—"}</span>
           {now && today && <span className="text-xs">
-            <span className="block text-base font-semibold">{WCODE[now.weathercode] || "—"}</span>
-            Feels like {Math.round(now.apparent_temperature)}° · Humidity {now.relative_humidity_2m}%<br />H:{today.max}° L:{today.min}°
+            <span className="block text-base font-semibold">{tr(WCODE[now.weathercode] || "—")}</span>
+            {tr("Feels like")}{" "}{Math.round(now.apparent_temperature)}{tr("° · Humidity")}{" "}{now.relative_humidity_2m}%<br />H:{today.max}° L:{today.min}°
           </span>}
         </div>
         {now && today && <dl className="mt-3 grid grid-cols-2 gap-2 border-t border-white/20 pt-3 text-xs">
-          <div><dt className="opacity-75">Wind</dt><dd className="font-semibold">{Math.round(now.wind_speed_10m)} km/h</dd></div>
-          <div><dt className="opacity-75">Rain now</dt><dd className="font-semibold">{now.precipitation} mm</dd></div>
-          <div><dt className="opacity-75">Rain chance</dt><dd className="font-semibold">{today.rain}%</dd></div>
-          <div><dt className="opacity-75">Sunrise / sunset</dt><dd className="font-semibold">{clock(data.daily.sunrise?.[0])} / {clock(data.daily.sunset?.[0])}</dd></div>
+          <div><dt className="opacity-75">{tr("Wind")}</dt><dd className="font-semibold">{Math.round(now.wind_speed_10m)} km/h</dd></div>
+          <div><dt className="opacity-75">{tr("Rain now")}</dt><dd className="font-semibold">{now.precipitation} mm</dd></div>
+          <div><dt className="opacity-75">{tr("Rain chance")}</dt><dd className="font-semibold">{today.rain}%</dd></div>
+          <div><dt className="opacity-75">{tr("Sunrise / sunset")}</dt><dd className="font-semibold">{clock(data.daily.sunrise?.[0])} / {clock(data.daily.sunset?.[0])}</dd></div>
         </dl>}
-        <p className="mt-2 text-[11px] opacity-75">Source: Open-Meteo</p>
+        <p className="mt-2 text-[11px] opacity-75">{tr("Source: Open-Meteo")}</p>
       </section>
 
       <div className="min-w-0">
-        <h2 className="section-title mb-2">7-day forecast</h2>
+        <h2 className="section-title mb-2">{tr("7-day forecast")}</h2>
         {data?.daily ? (
           <div className="no-scrollbar flex gap-2 overflow-x-auto">
             {data.daily.time.map((t: string, i: number) => (
               <div key={t} className="flex w-[74px] shrink-0 flex-col items-center gap-1 rounded-2xl border border-line bg-white py-2.5">
-                <span className="text-xs font-semibold">{i === 0 ? "Today" : new Date(t).toLocaleDateString(undefined, { weekday: "short" })}</span>
+                <span className="text-xs font-semibold">{i === 0 ? tr("Today") : new Date(t).toLocaleDateString(undefined, { weekday: "short" })}</span>
                 <Icon name="cloud" className="text-forest" />
                 <span className="text-sm font-bold">{Math.round(data.daily.temperature_2m_max[i])}°</span>
                 <span className="text-xs text-ink-soft">{Math.round(data.daily.temperature_2m_min[i])}°</span>
-                <span className="text-[10px] text-ink-soft">{data.daily.precipitation_probability_max[i]}% rain</span>
+                <span className="text-[10px] text-ink-soft">{data.daily.precipitation_probability_max[i]}{tr("% rain")}</span>
               </div>
             ))}
           </div>
         ) : (
-          <p className="text-sm italic text-ink-soft">No forecast loaded yet.</p>
+          <p className="text-sm italic text-ink-soft">{tr("No forecast loaded yet.")}</p>
         )}
       </div>
 
       {data?.daily && (
         <div className="lg:col-span-2">
-          <h2 className="section-title mb-2">Farm advisory</h2>
+          <h2 className="section-title mb-2">{tr("Farm advisory")}</h2>
           <p className="card flex gap-2 text-sm"><Icon name="check" size={18} className="text-forest" />{advisory()}</p>
         </div>
       )}

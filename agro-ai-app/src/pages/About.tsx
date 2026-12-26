@@ -1,3 +1,4 @@
+import { tr } from "../lib/tr";
 import { PageHeader } from "../components/PageHeader";
 import { Icon } from "../components/Icon";
 import { AgroLogo } from "../components/AgroLogo";
@@ -19,19 +20,19 @@ export default function About() {
 
   return (
     <div className="flex flex-col gap-3.5 p-4 lg:p-8">
-      <PageHeader title="About Agro AI" />
+      <PageHeader title={tr("About Agro AI")} />
       <div className="flex flex-col items-center gap-1.5 py-2 text-center">
         <AgroLogo className="h-24 w-24 rounded-full bg-white object-cover" />
         <h2 className="page-title">{page?.available && page.title ? page.title : "Agro AI"}</h2>
-        <p className="text-sm text-ink-soft">Building Bharat's Smart Farming OS</p>
+        <p className="text-sm text-ink-soft">{tr("Building Bharat's Smart Farming OS")}</p>
       </div>
       <div className="card">
         {error && <p className="text-sm text-red-700">{error}</p>}
-        {!page && !error && <p className="text-sm text-ink-soft">Loading…</p>}
-        {page && !page.available && <p className="text-sm text-ink-soft">This page is being prepared by the Agro AI team.</p>}
+        {!page && !error && <p className="text-sm text-ink-soft">{tr("Loading…")}</p>}
+        {page && !page.available && <p className="text-sm text-ink-soft">{tr("This page is being prepared by the Agro AI team.")}</p>}
         {page?.available && <>
           <div className="text-sm whitespace-pre-line leading-relaxed">{page.body}</div>
-          {page.updated_at && <p className="mt-3 text-[11px] text-ink-soft">Updated {new Date(page.updated_at).toLocaleDateString()}</p>}
+          {page.updated_at && <p className="mt-3 text-[11px] text-ink-soft">{tr("Updated")}{" "}{new Date(page.updated_at).toLocaleDateString()}</p>}
         </>}
       </div>
       <div className="card divide-y divide-line !py-1">
@@ -39,8 +40,8 @@ export default function About() {
           <a key={row.path} href={`${API_BASE_URL}${row.path}`} target="_blank" rel="noopener noreferrer" className="flex min-h-[64px] items-center gap-3">
             <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-saffron-pale text-forest"><Icon name="shield" /></span>
             <span className="flex-1">
-              <span className="block text-sm font-semibold">{row.label}</span>
-              <span className="text-xs text-ink-soft">{row.sub}</span>
+              <span className="block text-sm font-semibold">{tr(row.label)}</span>
+              <span className="text-xs text-ink-soft">{tr(row.sub)}</span>
             </span>
             <Icon name="chevron" size={18} className="text-ink-soft" />
           </a>

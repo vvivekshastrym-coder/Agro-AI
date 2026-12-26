@@ -1,3 +1,4 @@
+import { tr } from "../lib/tr";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import OpenedNotice from "../components/OpenedNotice";
@@ -51,10 +52,10 @@ export default function Home() {
       <div className="no-scrollbar flex snap-x snap-mandatory gap-3 overflow-x-auto scroll-px-4 px-4">
         {BANNERS.map((b) => (
           <button key={b.to} onClick={() => navigate(b.to)} className={`relative flex h-[196px] w-[86%] max-w-[320px] shrink-0 snap-start flex-col items-start overflow-hidden rounded-[22px] p-4 text-left ${b.card}`}>
-            <span className="text-[11px] font-bold uppercase tracking-wide opacity-85">{b.tag}</span>
-            <span className="mt-1.5 max-w-[210px] font-display text-[23px] font-bold leading-tight">{b.title}</span>
-            <span className="mt-1.5 max-w-[190px] text-[12.5px] leading-snug opacity-90">{b.text}</span>
-            <span className={`mt-auto inline-flex h-11 items-center gap-1.5 rounded-full px-4 text-sm font-bold ${b.button}`}>{b.cta}<Icon name="chevron" size={16} /></span>
+            <span className="text-[11px] font-bold uppercase tracking-wide opacity-85">{tr(b.tag)}</span>
+            <span className="mt-1.5 max-w-[210px] font-display text-[23px] font-bold leading-tight">{tr(b.title)}</span>
+            <span className="mt-1.5 max-w-[190px] text-[12.5px] leading-snug opacity-90">{tr(b.text)}</span>
+            <span className={`mt-auto inline-flex h-11 items-center gap-1.5 rounded-full px-4 text-sm font-bold ${b.button}`}>{tr(b.cta)}<Icon name="chevron" size={16} /></span>
             <Icon name={b.icon} size={84} className="absolute bottom-3 right-3 opacity-30" />
           </button>
         ))}
@@ -76,8 +77,8 @@ export default function Home() {
         {isProfileIncomplete && (
           <button onClick={() => navigate("/onboarding")} className="card flex items-center justify-between gap-3 !bg-saffron-pale text-left">
             <span>
-              <span className="block text-sm font-semibold">Complete your profile ({completion.percentage}%)</span>
-              <span className="text-xs text-ink-soft">Add your village, land and crops for better advice.</span>
+              <span className="block text-sm font-semibold">{tr("Complete your profile (")}{completion.percentage}%)</span>
+              <span className="text-xs text-ink-soft">{tr("Add your village, land and crops for better advice.")}</span>
             </span>
             <Icon name="chevron" size={18} />
           </button>
@@ -85,14 +86,14 @@ export default function Home() {
 
         <div className="relative rounded-[20px] bg-forest p-4 text-cream">
           <AgroLogo className="absolute right-3.5 top-3.5 h-11 w-11 rounded-full bg-white object-cover" />
-          <p className="text-xs opacity-85">{greeting()}{firstName ? `, ${firstName}` : ""}</p>
-          <h1 className="mt-1 max-w-[240px] font-display text-[21px] font-bold leading-tight">What's happening on your farm today?</h1>
+          <p className="text-xs opacity-85">{tr(greeting())}{firstName ? `, ${firstName}` : ""}</p>
+          <h1 className="mt-1 max-w-[240px] font-display text-[21px] font-bold leading-tight">{tr("What's happening on your farm today?")}</h1>
         </div>
 
         {quota && (
           <div className="card !border-l-4 !border-l-forest !py-3">
-            <p className="text-sm font-semibold">Free Plan · Leaf Diagnosis</p>
-            <p className="text-xs text-ink-soft">{quota.remaining_diagnoses} of {quota.daily_limit} left today · resets at midnight IST</p>
+            <p className="text-sm font-semibold">{tr("Free Plan · Leaf Diagnosis")}</p>
+            <p className="text-xs text-ink-soft">{quota.remaining_diagnoses} of {quota.daily_limit}{" "}{tr("left today · resets at midnight IST")}</p>
           </div>
         )}
 
@@ -100,8 +101,8 @@ export default function Home() {
           {SHORTCUTS.map((s) => (
             <button key={s.to} onClick={() => navigate(s.to)} className="card flex flex-col items-start gap-1 !p-3.5 text-left">
               <span className="mb-1 flex h-10 w-10 items-center justify-center rounded-xl bg-leaf-pale text-forest"><Icon name={s.icon} size={22} /></span>
-              <span className="text-sm font-semibold">{s.label}</span>
-              <span className="text-[11.5px] text-ink-soft">{s.sub}</span>
+              <span className="text-sm font-semibold">{tr(s.label)}</span>
+              <span className="text-[11.5px] text-ink-soft">{tr(s.sub)}</span>
             </button>
           ))}
         </div>
@@ -109,19 +110,19 @@ export default function Home() {
         <button onClick={() => navigate("/schemes")} className="card flex items-center gap-3 !border-l-4 !border-l-saffron text-left">
           <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-saffron-pale text-forest"><Icon name="bank" size={22} /></span>
           <span className="flex-1">
-            <span className="block text-sm font-semibold">Government Schemes &amp; Subsidies</span>
-            <span className="text-xs text-ink-soft">PM-KISAN, PMFBY and state benefits</span>
+            <span className="block text-sm font-semibold">{tr("Government Schemes & Subsidies")}</span>
+            <span className="text-xs text-ink-soft">{tr("PM-KISAN, PMFBY and state benefits")}</span>
           </span>
           <Icon name="chevron" size={18} />
         </button>
 
-        <h2 className="section-title mt-1">Your reports</h2>
+        <h2 className="section-title mt-1">{tr("Your reports")}</h2>
         {reports && reports.length > 0 ? (
           <div className="card divide-y divide-line !py-1">
             {reports.slice(0, 3).map((r) => (
               <button key={r.id} onClick={() => navigate("/diagnose")} className="flex w-full items-center justify-between gap-3 py-3 text-left">
                 <span>
-                  <span className="block text-sm font-semibold">{r.crop || "Crop check"}</span>
+                  <span className="block text-sm font-semibold">{r.crop || tr("Crop check")}</span>
                   <span className="text-xs text-ink-soft">{r.disease || "—"}</span>
                 </span>
                 <span className="text-xs text-ink-soft">{r.created_at ? new Date(r.created_at).toLocaleDateString() : ""}</span>
@@ -129,7 +130,7 @@ export default function Home() {
             ))}
           </div>
         ) : (
-          <p className="card text-sm text-ink-soft">No diagnosis reports yet. Run a crop diagnosis to start building your farm history.</p>
+          <p className="card text-sm text-ink-soft">{tr("No diagnosis reports yet. Run a crop diagnosis to start building your farm history.")}</p>
         )}
       </div>
     </div>

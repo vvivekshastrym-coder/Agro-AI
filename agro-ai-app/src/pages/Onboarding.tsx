@@ -1,3 +1,4 @@
+import { tr } from "../lib/tr";
 import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../lib/useAuth";
@@ -132,7 +133,7 @@ export default function Onboarding() {
   // GPS auto-detection handler (Optional)
   const handleDetectGPS = () => {
     if (!navigator.geolocation) {
-      setGpsNote("GPS not supported on this browser.");
+      setGpsNote(tr("GPS not supported on this browser."));
       return;
     }
     setGpsDetecting(true);
@@ -156,7 +157,7 @@ export default function Onboarding() {
           if (detectedVillage) setVillage(detectedVillage);
           setGpsNote(`✓ Google Maps: ${[detectedVillage, detectedDistrict || res.state].filter(Boolean).join(", ")}. Please check it.`);
         } catch {
-          setGpsNote("Address lookup is unavailable. Please choose your district and type your village.");
+          setGpsNote(tr("Address lookup is unavailable. Please choose your district and type your village."));
         } finally {
           setGpsDetecting(false);
         }
@@ -164,7 +165,7 @@ export default function Onboarding() {
       (err) => {
         console.warn("GPS error:", err.message);
         setGpsDetecting(false);
-        setGpsNote("Could not detect location. You can select your district and village manually.");
+        setGpsNote(tr("Could not detect location. You can select your district and village manually."));
       },
       { timeout: 10000, enableHighAccuracy: false }
     );
@@ -200,7 +201,7 @@ export default function Onboarding() {
       return true;
     } catch (err: any) {
       console.error("Save draft error:", err);
-      setErrorMessage(err.message || "Failed to save draft. Please retry.");
+      setErrorMessage(err.message || tr("Failed to save draft. Please retry."));
       return false;
     } finally {
       setSavingDraft(false);
@@ -231,7 +232,7 @@ export default function Onboarding() {
   const validateStep3 = () => {
     const mainFarm = farms[0];
     if (mainFarm && typeof mainFarm.area_value === "number" && mainFarm.area_value < 0) {
-      setErrorMessage("Land area cannot be negative.");
+      setErrorMessage(tr("Land area cannot be negative."));
       return false;
     }
     setErrorMessage(null);
@@ -296,7 +297,7 @@ export default function Onboarding() {
       navigate("/", { replace: true });
     } catch (err: any) {
       console.error("Submission failed:", err);
-      setErrorMessage(err.message || "Failed to complete setup. Please retry.");
+      setErrorMessage(err.message || tr("Failed to complete setup. Please retry."));
     } finally {
       setSubmitting(false);
     }
@@ -375,7 +376,7 @@ export default function Onboarding() {
     return (
       <div className="min-h-screen bg-cream flex flex-col items-center justify-center p-6 text-center">
         <div className="w-10 h-10 border-4 border-forest border-t-transparent rounded-full animate-spin mb-4" />
-        <p className="text-forest font-semibold">Loading your setup…</p>
+        <p className="text-forest font-semibold">{tr("Loading your setup…")}</p>
       </div>
     );
   }
@@ -384,8 +385,8 @@ export default function Onboarding() {
     <div className="min-h-screen bg-cream flex flex-col lg:grid lg:grid-cols-[380px_minmax(0,1fr)]">
       <aside className="hidden flex-col justify-center bg-gradient-to-br from-forest to-forest-deep p-10 text-white lg:flex xl:p-14">
         <div className="flex items-center gap-3 font-display text-2xl font-bold"><AgroLogo className="h-10 w-10 rounded-full border border-white/30 object-cover" /> Agro AI</div>
-        <h2 className="mt-10 font-display text-3xl font-bold leading-tight">The AI team every farmer deserves.</h2>
-        <p className="mt-4 text-sm leading-relaxed text-white/80">Set up your farm once to get guidance tailored to your crops and location.</p>
+        <h2 className="mt-10 font-display text-3xl font-bold leading-tight">{tr("The AI team every farmer deserves.")}</h2>
+        <p className="mt-4 text-sm leading-relaxed text-white/80">{tr("Set up your farm once to get guidance tailored to your crops and location.")}</p>
       </aside>
       <section className="min-w-0">
       {/* Sticky Header with Progress Bar */}
@@ -394,7 +395,7 @@ export default function Onboarding() {
           <button
             type="button"
             onClick={() => (step > 1 ? setStep((v) => (v - 1) as any) : navigate(-1))}
-            aria-label="Back"
+            aria-label={tr("Back")}
             className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-line bg-white"
           >
             <Icon name="chevron" className="rotate-180" />
@@ -405,7 +406,7 @@ export default function Onboarding() {
           <div className="flex gap-1.5">
             {[1, 2, 3, 4].map((n) => <span key={n} className={`h-1 flex-1 rounded-full ${n <= step ? "bg-forest" : "bg-line"}`} />)}
           </div>
-          <p className="mt-1.5 text-xs text-ink-soft">{step === 5 ? "Review & Confirm" : `Step ${step} of 4`}</p>
+          <p className="mt-1.5 text-xs text-ink-soft">{step === 5 ? tr("Review & Confirm") : tr("Step {n} of 4", step)}</p>
         </div>
       </header>
 
@@ -513,10 +514,10 @@ export default function Onboarding() {
                 className="field"
               >
                 <option value="Karnataka">Karnataka (ಕರ್ನಾಟಕ)</option>
-                <option value="Andhra Pradesh">Andhra Pradesh</option>
-                <option value="Tamil Nadu">Tamil Nadu</option>
-                <option value="Maharashtra">Maharashtra</option>
-                <option value="Other">Other</option>
+                <option value="Andhra Pradesh">{tr("Andhra Pradesh")}</option>
+                <option value="Tamil Nadu">{tr("Tamil Nadu")}</option>
+                <option value="Maharashtra">{tr("Maharashtra")}</option>
+                <option value="Other">{tr("Other")}</option>
               </select>
             </div>
 
@@ -543,7 +544,7 @@ export default function Onboarding() {
                   type="text"
                   value={district}
                   onChange={(e) => setDistrict(e.target.value)}
-                  placeholder="Enter district name"
+                  placeholder={tr("Enter district name")}
                   className="field"
                 />
               )}
@@ -570,7 +571,7 @@ export default function Onboarding() {
                   type="text"
                   value={taluk}
                   onChange={(e) => setTaluk(e.target.value)}
-                  placeholder="Enter Taluk / Tehsil"
+                  placeholder={tr("Enter Taluk / Tehsil")}
                   className="field"
                 />
               )}
@@ -612,7 +613,7 @@ export default function Onboarding() {
                         : "bg-white border border-line text-forest"
                     }`}
                   >
-                    {f.name || `Farm ${idx + 1}`}
+                    {f.name || tr("Farm {n}", idx + 1)}
                   </button>
                 ))}
               </div>
@@ -623,13 +624,13 @@ export default function Onboarding() {
               <div className="card space-y-4">
                 <div>
                   <label className="block text-xs font-bold text-ink mb-1">
-                    {t.farmNumberTitle} Name
+                    {t.farmNumberTitle}{" "}{tr("Name")}
                   </label>
                   <input
                     type="text"
                     value={farms[currentFarmIdx].name}
                     onChange={(e) => updateFarm(currentFarmIdx, { name: e.target.value })}
-                    placeholder="e.g. Main Plot"
+                    placeholder={tr("e.g. Main Plot")}
                     className="field"
                   />
                 </div>
@@ -640,7 +641,7 @@ export default function Onboarding() {
                     <div>
                       <span className="text-xs font-bold text-ink">{t.landAreaLabel}</span>
                       <span className="ml-2 rounded-full bg-forest/10 px-2 py-0.5 text-[10px] font-semibold text-forest">
-                        Optional
+                        {tr("Optional")}
                       </span>
                     </div>
                     <button
@@ -655,7 +656,7 @@ export default function Onboarding() {
                       }}
                       className="text-xs font-semibold text-forest underline hover:text-forest-deep"
                     >
-                      Skip for now →
+                      {tr("Skip for now →")}
                     </button>
                   </div>
 
@@ -673,7 +674,7 @@ export default function Onboarding() {
                             measurement_method: "manual"
                           })
                         }
-                        placeholder="e.g. 3.5 (optional)"
+                        placeholder={tr("e.g. 3.5 (optional)")}
                         className="field flex-1"
                       />
                       <select
@@ -686,13 +687,13 @@ export default function Onboarding() {
                         <option value="acres">Acres (ಎಕರೆ)</option>
                         <option value="guntas">Guntas (ಗುಂಟೆ)</option>
                         <option value="hectares">Hectares (ಹೆಕ್ಟೇರ್)</option>
-                        <option value="sqft">Sq. ft.</option>
+                        <option value="sqft">{tr("Sq. ft.")}</option>
                       </select>
                     </div>
                     {typeof farms[currentFarmIdx].area_value === "number" &&
                       (farms[currentFarmIdx].area_value as number) > 0 && (
                         <p className="mt-1.5 text-[11px] text-forest font-medium">
-                          Normalized area: ≈{" "}
+                          {tr("Normalized area: ≈")}{" "}
                           {convertToAcres(
                             farms[currentFarmIdx].area_value,
                             farms[currentFarmIdx].area_unit
@@ -837,7 +838,7 @@ export default function Onboarding() {
                         : "bg-white border border-line text-forest"
                     }`}
                   >
-                    {f.name || `Farm ${idx + 1}`}
+                    {f.name || tr("Farm {n}", idx + 1)}
                   </button>
                 ))}
               </div>
@@ -891,7 +892,7 @@ export default function Onboarding() {
                 onClick={addCustomCrop}
                 className="px-4 h-11 bg-forest text-white text-xs font-bold rounded-xl  transition-colors"
               >
-                Add
+                {tr("Add")}
               </button>
             </div>
 
@@ -899,7 +900,7 @@ export default function Onboarding() {
             {currentCrops.length > 0 && (
               <div className="pt-2 space-y-3">
                 <h3 className="section-title">
-                  Selected Crops ({currentCrops.length})
+                  {tr("Selected Crops (")}{currentCrops.length})
                 </h3>
                 {currentCrops.map((crop) => (
                   <div
@@ -913,7 +914,7 @@ export default function Onboarding() {
                         onClick={() => toggleCrop(crop.crop_name)}
                         className="text-xs text-red-600 hover:text-red-700 font-semibold"
                       >
-                        Remove
+                        {tr("Remove")}
                       </button>
                     </div>
 
@@ -980,7 +981,7 @@ export default function Onboarding() {
               <p className="text-[11px] opacity-80">
                 {completion.percentage === 100
                   ? t.requiredFieldsDone
-                  : `Missing required: ${completion.missing.join(", ")}`}
+                  : tr("Missing required: {n}", completion.missing.join(", "))}
               </p>
             </div>
 
@@ -988,7 +989,7 @@ export default function Onboarding() {
             {/* 1. Basics */}
             <div className="card space-y-1">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-forest">1. Basics</span>
+                <span className="text-xs font-bold text-forest">{tr("1. Basics")}</span>
                 <button
                   type="button"
                   onClick={() => setStep(1)}
@@ -999,14 +1000,14 @@ export default function Onboarding() {
               </div>
               <p className="text-sm font-semibold text-ink">{fullName || "—"}</p>
               <p className="text-xs text-ink-soft">
-                Language: {SUPPORTED_LANGUAGES.find((l) => l.code === prefLang)?.label || prefLang}
+                {tr("Language:")}{" "}{SUPPORTED_LANGUAGES.find((l) => l.code === prefLang)?.label || prefLang}
               </p>
             </div>
 
             {/* 2. Location */}
             <div className="card space-y-1">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-forest">2. Location</span>
+                <span className="text-xs font-bold text-forest">{tr("2. Location")}</span>
                 <button
                   type="button"
                   onClick={() => setStep(2)}
@@ -1025,7 +1026,7 @@ export default function Onboarding() {
             {/* 3. Farm & Irrigation */}
             <div className="card space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-forest">3. Farm Details</span>
+                <span className="text-xs font-bold text-forest">{tr("3. Farm Details")}</span>
                 <button
                   type="button"
                   onClick={() => setStep(3)}
@@ -1038,11 +1039,11 @@ export default function Onboarding() {
                 <div key={i} className="text-xs text-ink-soft border-t border-line pt-1.5">
                   <p className="font-bold text-forest text-xs">{f.name}</p>
                   <p>
-                    Area: {f.area_value || "—"} {f.area_unit} ({f.ownership})
+                    {tr("Area:")}{" "}{f.area_value || "—"} {f.area_unit} ({f.ownership})
                   </p>
                   <p>
-                    Irrigation:{" "}
-                    {f.irrigation?.length > 0 ? f.irrigation.join(", ") : "Not specified"}
+                    {tr("Irrigation:")}{" "}
+                    {f.irrigation?.length > 0 ? f.irrigation.join(", ") : tr("Not specified")}
                   </p>
                 </div>
               ))}
@@ -1051,7 +1052,7 @@ export default function Onboarding() {
             {/* 4. Crops */}
             <div className="card space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-forest">4. Standing Crops</span>
+                <span className="text-xs font-bold text-forest">{tr("4. Standing Crops")}</span>
                 <button
                   type="button"
                   onClick={() => setStep(4)}
@@ -1075,7 +1076,7 @@ export default function Onboarding() {
                     ))}
                 </div>
               ) : (
-                <p className="text-xs text-ink-soft italic">No crops added yet (can add later)</p>
+                <p className="text-xs text-ink-soft italic">{tr("No crops added yet (can add later)")}</p>
               )}
             </div>
 
@@ -1084,12 +1085,12 @@ export default function Onboarding() {
               <div className="text-xs font-bold text-forest">
                 {prefLang === "kn"
                   ? "ಲಾಗಿನ್ ಮಾಡಲು ಎರಡನೇ ವಿಧಾನವನ್ನು ಸೇರಿಸಿ (ಐಚ್ಛಿಕ)"
-                  : "Add a second way to sign in (optional)"}
+                  : tr("Add a second way to sign in (optional)")}
               </div>
               <p className="text-[11px] text-ink-soft leading-relaxed">
                 {prefLang === "kn"
                   ? "ನೋಂದಣಿ ನಂತರ ಪ್ರೊಫೈಲ್ > ಖಾತೆ ಭದ್ರತೆಯಲ್ಲಿ ಮೊಬೈಲ್ ಅಥವಾ ಇಮೇಲ್ ಜೋಡಿಸಬಹುದು."
-                  : "After finishing setup, you can link both mobile and email anytime in Profile → Account security, or skip for now."}
+                  : tr("After finishing setup, you can link both mobile and email anytime in Profile → Account security, or skip for now.")}
               </p>
             </div>
           </div>
@@ -1100,7 +1101,7 @@ export default function Onboarding() {
           disabled={savingDraft}
           className="mt-5 w-full py-3 text-sm font-semibold text-ink-soft"
         >
-          {savingDraft ? "Saving…" : t.saveAndExit}
+          {savingDraft ? tr("Saving…") : t.saveAndExit}
         </button>
       </main>
 

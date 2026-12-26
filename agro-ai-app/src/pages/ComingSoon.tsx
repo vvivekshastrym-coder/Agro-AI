@@ -1,3 +1,4 @@
+import { tr } from "../lib/tr";
 import { PageHeader } from "../components/PageHeader";
 import { Icon } from "../components/Icon";
 import { useEffect, useState } from "react";
@@ -27,9 +28,9 @@ export default function ComingSoon() {
         if (!alive) return;
         setFeature((data.features as Feature[]).find((f) => f.key === key) || null);
         setConsent(data.consent);
-        if (!(data.features as Feature[]).some((f) => f.key === key)) setLoadError("This feature was not found.");
+        if (!(data.features as Feature[]).some((f) => f.key === key)) setLoadError(tr("This feature was not found."));
       } catch {
-        if (alive) setLoadError("Could not load details. Check your internet connection and try again.");
+        if (alive) setLoadError(tr("Could not load details. Check your internet connection and try again."));
       }
       try {
         const token = await getAccessToken();
@@ -50,17 +51,17 @@ export default function ComingSoon() {
     setMsg("");
     try {
       const token = await getAccessToken();
-      if (!token) throw new Error("Sign in with your phone or email to get notified.");
+      if (!token) throw new Error(tr("Sign in with your phone or email to get notified."));
       const res = await fetch(apiUrl(`/api/coming-soon/${encodeURIComponent(key)}/notify`), {
         method: on ? "POST" : "DELETE",
         headers: { Authorization: `Bearer ${token}` },
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data?.detail?.error?.message || "Could not save. Please try again.");
+      if (!res.ok) throw new Error(data?.detail?.error?.message || tr("Could not save. Please try again."));
       setSubscribed(on);
-      setMsg(on ? "Done. We will tell you in the app when it is ready." : "Turned off. You will not be notified.");
+      setMsg(on ? tr("Done. We will tell you in the app when it is ready.") : tr("Turned off. You will not be notified."));
     } catch (e: any) {
-      setMsg(e?.message || "Could not save. Please try again.");
+      setMsg(e?.message || tr("Could not save. Please try again."));
     } finally {
       setBusy(false);
     }
@@ -68,16 +69,16 @@ export default function ComingSoon() {
 
   return (
     <div className="mx-auto flex max-w-[560px] flex-col gap-3.5 p-4 lg:py-8">
-      <PageHeader title="Coming soon" />
-      <p className="text-sm text-ink-soft">This service is being built. Turn on the alert and we will message you in the app when it is ready.</p>
+      <PageHeader title={tr("Coming soon")} />
+      <p className="text-sm text-ink-soft">{tr("This service is being built. Turn on the alert and we will message you in the app when it is ready.")}</p>
       <div className="card">
         <div className="flex items-center gap-3">
           <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-leaf-pale text-forest"><Icon name="leaf" size={24} /></span>
           <span className="flex-1">
-            <span className="block text-base font-semibold">{feature?.title || (loadError ? "Coming soon" : "Loading…")}</span>
+            <span className="block text-base font-semibold">{feature?.title || (loadError ? tr("Coming soon") : tr("Loading…"))}</span>
             {feature && <span className="text-xs text-ink-soft">{feature.desc}</span>}
           </span>
-          <span className="rounded-lg bg-[#F4ECDA] px-2 py-0.5 text-[11px] font-bold text-ink-soft">Soon</span>
+          <span className="rounded-lg bg-[#F4ECDA] px-2 py-0.5 text-[11px] font-bold text-ink-soft">{tr("Soon")}</span>
         </div>
         {loadError && <p className="text-sm text-red-700 mt-3">{loadError}</p>}
 
@@ -89,7 +90,7 @@ export default function ComingSoon() {
                 onClick={() => toggle(false)}
                 className="btn-outline"
               >
-                You will be notified · Turn off
+                {tr("You will be notified · Turn off")}
               </button>
             ) : (
               <>
@@ -102,7 +103,7 @@ export default function ComingSoon() {
                   onClick={() => toggle(true)}
                   className="btn-primary mt-3"
                 >
-                  Tell me when it is ready
+                  {tr("Tell me when it is ready")}
                 </button>
               </>
             )}

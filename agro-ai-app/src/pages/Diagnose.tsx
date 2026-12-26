@@ -1,3 +1,4 @@
+import { tr } from "../lib/tr";
 import { useEffect, useRef, useState } from "react";
 import ReportAnswer from "../components/ReportAnswer";
 import { diagnoseLeaf, getDiagnosisQuota, type DiagnosisQuota, type LeafDiagnosisResult } from "../lib/ai";
@@ -139,10 +140,10 @@ export default function Diagnose() {
       {quota && <section className="card !border-l-4 !border-l-forest lg:col-span-2" aria-live="polite">
         <div className="flex items-center justify-between gap-3">
           <div>
-            <p className="text-sm font-semibold">Free Plan · Daily Allowance</p>
-            <p className="text-xs text-ink-soft">{quota.successful_diagnoses_used} of {quota.daily_limit} used · Resets at {new Date(quota.next_reset_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })} IST</p>
+            <p className="text-sm font-semibold">{tr("Free Plan · Daily Allowance")}</p>
+            <p className="text-xs text-ink-soft">{tr("{n} used · Resets at", `${quota.successful_diagnoses_used} / ${quota.daily_limit}`)} {new Date(quota.next_reset_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })} IST</p>
           </div>
-          <span className="shrink-0 rounded-full bg-leaf-pale px-3 py-1 text-xs font-bold text-forest">{quota.remaining_diagnoses} left</span>
+          <span className="shrink-0 rounded-full bg-leaf-pale px-3 py-1 text-xs font-bold text-forest">{tr("{n} left", quota.remaining_diagnoses)}</span>
         </div>
         {quota.remaining_diagnoses === 0 && <p className="mt-3 rounded-xl bg-saffron-pale p-3 text-sm text-[#6E430A]">You have completed all {quota.daily_limit} free diagnoses for today. Your daily diagnosis limit will reset at midnight IST. Please come back tomorrow.</p>}
       </section>}
@@ -156,10 +157,10 @@ export default function Diagnose() {
         <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={handleFile} className="hidden" />
 
         <select aria-label={copy.crop} value={cropHint} onChange={(e) => setCropHint(e.target.value)} className="field">
-          {CROPS.map((c) => <option key={c} value={c}>{c || copy.crop}</option>)}
+          {CROPS.map((c) => <option key={c} value={c}>{c ? tr(c) : copy.crop}</option>)}
         </select>
         <button onClick={() => fileRef.current?.click()} className="btn-outline">
-          <Icon name="image" />{preview ? "Change photo" : "Choose photo"}
+          <Icon name="image" />{preview ? tr("Change photo") : tr("Choose photo")}
         </button>
         <button onClick={analyze} disabled={!base64 || loading} className="btn-primary">
           {loading ? copy.loading : copy.analyze}

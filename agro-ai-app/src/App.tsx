@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
-import { AppProvider } from "./lib/AppContext";
+import { AppProvider, useApp } from "./lib/AppContext";
 import { AuthProvider, useAuth } from "./lib/useAuth";
 import { DesktopHeader, Sidebar, TopBar, BottomNav } from "./components/Shell";
 import Login from "./pages/Login";
@@ -71,9 +71,10 @@ function hasOAuthUrlParams(): boolean {
 }
 
 function MainLayout() {
+  const { language } = useApp(); // re-renders everything below when the language is switched
   const location = useLocation();
   return (
-    <div className="min-h-screen bg-cream lg:grid lg:grid-cols-[260px_minmax(0,1fr)]">
+    <div key={language} className="min-h-screen bg-cream lg:grid lg:grid-cols-[260px_minmax(0,1fr)]">
       <Sidebar />
       <div className="min-w-0">
         <div className="lg:hidden">

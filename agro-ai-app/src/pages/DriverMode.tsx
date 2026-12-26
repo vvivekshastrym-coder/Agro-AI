@@ -1,3 +1,4 @@
+import { tr } from "../lib/tr";
 import { AgroLogo } from "../components/AgroLogo";
 import { Icon } from "../components/Icon";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -185,7 +186,7 @@ export default function DriverMode() {
         <span className="flex items-center gap-2">
           <AgroLogo className="h-10 w-10 rounded-full bg-white object-cover" />
           <span className="font-display text-[19px] font-bold text-forest">Agro AI</span>
-          <span className="rounded-lg bg-saffron-pale px-2 py-0.5 text-[11px] font-bold">Driver</span>
+          <span className="rounded-lg bg-saffron-pale px-2 py-0.5 text-[11px] font-bold">{tr("Driver")}</span>
         </span>
         <button onClick={() => navigate("/transport")} aria-label="Back to Transport" className="flex h-11 w-11 items-center justify-center rounded-full border border-line bg-white">
           <Icon name="chevron" className="rotate-180" />

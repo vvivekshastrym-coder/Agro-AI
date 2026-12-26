@@ -1,3 +1,4 @@
+import { tr } from "../lib/tr";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import type { Session } from "@supabase/supabase-js";
@@ -58,7 +59,7 @@ export default function AuthCallback() {
     async function processCallback() {
       if (!isSupabaseConfigured) {
         if (active) {
-          setErrorMessage("Authentication service is not configured. Please contact support.");
+          setErrorMessage(tr("Authentication service is not configured. Please contact support."));
         }
         return;
       }
@@ -121,7 +122,7 @@ export default function AuthCallback() {
           if (active && !completedRef.current) {
             cleanCallbackUrl();
             setErrorMessage(
-              "No active sign-in session was found. Please try signing in with Google again."
+              tr("No active sign-in session was found. Please try signing in with Google again.")
             );
           }
           return;
@@ -133,7 +134,7 @@ export default function AuthCallback() {
           subscription?.unsubscribe();
           cleanCallbackUrl();
           setErrorMessage(
-            "Sign-in timed out while verifying your Google session. Please try again."
+            tr("Sign-in timed out while verifying your Google session. Please try again.")
           );
         }, 10000);
       } catch (err) {
@@ -163,14 +164,14 @@ export default function AuthCallback() {
           <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-red-50 text-2xl">
             ⚠️
           </div>
-          <h1 className="font-display text-xl font-bold text-forest">Sign-In Could Not Complete</h1>
+          <h1 className="font-display text-xl font-bold text-forest">{tr("Sign-In Could Not Complete")}</h1>
           <p className="mt-3 text-sm leading-relaxed text-ink-soft">{errorMessage}</p>
           <button
             type="button"
             onClick={() => navigate("/login", { replace: true })}
             className="mt-6 w-full rounded-full bg-forest py-3.5 text-sm font-bold text-white shadow-md hover:bg-forest-deep transition-colors"
           >
-            Try again
+            {tr("Try again")}
           </button>
         </div>
       </div>
@@ -180,7 +181,7 @@ export default function AuthCallback() {
   return (
     <div className="min-h-screen flex flex-col items-center justify-center bg-cream px-5 text-forest gap-3 font-sans">
       <div className="w-9 h-9 border-3 border-forest border-t-transparent rounded-full animate-spin" />
-      <p className="text-sm font-semibold">Completing your Agro AI sign-in…</p>
+      <p className="text-sm font-semibold">{tr("Completing your Agro AI sign-in…")}</p>
     </div>
   );
 }

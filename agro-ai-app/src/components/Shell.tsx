@@ -1,3 +1,4 @@
+import { tr } from "../lib/tr";
 import { useEffect, useState } from "react";
 import { NavLink, useLocation, useNavigate, Link } from "react-router-dom";
 import { LgKey, useLg } from "../lib/logisticsText";
@@ -36,16 +37,16 @@ export function TopBar() {
       </button>
       <div className="flex items-center gap-1.5">
         {dailyLimit !== null && (
-          <button onClick={() => navigate("/diagnose")} className="pill !border-forest !px-3 !text-forest">Free · {dailyLimit}/day</button>
+          <button onClick={() => navigate("/diagnose")} className="pill !border-forest !px-3 !text-forest">{tr("Free ·")}{" "}{dailyLimit}/day</button>
         )}
         <label className="pill relative !px-3">
           <Icon name="globe" size={16} className="text-forest" />
           {code.toUpperCase()}
-          <select aria-label="Language" value={code} onChange={(e) => setLanguage(e.target.value)} className="absolute inset-0 cursor-pointer opacity-0">
+          <select aria-label={tr("Language")} value={code} onChange={(e) => setLanguage(e.target.value)} className="absolute inset-0 cursor-pointer opacity-0">
             {LANGS.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}
           </select>
         </label>
-        <button onClick={() => navigate("/profile")} aria-label="Account" className="flex h-11 w-11 items-center justify-center rounded-full border border-line bg-white text-forest">
+        <button onClick={() => navigate("/profile")} aria-label={tr("Account")} className="flex h-11 w-11 items-center justify-center rounded-full border border-line bg-white text-forest">
           <Icon name="user" />
         </button>
       </div>
@@ -70,21 +71,21 @@ export function Sidebar() {
         <AgroLogo className="w-8 h-8 rounded-full object-cover border border-white/25" textClassName="text-xs font-bold text-white" />
         <span>Agro AI</span>
       </NavLink>
-      <nav aria-label="Main navigation" className="flex flex-col gap-1">
+      <nav aria-label={tr("Main navigation")} className="flex flex-col gap-1">
         {DESKTOP_LINKS.map((item) => (
           <NavLink
             key={item.to}
             to={item.to}
             end={item.end}
-            aria-label={item.label}
+            aria-label={tr(item.label)}
             className={({ isActive }) => `min-h-11 rounded-xl px-4 py-3 text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-saffron ${isActive ? "bg-white text-forest" : "text-[#CFE3D1] hover:bg-white/10"}`}
           >
-            {item.label}
+            {tr(item.label)}
           </NavLink>
         ))}
       </nav>
       <NavLink to="/profile" className={({ isActive }) => `mt-auto min-h-11 rounded-xl px-4 py-3 text-sm font-semibold hover:bg-white/10 ${isActive ? "bg-white text-forest" : "text-[#CFE3D1]"}`}>
-        Account and security
+        {tr("Account and security")}
       </NavLink>
     </aside>
   );
@@ -98,14 +99,14 @@ export function DesktopHeader() {
 
   return (
     <header className="hidden items-center justify-between border-b border-line bg-cream/95 px-8 py-4 backdrop-blur lg:flex">
-      <h1 className="font-display text-xl font-bold text-forest">{title}</h1>
+      <h1 className="font-display text-xl font-bold text-forest">{tr(title)}</h1>
       <div className="flex items-center gap-4">
-        <label className="sr-only" htmlFor="desktop-language">Language</label>
+        <label className="sr-only" htmlFor="desktop-language">{tr("Language")}</label>
         <select id="desktop-language" value={language} onChange={(event) => setLanguage(event.target.value)} className="min-h-11 rounded-full border border-line bg-white px-3 text-sm text-forest focus-visible:outline focus-visible:outline-2 focus-visible:outline-forest">
           {LANGS.map((item) => <option key={item.code} value={item.code}>{item.label}</option>)}
         </select>
         <button onClick={() => navigate("/profile")} className="min-h-11 rounded-full border border-line bg-white px-4 text-sm font-semibold text-forest hover:bg-leaf-pale focus-visible:outline focus-visible:outline-2 focus-visible:outline-forest">
-          {profile?.full_name || "Account"}
+          {profile?.full_name || tr("Account")}
         </button>
       </div>
     </header>
@@ -133,7 +134,7 @@ export function DriverNav() {
   const { t } = useLg();
   const current = new URLSearchParams(search).get("tab") || "";
   return (
-    <nav aria-label="Driver navigation" className="flex border-t border-line bg-white pb-[env(safe-area-inset-bottom)]">
+    <nav aria-label={tr("Driver navigation")} className="flex border-t border-line bg-white pb-[env(safe-area-inset-bottom)]">
       {DRIVER_TABS.map((item) => {
         const on = current === item.tab;
         return (
@@ -152,7 +153,7 @@ export function BottomNav() {
   const { pathname } = useLocation();
   if (pathname === "/driver") return <DriverNav />;
   return (
-    <nav aria-label="Main navigation" className="flex border-t border-line bg-white pb-[env(safe-area-inset-bottom)]">
+    <nav aria-label={tr("Main navigation")} className="flex border-t border-line bg-white pb-[env(safe-area-inset-bottom)]">
       {TABS.map((t) => (
         <NavLink
           key={t.to}
@@ -168,7 +169,7 @@ export function BottomNav() {
             <>
               {isActive && <span className="absolute top-0 h-[3px] w-6 rounded-full bg-saffron" />}
               <Icon name={t.icon} size={22} />
-              {t.label}
+              {tr(t.label)}
             </>
           )}
         </NavLink>

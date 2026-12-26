@@ -1,3 +1,4 @@
+import { tr } from "../lib/tr";
 import { useNavigate } from "react-router-dom";
 import { Icon, type IconName } from "../components/Icon";
 
@@ -26,12 +27,12 @@ export default function More() {
 
   return (
     <div className="flex flex-col gap-3.5 px-4 py-4 lg:p-8">
-      <h1 className="page-title">More services</h1>
+      <h1 className="page-title">{tr("More services")}</h1>
       <button onClick={() => navigate("/market")} className="relative flex flex-col items-start overflow-hidden rounded-[22px] bg-forest p-4 text-left text-cream">
-        <span className="text-[11px] font-bold uppercase tracking-wide opacity-85">Mandi Market</span>
-        <span className="mt-1.5 max-w-[240px] font-display text-[22px] font-bold leading-tight">Check prices before you sell</span>
-        <span className="mt-1.5 max-w-[240px] text-[12.5px] leading-snug opacity-90">Government market reports and team-entered prices, by state, district and crop.</span>
-        <span className="mt-3 inline-flex h-11 items-center gap-1.5 rounded-full bg-saffron px-4 text-sm font-bold text-ink">See Mandi prices<Icon name="chevron" size={16} /></span>
+        <span className="text-[11px] font-bold uppercase tracking-wide opacity-85">{tr("Mandi Market")}</span>
+        <span className="mt-1.5 max-w-[240px] font-display text-[22px] font-bold leading-tight">{tr("Check prices before you sell")}</span>
+        <span className="mt-1.5 max-w-[240px] text-[12.5px] leading-snug opacity-90">{tr("Government market reports and team-entered prices, by state, district and crop.")}</span>
+        <span className="mt-3 inline-flex h-11 items-center gap-1.5 rounded-full bg-saffron px-4 text-sm font-bold text-ink">{tr("See Mandi prices")}<Icon name="chevron" size={16} /></span>
         <Icon name="trend" size={84} className="absolute bottom-3 right-3 opacity-30" />
       </button>
       <div className="grid gap-2 lg:grid-cols-2">
@@ -45,11 +46,11 @@ export default function More() {
               <Icon name={it.icon} size={22} />
             </span>
             <span className="flex min-w-0 flex-1 flex-col gap-px">
-              <span className="text-[15px] font-semibold">{it.label}</span>
-              <span className="text-[12.5px] text-ink-soft">{it.sub}</span>
+              <span className="text-[15px] font-semibold">{tr(it.label)}</span>
+              <span className="text-[12.5px] text-ink-soft">{tr(it.sub)}</span>
             </span>
             {it.soon ? (
-              <span className="rounded-lg bg-[#F4ECDA] px-2 py-0.5 text-[11px] font-bold text-ink-soft">Soon</span>
+              <span className="rounded-lg bg-[#F4ECDA] px-2 py-0.5 text-[11px] font-bold text-ink-soft">{tr("Soon")}</span>
             ) : (
               <Icon name="chevron" size={18} className="text-ink-soft" />
             )}

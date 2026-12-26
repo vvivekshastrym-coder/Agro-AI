@@ -1,3 +1,4 @@
+import { tr } from "../lib/tr";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { apiUrl, getAccessToken } from "../lib/api";
@@ -38,12 +39,12 @@ export default function OpenedNotice() {
       {items.map((o) => (
         <div key={o.key} role="status" className="flex items-center justify-between gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5 lg:col-span-4">
           <div>
-            <p className="text-xs font-bold text-emerald-950">{o.title} is now open</p>
-            <p className="text-[11px] text-emerald-800">Available in {o.districts.join(", ")}. You asked us to tell you.</p>
+            <p className="text-xs font-bold text-emerald-950">{o.title}{" "}{tr("is now open")}</p>
+            <p className="text-[11px] text-emerald-800">{tr("Available in")}{" "}{o.districts.join(", ")}{tr(". You asked us to tell you.")}</p>
           </div>
           <div className="flex shrink-0 gap-1.5">
-            <button onClick={() => dismiss(o)} className="px-2 py-1.5 text-xs font-semibold text-emerald-900">Close</button>
-            <button onClick={() => { dismiss(o); navigate(o.path); }} className="rounded-xl bg-forest px-3 py-1.5 text-xs font-bold text-white">Open</button>
+            <button onClick={() => dismiss(o)} className="px-2 py-1.5 text-xs font-semibold text-emerald-900">{tr("Close")}</button>
+            <button onClick={() => { dismiss(o); navigate(o.path); }} className="rounded-xl bg-forest px-3 py-1.5 text-xs font-bold text-white">{tr("Open")}</button>
           </div>
         </div>
       ))}

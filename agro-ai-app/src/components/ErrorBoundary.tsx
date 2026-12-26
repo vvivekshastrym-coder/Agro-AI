@@ -1,3 +1,4 @@
+import { tr } from "../lib/tr";
 import React from "react";
 
 type Props = {
@@ -62,22 +63,22 @@ export default class ErrorBoundary extends React.Component<Props, State> {
         className={`flex flex-col items-center justify-center gap-3 bg-cream p-6 text-center text-forest ${full ? "min-h-screen" : "min-h-[60vh]"}`}
       >
         <div className="text-4xl" aria-hidden="true">🌾</div>
-        <h2 className="text-lg font-bold">Something went wrong on this screen</h2>
+        <h2 className="text-lg font-bold">{tr("Something went wrong on this screen")}</h2>
         <p className="max-w-xs text-sm text-ink-soft">
-          Your data is safe. Please try again, or go back to Home.
+          {tr("Your data is safe. Please try again, or go back to Home.")}
         </p>
         <div className="flex gap-2">
           <button
             onClick={() => (isChunkLoadError(error) ? window.location.reload() : this.setState({ error: null }))}
             className="min-h-11 rounded-full bg-forest px-5 text-sm font-bold text-white"
           >
-            Try again
+            {tr("Try again")}
           </button>
           <button
             onClick={() => { window.location.href = "/"; }}
             className="min-h-11 rounded-full border border-line px-5 text-sm font-semibold"
           >
-            Go to Home
+            {tr("Go to Home")}
           </button>
         </div>
       </div>

@@ -1,3 +1,4 @@
+import { tr } from "../lib/tr";
 import { Icon, type IconName } from "../components/Icon";
 import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -137,7 +138,7 @@ export default function FarmerProfile() {
         }
       } catch (err: any) {
         console.error("Error loading farmer profile:", err);
-        setErrorMessage(err.message || "Failed to load profile.");
+        setErrorMessage(err.message || tr("Failed to load profile."));
       } finally {
         setLoading(false);
       }
@@ -179,7 +180,7 @@ export default function FarmerProfile() {
       setTimeout(() => setSaveSuccess(false), 3000);
     } catch (err: any) {
       console.error("Save profile error:", err);
-      setErrorMessage(err.message || "Failed to save profile changes.");
+      setErrorMessage(err.message || tr("Failed to save profile changes."));
     } finally {
       setSaving(false);
     }
@@ -258,7 +259,7 @@ export default function FarmerProfile() {
     return (
       <div className="min-h-screen bg-cream flex flex-col items-center justify-center p-6 text-center">
         <div className="w-10 h-10 border-4 border-forest border-t-transparent rounded-full animate-spin mb-4" />
-        <p className="text-forest font-semibold">Loading profile…</p>
+        <p className="text-forest font-semibold">{tr("Loading profile…")}</p>
       </div>
     );
   }
@@ -272,16 +273,16 @@ export default function FarmerProfile() {
     return (
       <div className="mx-auto flex min-h-screen max-w-md flex-col gap-4 bg-cream p-4">
         <div className="flex items-center gap-3">
-          <button onClick={() => navigate(-1)} aria-label="Back" className="flex h-11 w-11 items-center justify-center rounded-full border border-line bg-white">
+          <button onClick={() => navigate(-1)} aria-label={tr("Back")} className="flex h-11 w-11 items-center justify-center rounded-full border border-line bg-white">
             <Icon name="chevron" className="rotate-180" />
           </button>
-          <h1 className="font-display text-lg font-bold">Account and security</h1>
+          <h1 className="font-display text-lg font-bold">{tr("Account and security")}</h1>
         </div>
 
         <div className="flex items-center gap-3">
           <span className="flex h-16 w-16 items-center justify-center rounded-full bg-forest font-display text-2xl font-bold text-white">{(fullName || "F").charAt(0).toUpperCase()}</span>
           <span>
-            <span className="block font-display text-xl font-bold">{fullName || "Farmer"}</span>
+            <span className="block font-display text-xl font-bold">{fullName || tr("Farmer")}</span>
             <span className="text-xs text-ink-soft">{phone || [village, district].filter(Boolean).join(", ")}</span>
           </span>
         </div>
@@ -291,8 +292,8 @@ export default function FarmerProfile() {
             <button key={row.label} onClick={() => setEditing(true)} className="flex min-h-[64px] w-full items-center gap-3 text-left">
               <Icon name={row.icon} />
               <span className="flex-1">
-                <span className="block text-sm font-semibold">{row.label}</span>
-                <span className="text-xs text-ink-soft">{row.sub}</span>
+                <span className="block text-sm font-semibold">{tr(row.label)}</span>
+                <span className="text-xs text-ink-soft">{tr(row.sub)}</span>
               </span>
               <Icon name="chevron" size={18} className="text-ink-soft" />
             </button>
@@ -300,11 +301,11 @@ export default function FarmerProfile() {
           <label className="relative flex min-h-[64px] items-center gap-3">
             <Icon name="globe" />
             <span className="flex-1">
-              <span className="block text-sm font-semibold">Language</span>
+              <span className="block text-sm font-semibold">{tr("Language")}</span>
               <span className="text-xs text-ink-soft">{APP_LANGUAGES.find(([c]) => appLanguage.toLowerCase().startsWith(c))?.[1] ?? appLanguage}</span>
             </span>
             <Icon name="chevron" size={18} className="text-ink-soft" />
-            <select aria-label="Language" value={APP_LANGUAGES.find(([c]) => appLanguage.toLowerCase().startsWith(c))?.[0] ?? "en"} onChange={(e) => setAppLanguage(e.target.value)} className="absolute inset-0 cursor-pointer opacity-0">
+            <select aria-label={tr("Language")} value={APP_LANGUAGES.find(([c]) => appLanguage.toLowerCase().startsWith(c))?.[0] ?? "en"} onChange={(e) => setAppLanguage(e.target.value)} className="absolute inset-0 cursor-pointer opacity-0">
               {APP_LANGUAGES.map(([c, name]) => <option key={c} value={c}>{name}</option>)}
             </select>
           </label>
@@ -313,7 +314,7 @@ export default function FarmerProfile() {
         <AccountPrivacy />
 
         <button onClick={handleSignOut} className="card flex min-h-[60px] items-center gap-3 text-left text-sm font-semibold text-red-700">
-          <span className="flex-1">Sign out</span>
+          <span className="flex-1">{tr("Sign out")}</span>
           <Icon name="chevron" size={18} />
         </button>
       </div>
@@ -328,14 +329,14 @@ export default function FarmerProfile() {
           <button
             onClick={() => setEditing(false)}
             className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-line bg-white"
-            aria-label="Back"
+            aria-label={tr("Back")}
           >
             <Icon name="chevron" className="rotate-180" />
           </button>
           <div>
             <h1 className="font-display text-lg font-bold">{t.profileTitle}</h1>
             <p className="text-[11px] text-ink-soft">
-              {village ? `${village}, ${district}` : "Manage farm & account"}
+              {village ? `${village}, ${district}` : tr("Manage farm & account")}
             </p>
           </div>
         </div>
@@ -353,7 +354,7 @@ export default function FarmerProfile() {
         {saveSuccess && (
           <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs font-medium flex items-center gap-2">
             <span>✓</span>
-            <span>Profile and farm details successfully saved to Supabase!</span>
+            <span>{tr("Profile and farm details successfully saved to Supabase!")}</span>
           </div>
         )}
 
@@ -370,7 +371,7 @@ export default function FarmerProfile() {
           </div>
           <div className="flex-1 min-w-0">
             <h2 className="text-base font-bold text-forest truncate">
-              {fullName || "Farmer Name"}
+              {fullName || tr("Farmer Name")}
             </h2>
             <p className="text-xs text-ink-soft truncate">
               {village ? `${village}, ` : ""}{district}, {stateName}
@@ -396,31 +397,31 @@ export default function FarmerProfile() {
         <div className="card space-y-3">
           <div className="flex items-center justify-between">
             <h3 className="section-title">
-              {prefLang === "kn" ? "ಖಾತೆ ಭದ್ರತೆ" : "Account security"}
+              {prefLang === "kn" ? "ಖಾತೆ ಭದ್ರತೆ" : tr("Account security")}
             </h3>
             <span className="text-[11px] font-bold text-forest bg-forest/10 px-2.5 py-0.5 rounded-full">
-              {accountSecurity?.sign_in_method || (phoneVerified ? "Mobile OTP" : isEmailVerified ? "Email OTP" : "Signed in")}
+              {accountSecurity?.sign_in_method || (phoneVerified ? tr("Mobile OTP") : isEmailVerified ? tr("Email OTP") : tr("Signed in"))}
             </span>
           </div>
 
           <div className="divide-y divide-line text-xs">
             <div className="py-2 flex items-center justify-between gap-2">
-              <span className="text-ink-soft font-medium">{prefLang === "kn" ? "ಸೈನ್-ಇನ್ ವಿಧಾನ" : "Sign-in method"}</span>
+              <span className="text-ink-soft font-medium">{prefLang === "kn" ? "ಸೈನ್-ಇನ್ ವಿಧಾನ" : tr("Sign-in method")}</span>
               <span className="font-bold text-ink">
-                {accountSecurity?.sign_in_method || (phoneVerified ? "Mobile OTP" : isEmailVerified ? "Email OTP" : "Signed in")}
+                {accountSecurity?.sign_in_method || (phoneVerified ? tr("Mobile OTP") : isEmailVerified ? tr("Email OTP") : tr("Signed in"))}
               </span>
             </div>
 
             <div className="py-2 flex items-center justify-between gap-2">
-              <span className="text-ink-soft font-medium">{prefLang === "kn" ? "ಮೊಬೈಲ್" : "Mobile"}</span>
+              <span className="text-ink-soft font-medium">{prefLang === "kn" ? "ಮೊಬೈಲ್" : tr("Mobile")}</span>
               <div className="flex items-center gap-2">
                 {phoneVerified ? (
                   <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
-                    ✓ {prefLang === "kn" ? "ಪರಿಶೀಲಿತ" : "Verified"} {accountSecurity?.phone_masked || phone}
+                    ✓ {prefLang === "kn" ? "ಪರಿಶೀಲಿತ" : tr("Verified")} {accountSecurity?.phone_masked || phone}
                   </span>
                 ) : (
                   <>
-                    <span className="text-amber-700 font-semibold">{prefLang === "kn" ? "ಪರಿಶೀಲಿಸಲಾಗಿಲ್ಲ" : "Not verified"}</span>
+                    <span className="text-amber-700 font-semibold">{prefLang === "kn" ? "ಪರಿಶೀಲಿಸಲಾಗಿಲ್ಲ" : tr("Not verified")}</span>
                     <button
                       type="button"
                       onClick={() => {
@@ -432,7 +433,7 @@ export default function FarmerProfile() {
                       }}
                       className="rounded-full border border-forest bg-cream px-2.5 py-0.5 text-[11px] font-bold text-forest"
                     >
-                      {prefLang === "kn" ? "ಮೊಬೈಲ್ ಸೇರಿಸಿ" : "Add mobile"}
+                      {prefLang === "kn" ? "ಮೊಬೈಲ್ ಸೇರಿಸಿ" : tr("Add mobile")}
                     </button>
                   </>
                 )}
@@ -440,15 +441,15 @@ export default function FarmerProfile() {
             </div>
 
             <div className="py-2 flex items-center justify-between gap-2">
-              <span className="text-ink-soft font-medium">{prefLang === "kn" ? "ಇಮೇಲ್" : "Email"}</span>
+              <span className="text-ink-soft font-medium">{prefLang === "kn" ? "ಇಮೇಲ್" : tr("Email")}</span>
               <div className="flex items-center gap-2">
                 {isEmailVerified ? (
                   <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
-                    ✓ {prefLang === "kn" ? "ಪರಿಶೀಲಿತ" : "Verified"} {accountSecurity?.email_masked || user?.email || ""}
+                    ✓ {prefLang === "kn" ? "ಪರಿಶೀಲಿತ" : tr("Verified")} {accountSecurity?.email_masked || user?.email || ""}
                   </span>
                 ) : (
                   <>
-                    <span className="text-amber-700 font-semibold">{prefLang === "kn" ? "ಪರಿಶೀಲಿಸಲಾಗಿಲ್ಲ" : "Not verified"}</span>
+                    <span className="text-amber-700 font-semibold">{prefLang === "kn" ? "ಪರಿಶೀಲಿಸಲಾಗಿಲ್ಲ" : tr("Not verified")}</span>
                     <button
                       type="button"
                       onClick={() => {
@@ -460,7 +461,7 @@ export default function FarmerProfile() {
                       }}
                       className="rounded-full border border-forest bg-cream px-2.5 py-0.5 text-[11px] font-bold text-forest"
                     >
-                      {prefLang === "kn" ? "ಇಮೇಲ್ ಸೇರಿಸಿ" : "Add email"}
+                      {prefLang === "kn" ? "ಇಮೇಲ್ ಸೇರಿಸಿ" : tr("Add email")}
                     </button>
                   </>
                 )}
@@ -473,10 +474,10 @@ export default function FarmerProfile() {
                 {accountSecurity?.google_linked
                   ? prefLang === "kn"
                     ? "✓ ಜೋಡಿಸಲಾಗಿದೆ"
-                    : "✓ Linked"
+                    : tr("✓ Linked")
                   : prefLang === "kn"
                     ? "ಜೋಡಿಸಲಾಗಿಲ್ಲ"
-                    : "Not linked"}
+                    : tr("Not linked")}
               </span>
             </div>
           </div>
@@ -494,17 +495,17 @@ export default function FarmerProfile() {
                   {linkMode === "mobile"
                     ? prefLang === "kn"
                       ? "ಮೊಬೈಲ್ ಸಂಖ್ಯೆ ಜೋಡಿಸಿ (OTP)"
-                      : "Verify & link mobile (OTP)"
+                      : tr("Verify & link mobile (OTP)")
                     : prefLang === "kn"
                       ? "ಇಮೇಲ್ ಜೋಡಿಸಿ (OTP)"
-                      : "Verify & link email (OTP)"}
+                      : tr("Verify & link email (OTP)")}
                 </span>
                 <button
                   type="button"
                   onClick={() => setLinkMode(null)}
                   className="text-xs text-ink-soft underline"
                 >
-                  Cancel
+                  {tr("Cancel")}
                 </button>
               </div>
 
@@ -528,13 +529,13 @@ export default function FarmerProfile() {
                           const clean10 = normalizeNationalPhone(linkInput);
                           if (!clean10) {
                             setLinkBusy(false);
-                            setLinkError("Enter a valid 10-digit Indian mobile number starting with 6–9.");
+                            setLinkError(tr("Enter a valid 10-digit Indian mobile number starting with 6–9."));
                             return;
                           }
                           const widgetRes = await runMsg91WidgetVerification(clean10, widgetConfig);
                           if (!widgetRes.otp) {
                             setLinkBusy(false);
-                            setLinkError(widgetRes.error || "Verification was not completed. Please try again.");
+                            setLinkError(widgetRes.error || tr("Verification was not completed. Please try again."));
                             return;
                           }
                           const res = await verifyPhoneOtp(clean10, widgetRes.otp, { intent: "link" });
@@ -548,7 +549,7 @@ export default function FarmerProfile() {
                           setLinkNotice(
                             prefLang === "kn"
                               ? "ಖಾತೆಗೆ ಯಶಸ್ವಿಯಾಗಿ ಜೋಡಿಸಲಾಗಿದೆ!"
-                              : "Successfully verified and linked to your account!",
+                              : tr("Successfully verified and linked to your account!"),
                           );
                           return;
                         }
@@ -561,7 +562,7 @@ export default function FarmerProfile() {
                           await signInWithEmail(linkInput, { intent: "link" });
                           setLinkCodeSent(true);
                         } catch (err: unknown) {
-                          setLinkError(err instanceof Error ? err.message : "Failed to send code.");
+                          setLinkError(err instanceof Error ? err.message : tr("Failed to send code."));
                         } finally {
                           setLinkBusy(false);
                         }
@@ -569,7 +570,7 @@ export default function FarmerProfile() {
                     }}
                     className="rounded-xl bg-forest px-3.5 py-2 text-xs font-bold text-cream disabled:opacity-50"
                   >
-                    {linkBusy ? "…" : "Send OTP"}
+                    {linkBusy ? "…" : tr("Send OTP")}
                   </button>
                 </div>
               ) : (
@@ -580,7 +581,7 @@ export default function FarmerProfile() {
                     maxLength={6}
                     value={linkCode}
                     onChange={(e) => setLinkCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                    placeholder="6-digit OTP"
+                    placeholder={tr("6-digit OTP")}
                     className="flex-1 rounded-xl border border-line bg-white px-3 py-2 text-xs font-bold tracking-widest"
                   />
                   <button
@@ -603,12 +604,12 @@ export default function FarmerProfile() {
                       setLinkNotice(
                         prefLang === "kn"
                           ? "ಖಾತೆಗೆ ಯಶಸ್ವಿಯಾಗಿ ಜೋಡಿಸಲಾಗಿದೆ!"
-                          : "Successfully verified and linked to your account!",
+                          : tr("Successfully verified and linked to your account!"),
                       );
                     }}
                     className="rounded-xl bg-forest px-3.5 py-2 text-xs font-bold text-cream disabled:opacity-50"
                   >
-                    Verify
+                    {tr("Verify")}
                   </button>
                 </div>
               )}
@@ -622,14 +623,14 @@ export default function FarmerProfile() {
 
         {/* Basic Details */}
         <div className="card space-y-3.5">
-          <h3 className="section-title">Basic Details</h3>
+          <h3 className="section-title">{tr("Basic Details")}</h3>
           <div>
             <label className="block text-xs font-bold text-ink mb-1">{t.fullNameLabel}</label>
             <input
               type="text"
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
-              placeholder="e.g. Ramesh Gowda"
+              placeholder={tr("e.g. Ramesh Gowda")}
               className="field"
             />
           </div>
@@ -669,11 +670,11 @@ export default function FarmerProfile() {
               onChange={(e) => setStateName(e.target.value)}
               className="field"
             >
-              <option value="Karnataka">Karnataka</option>
-              <option value="Andhra Pradesh">Andhra Pradesh</option>
-              <option value="Tamil Nadu">Tamil Nadu</option>
-              <option value="Maharashtra">Maharashtra</option>
-              <option value="Other">Other</option>
+              <option value="Karnataka">{tr("Karnataka")}</option>
+              <option value="Andhra Pradesh">{tr("Andhra Pradesh")}</option>
+              <option value="Tamil Nadu">{tr("Tamil Nadu")}</option>
+              <option value="Maharashtra">{tr("Maharashtra")}</option>
+              <option value="Other">{tr("Other")}</option>
             </select>
           </div>
 
@@ -737,7 +738,7 @@ export default function FarmerProfile() {
               type="text"
               value={village}
               onChange={(e) => setVillage(e.target.value)}
-              placeholder="e.g. Dudda"
+              placeholder={tr("e.g. Dudda")}
               className="field"
             />
           </div>
@@ -747,14 +748,14 @@ export default function FarmerProfile() {
         <div className="card space-y-3.5">
           <div className="flex items-center justify-between">
             <h3 className="section-title">
-              Farms ({farms.length})
+              {tr("Farms (")}{farms.length})
             </h3>
             <button
               type="button"
               onClick={addFarm}
               className="text-xs font-bold text-forest underline "
             >
-              + Add Farm
+              {tr("+ Add Farm")}
             </button>
           </div>
 
@@ -771,7 +772,7 @@ export default function FarmerProfile() {
                       : "bg-forest/5 text-forest border border-line"
                   }`}
                 >
-                  {f.name || `Farm ${idx + 1}`}
+                  {f.name || tr("Farm {n}", idx + 1)}
                 </button>
               ))}
             </div>
@@ -780,7 +781,7 @@ export default function FarmerProfile() {
           {farms[selectedFarmIdx] && (
             <div className="space-y-3 border-t border-line pt-3">
               <div>
-                <label className="block text-xs font-bold text-ink mb-1">Farm Name</label>
+                <label className="block text-xs font-bold text-ink mb-1">{tr("Farm Name")}</label>
                 <input
                   type="text"
                   value={farms[selectedFarmIdx].name}
@@ -803,7 +804,7 @@ export default function FarmerProfile() {
                         measurement_method: "manual"
                       })
                     }
-                    placeholder="Optional"
+                    placeholder={tr("Optional")}
                     className="field flex-1"
                   />
                   <select
@@ -813,10 +814,10 @@ export default function FarmerProfile() {
                     }
                     className="w-28 h-10 px-2 rounded-xl border border-line text-xs text-forest font-bold bg-forest/5"
                   >
-                    <option value="acres">Acres</option>
-                    <option value="guntas">Guntas</option>
-                    <option value="hectares">Hectares</option>
-                    <option value="sqft">Sq. ft.</option>
+                    <option value="acres">{tr("Acres")}</option>
+                    <option value="guntas">{tr("Guntas")}</option>
+                    <option value="hectares">{tr("Hectares")}</option>
+                    <option value="sqft">{tr("Sq. ft.")}</option>
                   </select>
                 </div>
               </div>
@@ -824,7 +825,7 @@ export default function FarmerProfile() {
               {/* Standing Crops on this farm */}
               <div>
                 <label className="block text-xs font-bold text-ink mb-1.5">
-                  Standing Crops on this Farm
+                  {tr("Standing Crops on this Farm")}
                 </label>
                 <div className="flex flex-wrap gap-1.5 mb-2">
                   {COMMON_CROPS.map((cName) => {
@@ -853,7 +854,7 @@ export default function FarmerProfile() {
                     type="text"
                     value={newCropName}
                     onChange={(e) => setNewCropName(e.target.value)}
-                    placeholder="Add custom crop..."
+                    placeholder={tr("Add custom crop...")}
                     className="field flex-1"
                   />
                   <button
@@ -861,7 +862,7 @@ export default function FarmerProfile() {
                     onClick={addCustomCrop}
                     className="px-3 h-9 bg-forest text-white text-xs font-bold rounded-lg"
                   >
-                    Add
+                    {tr("Add")}
                   </button>
                 </div>
               </div>
@@ -917,7 +918,7 @@ export default function FarmerProfile() {
           <div className="flex items-center justify-between text-xs text-ink-soft">
             <span>{t.accountCreated}</span>
             <span className="font-mono">
-              {user?.created_at ? new Date(user.created_at).toLocaleDateString() : "Active"}
+              {user?.created_at ? new Date(user.created_at).toLocaleDateString() : tr("Active")}
             </span>
           </div>
 

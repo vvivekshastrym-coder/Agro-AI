@@ -1,3 +1,4 @@
+import { tr } from "../lib/tr";
 import { PageHeader } from "../components/PageHeader";
 import { Icon } from "../components/Icon";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -19,7 +20,7 @@ function Nav({ title }: { title: string }) {
   return <div className="flex flex-col gap-3">
     <PageHeader title={title} />
     <div className="no-scrollbar flex gap-2 overflow-x-auto">
-      <Link to="/mart" className="pill">Mart</Link><Link to="/mart/cart" className="pill">Cart</Link><Link to="/mart/orders" className="pill">My orders</Link><Link to="/mart/help" className="pill">Help</Link>
+      <Link to="/mart" className="pill">{tr("Mart")}</Link><Link to="/mart/cart" className="pill">{tr("Cart")}</Link><Link to="/mart/orders" className="pill">{tr("My orders")}</Link><Link to="/mart/help" className="pill">{tr("Help")}</Link>
     </div>
   </div>;
 }
@@ -28,7 +29,7 @@ function Problem({ error }: { error: unknown }) {
   if (!error) return null;
   const e = error as MartError;
   return <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm">
-    {e.status === 401 ? "Please sign in to order from Agro AI Mart." : e.message}</div>;
+    {e.status === 401 ? tr("Please sign in to order from Agro AI Mart.") : e.message}</div>;
 }
 
 const newKey = () => (typeof globalThis.crypto?.randomUUID === "function" ? crypto.randomUUID() : `k${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`);
@@ -41,8 +42,8 @@ function loadCashfree(): Promise<CashfreeFactory> {
   return new Promise((ok, bad) => {
     const s = document.createElement("script");
     s.src = "https://sdk.cashfree.com/js/v3/cashfree.js";
-    s.onload = () => (w.Cashfree ? ok(w.Cashfree) : bad(new Error("Payment window could not be opened.")));
-    s.onerror = () => bad(new Error("Payment window could not be opened."));
+    s.onload = () => (w.Cashfree ? ok(w.Cashfree) : bad(new Error(tr("Payment window could not be opened."))));
+    s.onerror = () => bad(new Error(tr("Payment window could not be opened.")));
     document.head.appendChild(s);
   });
 }
@@ -99,47 +100,47 @@ function CartScreen() {
     } finally { setBusy(false); }
   };
 
-  if (!cart) return <div className="flex flex-col gap-3 p-4"><Nav title="Your cart" /><Problem error={error} />{!error && <p className="text-sm text-ink-soft">Loading…</p>}</div>;
+  if (!cart) return <div className="flex flex-col gap-3 p-4"><Nav title={tr("Your cart")} /><Problem error={error} />{!error && <p className="text-sm text-ink-soft">{tr("Loading…")}</p>}</div>;
   return <div className="flex flex-col gap-4 p-4 lg:p-8">
-    <Nav title="Your cart" />
+    <Nav title={tr("Your cart")} />
     <Problem error={error} />
-    {cart.items.length === 0 ? <div className={box}><p className="text-sm text-ink-soft">Your cart is empty.</p></div> : <>
+    {cart.items.length === 0 ? <div className={box}><p className="text-sm text-ink-soft">{tr("Your cart is empty.")}</p></div> : <>
       <section className={box}>
-        <p className="text-xs text-ink-soft">Sold by {cart.seller?.business_name}. One order holds products from one seller.</p>
+        <p className="text-xs text-ink-soft">{tr("Sold by")}{" "}{cart.seller?.business_name}{tr(". One order holds products from one seller.")}</p>
         {cart.items.map(it => <div key={it.product_id} className="mt-2 flex items-center justify-between gap-2 text-sm">
-          <div>{it.name}{it.price_changed && <span className="ml-1 text-amber-700">(price now {rupees(it.unit_price_paise)})</span>}
+          <div>{it.name}{it.price_changed && <span className="ml-1 text-amber-700">{tr("(price now")}{" "}{rupees(it.unit_price_paise)})</span>}
             {it.problem && <span className="ml-1 text-red-700">({it.problem.replace(/_/g, " ")})</span>}</div>
           <div className="flex items-center gap-2">
             <div className="flex items-center rounded-full border border-line">
-              <button type="button" aria-label={`One less ${it.name}`} className="h-10 w-10 text-lg" onClick={() => void changeQty(it.product_id, it.qty - 1)}>−</button>
+              <button type="button" aria-label={tr("One less {n}", it.name)} className="h-10 w-10 text-lg" onClick={() => void changeQty(it.product_id, it.qty - 1)}>−</button>
               <span className="min-w-6 text-center font-semibold">{it.qty}</span>
-              <button type="button" aria-label={`One more ${it.name}`} className="h-10 w-10 text-lg" disabled={it.qty >= 999} onClick={() => void changeQty(it.product_id, it.qty + 1)}>+</button>
+              <button type="button" aria-label={tr("One more {n}", it.name)} className="h-10 w-10 text-lg" disabled={it.qty >= 999} onClick={() => void changeQty(it.product_id, it.qty + 1)}>+</button>
             </div>
             <span className="w-20 text-right">{rupees(it.line_total_paise)}</span></div></div>)}
-        <p className="mt-2 text-right font-semibold">Items {cart.items_total_display}</p>
+        <p className="mt-2 text-right font-semibold">{tr("Items")}{" "}{cart.items_total_display}</p>
       </section>
       <section className={box}>
-        <h2 className="font-semibold">Delivery address</h2>
+        <h2 className="font-semibold">{tr("Delivery address")}</h2>
         {addresses.map(a => <label key={a.id} className="mt-2 flex items-start gap-2 text-sm">
           <input type="radio" name="addr" disabled={!a.serviceability.serviceable} checked={addressId === a.id} onChange={() => getQuote(a.id)} />
-          <span>{[a.name, a.line1, a.city, a.state, a.pincode].join(", ")}{!a.serviceability.serviceable && <span className="text-ink-soft"> — delivery not available yet</span>}</span></label>)}
-        <details className="mt-2"><summary className="text-sm font-semibold text-forest">Add an address</summary>
+          <span>{[a.name, a.line1, a.city, a.state, a.pincode].join(", ")}{!a.serviceability.serviceable && <span className="text-ink-soft">{" "}{tr("— delivery not available yet")}</span>}</span></label>)}
+        <details className="mt-2"><summary className="text-sm font-semibold text-forest">{tr("Add an address")}</summary>
           <div className="mt-2 grid gap-2 sm:grid-cols-2">{(Object.keys(form) as (keyof typeof form)[]).map(k =>
-            <input key={k} className={inputCls} placeholder={k === "line1" ? "House / street" : k[0].toUpperCase() + k.slice(1)} aria-label={k}
+            <input key={k} className={inputCls} placeholder={k === "line1" ? tr("House / street") : k[0].toUpperCase() + k.slice(1)} aria-label={k}
               inputMode={k === "phone" || k === "pincode" ? "numeric" : undefined} value={form[k]} onChange={e => setForm({ ...form, [k]: e.target.value })} />)}</div>
-          <button className={`${secondary} mt-2`} onClick={() => void saveAddress()}>Save address</button></details>
+          <button className={`${secondary} mt-2`} onClick={() => void saveAddress()}>{tr("Save address")}</button></details>
       </section>
       {quote && <section className={box}>
-        <h2 className="font-semibold">Order summary</h2>
-        {quote.price_changes.length > 0 && <p className="text-sm text-amber-800">Some prices changed since you added them. This total uses today's prices.</p>}
-        <p className="text-sm">Items {rupees(quote.items_total_paise)} · Delivery {rupees(quote.delivery_fee_paise)}{quote.eta_days ? ` · about ${quote.eta_days} days` : ""}</p>
-        <p className="text-lg font-bold">Total {quote.total_display}</p>
-        <p className="text-xs text-ink-soft">Prices include GST ({rupees(quote.gst_included_paise)}).</p>
+        <h2 className="font-semibold">{tr("Order summary")}</h2>
+        {quote.price_changes.length > 0 && <p className="text-sm text-amber-800">{tr("Some prices changed since you added them. This total uses today's prices.")}</p>}
+        <p className="text-sm">{tr("Items")}{" "}{rupees(quote.items_total_paise)}{" "}{tr("· Delivery")}{" "}{rupees(quote.delivery_fee_paise)}{quote.eta_days ? " " + tr("· about {n} days", quote.eta_days) : ""}</p>
+        <p className="text-lg font-bold">{tr("Total")}{" "}{quote.total_display}</p>
+        <p className="text-xs text-ink-soft">{tr("Prices include GST (")}{rupees(quote.gst_included_paise)}).</p>
         <div className="mt-2 flex flex-col gap-1 text-sm">
-          <label><input type="radio" name="pm" disabled={!quote.payment_methods.online} checked={method === "online"} onChange={() => setMethod("online")} /> Pay online{!quote.payment_methods.online && " (not available for this seller yet)"}</label>
-          <label><input type="radio" name="pm" disabled={!quote.payment_methods.pod} checked={method === "pod"} onChange={() => setMethod("pod")} /> Pay on Delivery{!quote.payment_methods.pod && " (not available for this PIN or amount)"}</label>
+          <label><input type="radio" name="pm" disabled={!quote.payment_methods.online} checked={method === "online"} onChange={() => setMethod("online")} />{" "}{tr("Pay online")}{!quote.payment_methods.online && " (not available for this seller yet)"}</label>
+          <label><input type="radio" name="pm" disabled={!quote.payment_methods.pod} checked={method === "pod"} onChange={() => setMethod("pod")} />{" "}{tr("Pay on Delivery")}{!quote.payment_methods.pod && " (not available for this PIN or amount)"}</label>
         </div>
-        <button className={`${primary} mt-3 w-full`} disabled={!method || busy} onClick={() => void place()}>{busy ? "Placing order…" : "Place order"}</button>
+        <button className={`${primary} mt-3 w-full`} disabled={!method || busy} onClick={() => void place()}>{busy ? tr("Placing order…") : tr("Place order")}</button>
       </section>}
     </>}
   </div>;
@@ -150,12 +151,12 @@ function OrdersScreen() {
   const [orders, setOrders] = useState<Order[] | null>(null);
   const [error, setError] = useState<unknown>(null);
   useEffect(() => { fetchOrders().then(r => setOrders(Array.isArray(r?.orders) ? r.orders : [])).catch(setError); }, []);
-  return <div className="flex flex-col gap-3 p-4 lg:p-8"><Nav title="My orders" />
+  return <div className="flex flex-col gap-3 p-4 lg:p-8"><Nav title={tr("My orders")} />
     <Problem error={error} />
-    {orders?.length === 0 && <div className={box}><p className="text-sm text-ink-soft">You have not placed any orders yet.</p></div>}
+    {orders?.length === 0 && <div className={box}><p className="text-sm text-ink-soft">{tr("You have not placed any orders yet.")}</p></div>}
     {orders?.map(o => <Link key={o.id} to={`/mart/orders/${o.id}`} className={box}>
       <div className="font-semibold">{o.order_number} · {o.status_label}</div>
-      <div className="text-xs text-ink-soft">{new Date(o.created_at).toLocaleString("en-IN")} · {o.total_display} · {o.items.length} item(s)</div></Link>)}
+      <div className="text-xs text-ink-soft">{new Date(o.created_at).toLocaleString("en-IN")} · {o.total_display} · {o.items.length}{" "}{tr("item(s)")}</div></Link>)}
   </div>;
 }
 
@@ -170,7 +171,7 @@ function InvoiceSection({ orderId, number }: { orderId: string; number: string }
   if (!inv) return <section className={box}>
     <p className="text-xs text-ink-soft">Invoice · ಇನ್‌ವಾಯ್ಸ್ {number}</p>
     <Problem error={error} />
-    <button className={`${secondary} mt-2`} disabled={busy} onClick={open}>{busy ? "Loading…" : "View invoice · ಇನ್‌ವಾಯ್ಸ್ ನೋಡಿ"}</button>
+    <button className={`${secondary} mt-2`} disabled={busy} onClick={open}>{busy ? tr("Loading…") : "View invoice · ಇನ್‌ವಾಯ್ಸ್ ನೋಡಿ"}</button>
   </section>;
   const p = inv.platform;
   const row = (label: string, value: string, bold = false) =>
@@ -209,28 +210,28 @@ function OrderScreen() {
     if (!reason || reason.length < 3) return;
     fn(id, reason).then(r => setO(r?.order ? { ...r.order, timeline: r.order.timeline || [], items: r.order.items || [], refunds: r.order.refunds || [] } : null)).catch(setError);
   };
-  if (!o) return <div className="flex flex-col gap-3 p-4"><Nav title="Order" /><Problem error={error} /></div>;
-  return <div className="flex flex-col gap-3 p-4 lg:p-8"><Nav title={`Order ${o.order_number}`} />
+  if (!o) return <div className="flex flex-col gap-3 p-4"><Nav title={tr("Order")} /><Problem error={error} /></div>;
+  return <div className="flex flex-col gap-3 p-4 lg:p-8"><Nav title={tr("Order {n}", o.order_number)} />
     <Problem error={error} />
     <div className="rounded-[18px] bg-forest p-4 text-cream">
-      <p className="text-xs opacity-85">Order status</p>
+      <p className="text-xs opacity-85">{tr("Order status")}</p>
       <p className="font-display text-xl font-bold">{o.status_label}</p>
     </div>
     <ol className="card flex flex-col gap-2.5">{o.timeline.map((e, n) => <li key={n} className="flex items-start gap-3">
       <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-forest text-white"><Icon name="check" size={14} /></span>
       <span><span className="block text-sm font-semibold">{e.label}</span><span className="text-xs text-ink-soft">{new Date(e.at).toLocaleString("en-IN")}</span></span></li>)}</ol>
     <section className={box}>
-      <p className="text-sm">{o.payment_method === "pod" ? "Pay on Delivery" : "Online payment"} ({o.payment_status.replace(/_/g, " ")})</p>
-      {o.status === "pending_payment" && o.reservation_expires_at && <p className="text-xs text-amber-800">Complete payment before {new Date(o.reservation_expires_at).toLocaleTimeString("en-IN")} or the items are released.</p>}
+      <p className="text-sm">{o.payment_method === "pod" ? tr("Pay on Delivery") : tr("Online payment")} ({o.payment_status.replace(/_/g, " ")})</p>
+      {o.status === "pending_payment" && o.reservation_expires_at && <p className="text-xs text-amber-800">{tr("Complete payment before")}{" "}{new Date(o.reservation_expires_at).toLocaleTimeString("en-IN")}{" "}{tr("or the items are released.")}</p>}
       {o.items.map(i => <div key={i.product_id} className="mt-1 flex justify-between text-sm"><span>{i.name} × {i.qty}</span><span>{rupees(i.line_total_paise)}</span></div>)}
-      <div className="mt-1 flex justify-between text-sm"><span>Delivery</span><span>{rupees(o.delivery_fee_paise)}</span></div>
-      <div className="mt-1 flex justify-between font-semibold"><span>Total (incl. GST {rupees(o.gst_included_paise)})</span><span>{o.total_display}</span></div>
-      {o.delivery?.tracking_number && <p className="mt-2 text-sm">Shipped via {o.delivery.courier} · {o.delivery.tracking_number}</p>}
-      {o.refunds.map((r, n) => <p key={n} className="text-sm">Refund {rupees(r.amount_paise)} ({r.status.replace(/_/g, " ")})</p>)}
+      <div className="mt-1 flex justify-between text-sm"><span>{tr("Delivery")}</span><span>{rupees(o.delivery_fee_paise)}</span></div>
+      <div className="mt-1 flex justify-between font-semibold"><span>{tr("Total (incl. GST")}{" "}{rupees(o.gst_included_paise)})</span><span>{o.total_display}</span></div>
+      {o.delivery?.tracking_number && <p className="mt-2 text-sm">{tr("Shipped via")}{" "}{o.delivery.courier} · {o.delivery.tracking_number}</p>}
+      {o.refunds.map((r, n) => <p key={n} className="text-sm">{tr("Refund")}{" "}{rupees(r.amount_paise)} ({r.status.replace(/_/g, " ")})</p>)}
       <div className="mt-3 flex flex-wrap gap-2">
-        {o.can_cancel && <button className={secondary} onClick={() => act(cancelOrder, "Why are you cancelling? Paid amounts are refunded.")}>Cancel order</button>}
-        {o.can_return && <button className={secondary} onClick={() => act(requestReturn, "What is wrong with the item?")}>Request return</button>}
-        <Link className={secondary} to={`/mart/help?order=${o.id}`}>Get help</Link>
+        {o.can_cancel && <button className={secondary} onClick={() => act(cancelOrder, tr("Why are you cancelling? Paid amounts are refunded."))}>{tr("Cancel order")}</button>}
+        {o.can_return && <button className={secondary} onClick={() => act(requestReturn, tr("What is wrong with the item?"))}>{tr("Request return")}</button>}
+        <Link className={secondary} to={`/mart/help?order=${o.id}`}>{tr("Get help")}</Link>
       </div>
     </section>
     {o.invoice_number && <InvoiceSection key={o.id} orderId={o.id} number={o.invoice_number} />}
@@ -249,23 +250,23 @@ function HelpScreen() {
   useEffect(load, [load]);
   const send = () => createTicket({ ...form, ...(orderId ? { order_id: orderId } : {}) })
     .then(r => { setOpen(r.ticket); setForm({ topic: "order", subject: "", message: "" }); load(); }).catch(setError);
-  return <div className="flex flex-col gap-3 p-4 lg:p-8"><Nav title="Help and support" />
+  return <div className="flex flex-col gap-3 p-4 lg:p-8"><Nav title={tr("Help and support")} />
     <Problem error={error} />
     {open ? <section className={box}>
-      <button className="text-sm text-forest underline" onClick={() => setOpen(null)}>← All requests</button>
+      <button className="text-sm text-forest underline" onClick={() => setOpen(null)}>{tr("← All requests")}</button>
       <h2 className="mt-2 font-semibold">{open.ticket_number} — {open.subject}</h2>
       {open.messages?.map((m, n) => <p key={n} className={`mt-2 rounded-lg p-2 text-sm ${m.author === "admin" ? "bg-cream" : "bg-white border border-line"}`}>
-        <b>{m.author === "admin" ? "Agro AI support" : "You"}</b><br /><span className="whitespace-pre-wrap">{m.body}</span></p>)}
-      {open.status !== "closed" && <><textarea className={`${inputCls} mt-2`} rows={3} aria-label="Your reply" value={reply} onChange={e => setReply(e.target.value)} />
-        <button className={`${primary} mt-2`} disabled={!reply.trim()} onClick={() => replyTicket(open.id, reply).then(r => { setOpen(r.ticket); setReply(""); }).catch(setError)}>Send</button></>}
+        <b>{m.author === "admin" ? tr("Agro AI support") : tr("You")}</b><br /><span className="whitespace-pre-wrap">{m.body}</span></p>)}
+      {open.status !== "closed" && <><textarea className={`${inputCls} mt-2`} rows={3} aria-label={tr("Your reply")} value={reply} onChange={e => setReply(e.target.value)} />
+        <button className={`${primary} mt-2`} disabled={!reply.trim()} onClick={() => replyTicket(open.id, reply).then(r => { setOpen(r.ticket); setReply(""); }).catch(setError)}>{tr("Send")}</button></>}
     </section> : <>
       <section className={box}>
-        <h2 className="font-semibold">New request{orderId ? " about this order" : ""}</h2>
-        <select className={`${inputCls} mt-2`} aria-label="Topic" value={form.topic} onChange={e => setForm({ ...form, topic: e.target.value })}>
-          <option value="order">Order</option><option value="payment">Payment</option><option value="return">Return / refund</option><option value="product">Product</option><option value="other">Other</option></select>
-        <input className={`${inputCls} mt-2`} placeholder="Subject" maxLength={150} value={form.subject} onChange={e => setForm({ ...form, subject: e.target.value })} />
-        <textarea className={`${inputCls} mt-2`} rows={4} placeholder="Tell us what happened" maxLength={3000} value={form.message} onChange={e => setForm({ ...form, message: e.target.value })} />
-        <button className={`${primary} mt-2`} disabled={form.subject.trim().length < 3 || form.message.trim().length < 5} onClick={() => void send()}>Send</button>
+        <h2 className="font-semibold">{tr("New request")}{orderId ? " about this order" : ""}</h2>
+        <select className={`${inputCls} mt-2`} aria-label={tr("Topic")} value={form.topic} onChange={e => setForm({ ...form, topic: e.target.value })}>
+          <option value="order">{tr("Order")}</option><option value="payment">{tr("Payment")}</option><option value="return">{tr("Return / refund")}</option><option value="product">{tr("Product")}</option><option value="other">{tr("Other")}</option></select>
+        <input className={`${inputCls} mt-2`} placeholder={tr("Subject")} maxLength={150} value={form.subject} onChange={e => setForm({ ...form, subject: e.target.value })} />
+        <textarea className={`${inputCls} mt-2`} rows={4} placeholder={tr("Tell us what happened")} maxLength={3000} value={form.message} onChange={e => setForm({ ...form, message: e.target.value })} />
+        <button className={`${primary} mt-2`} disabled={form.subject.trim().length < 3 || form.message.trim().length < 5} onClick={() => void send()}>{tr("Send")}</button>
       </section>
       {tickets.map(t => <button key={t.id} className={`${box} text-left`} onClick={() => fetchTicket(t.id).then(r => setOpen(r.ticket)).catch(setError)}>
         <b>{t.ticket_number}</b> · {t.subject} <span className="text-xs text-ink-soft">{t.status.replace(/_/g, " ")}</span></button>)}
